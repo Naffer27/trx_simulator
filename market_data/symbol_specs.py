@@ -212,10 +212,24 @@ _reg(SymbolSpec(
     contract_size=100.0,    # 1 lot = 100 troy oz
     min_lot=0.01, max_lot=50.0, lot_step=0.01,
     tick_size=0.01, pip_size=0.01, price_decimals=2,
-    base_price=2400.0, sim_drift=1.0,
+    # O.6d-2 — base_price is the Capa A plausibility anchor
+    # (_validate_quote_values() in market_data/feeds.py: rejects any
+    # candidate whose mid is more than one order of magnitude away from
+    # this value — abs(log10(mid/base)) > 1.0). It is NOT an execution
+    # price and is never itself used to open/close/mark a position — it
+    # only has to be in the right MAGNITUDE regime (thousands, not
+    # hundreds) so a real market move never trips the gate while a
+    # cross-symbol/corrupted value (e.g. a BTCUSD-scale ~$64000 tick
+    # landing under this key) still does. The previous 2400.0 was
+    # stale (live OANDA:XAU_USD verified today at ~$4511 — O.6d-1
+    # audit); 4300.0 is a round, non-literal reference deliberately NOT
+    # copied from the momentary live tick, chosen to sit centered in
+    # today's regime with full ±1-OOM headroom (~430 to ~43000) in
+    # both directions.
+    base_price=4300.0, sim_drift=1.0,
     spread=0.30,            # $0.30/oz = $30/lot round trip
-    commission_pct=0.0, max_leverage=100,
-    finnhub_symbol="OANDA:XAU_USD", enabled=False,
+    commission_pct=0.0, max_leverage=200,  # O.6d-2 — Liquid Brokers parity (metals 1:200)
+    finnhub_symbol="OANDA:XAU_USD", enabled=True,
 ))
 
 _reg(SymbolSpec(

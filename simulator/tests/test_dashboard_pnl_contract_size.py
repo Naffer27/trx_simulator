@@ -8,10 +8,10 @@ test_lot_specs_frontend.py and test_dashboard_allowed_symbols.py):
   1. A CONTRACT_SIZE map exists in the rendered dashboard, with correct
      values for the 6 currently-enabled symbols (EUR/USD, GBP/USD,
      USD/JPY, AUD/USD = 100000; BTCUSD, ETHUSD = 1).
-  2. XAU/USD may exist in CONTRACT_SIZE as internal metadata (contract_size
-     mirrors the backend spec) but must NOT appear in any visible/selectable
-     symbol picker (SYMS, ALL_SYMBOLS, #mhdrSymSel, #rcWatchlist) — gold
-     stays disabled.
+  2. XAU/USD (enabled O.6d-2) is a real, selectable symbol: present in
+     CONTRACT_SIZE (contract_size mirrors the backend spec) AND in every
+     visible symbol picker (SYMS, ALL_SYMBOLS, #mhdrSymSel, #rcWatchlist),
+     same status as EUR/USD/BTCUSD/etc.
   3. Every per-position PnL calculation site multiplies by contract size
      (either via the `cs`/getContractSize() local or literally
      `CONTRACT_SIZE[sym]`), not the old bare `(px-entry)*qty` formula.
@@ -25,7 +25,7 @@ from simulator.tests.factories import make_account, make_user
 
 DISABLED_SYMBOLS = [
     "USD/CAD", "USD/CHF", "NZD/USD", "SOLUSD",
-    "XAU/USD", "XAG/USD", "US30", "US500", "NAS100",
+    "XAG/USD", "US30", "US500", "NAS100",
 ]
 
 
@@ -81,35 +81,35 @@ class DashboardPnLContractSizeTests(TestCase):
     def test_get_contract_size_helper_present(self):
         self.assertIn("function getContractSize(sym)", self._html())
 
-    # ── XAU/USD: metadata-only, never a visible selector option ─────────
+    # ── XAU/USD: enabled O.6d-2, real selector option everywhere ────────
 
-    def test_xauusd_may_be_metadata_in_contract_size(self):
+    def test_xauusd_contract_size_100(self):
         block = self._contract_size_block(self._html())
         self.assertIn('"XAU/USD": 100', block)
 
-    def test_xauusd_not_in_syms_array(self):
+    def test_xauusd_in_syms_array(self):
         html = self._html()
         start = html.index("const SYMS=")
         end = html.index(";", start)
-        self.assertNotIn("XAU/USD", html[start:end])
+        self.assertIn("XAU/USD", html[start:end])
 
-    def test_xauusd_not_in_all_symbols_array(self):
+    def test_xauusd_in_all_symbols_array(self):
         html = self._html()
         start = html.index("const ALL_SYMBOLS=")
         end = html.index(";", start)
-        self.assertNotIn("XAU/USD", html[start:end])
+        self.assertIn("XAU/USD", html[start:end])
 
-    def test_xauusd_not_in_mobile_header_select(self):
+    def test_xauusd_in_mobile_header_select(self):
         html = self._html()
         start = html.index('id="mhdrSymSel"')
         end = html.index("</select>", start)
-        self.assertNotIn('value="XAU/USD"', html[start:end])
+        self.assertIn('value="XAU/USD"', html[start:end])
 
-    def test_xauusd_not_in_watchlist(self):
+    def test_xauusd_in_watchlist(self):
         html = self._html()
         start = html.index('id="rcWatchlist"')
         end = html.index("</div>", start)
-        self.assertNotIn('data-sym="XAU/USD"', html[start:end])
+        self.assertIn('data-sym="XAU/USD"', html[start:end])
 
     def test_no_disabled_symbol_selectable_anywhere(self):
         """Belt-and-suspenders: none of the disabled symbols appear as a

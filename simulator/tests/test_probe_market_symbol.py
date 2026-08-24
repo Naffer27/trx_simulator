@@ -187,10 +187,12 @@ class TestProbeMarketSymbolCommand(TestCase):
         after = Instrument.objects.count()
         self.assertEqual(before, after)
 
-    def test_xauusd_still_disabled_after_probe(self):
+    def test_xauusd_enabled_state_unaffected_by_probe(self):
+        """O.6d-2 — XAU/USD is now enabled=True; this only guards that the
+        read-only probe command never mutates SymbolSpec.enabled either way."""
         with mock.patch(
             "simulator.management.commands.probe_market_symbol.urllib.request.urlopen"
         ) as mock_urlopen:
             mock_urlopen.return_value = _fake_response({"c": 2400.0, "t": 1})
             self._run("XAU/USD")
-        self.assertFalse(get_spec("XAU/USD").enabled)
+        self.assertTrue(get_spec("XAU/USD").enabled)

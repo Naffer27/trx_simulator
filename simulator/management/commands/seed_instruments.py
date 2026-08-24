@@ -141,8 +141,13 @@ INSTRUMENTS = [
         "market_data_provider": Instrument.PROVIDER_SIM, "provider_symbol": "",
         "trading_enabled": False, "session": "24/7",
     },
-    # ── Metals (disabled) ────────────────────────────────────────────────────
+    # ── Metals ────────────────────────────────────────────────────────────────
     {
+        # O.6d-2 — XAU/USD enabled, max_leverage=200 (Liquid Brokers metals
+        # parity). Mirrors market_data/symbol_specs.py exactly — a mismatch
+        # here is flagged as CRITICAL drift by runtime_instrument_catalog's
+        # audit (max_leverage and trading_enabled are both in
+        # market_data/instruments/bridges.py::_CRITICAL_FIELDS).
         "symbol": "XAUUSD", "display_name": "XAU/USD", "asset_class": Instrument.ASSET_METAL,
         "base_currency": "XAU", "quote_currency": "USD",
         "pip_size": Decimal("0.01"), "tick_size": Decimal("0.01"), "price_decimals": 2,
@@ -150,9 +155,9 @@ INSTRUMENTS = [
         "contract_size": Decimal("100.0000"),
         "default_spread": Decimal("30.0000"), "spread_unit": Instrument.SPREAD_PIPS,
         "commission_per_lot": Decimal("0.00"), "commission_pct": Decimal("0.000000"),
-        "max_leverage": 100, "margin_mode": Instrument.MARGIN_LEVERAGE, "pnl_mode": Instrument.PNL_STANDARD,
+        "max_leverage": 200, "margin_mode": Instrument.MARGIN_LEVERAGE, "pnl_mode": Instrument.PNL_STANDARD,
         "market_data_provider": Instrument.PROVIDER_FINNHUB, "provider_symbol": "OANDA:XAU_USD",
-        "trading_enabled": False, "session": "24/5",
+        "trading_enabled": True, "session": "24/5",
     },
     {
         "symbol": "XAGUSD", "display_name": "XAG/USD", "asset_class": Instrument.ASSET_METAL,

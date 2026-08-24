@@ -164,7 +164,7 @@ class TestSeedInstrumentsCommand(TestCase):
         enabled = set(
             Instrument.objects.filter(trading_enabled=True).values_list("symbol", flat=True)
         )
-        self.assertEqual(enabled, {"EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD", "ETHUSD"})
+        self.assertEqual(enabled, {"EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD", "ETHUSD", "XAUUSD"})
 
     def test_disabled_symbols_match_spec(self):
         call_command("seed_instruments")
@@ -173,5 +173,5 @@ class TestSeedInstrumentsCommand(TestCase):
         )
         self.assertEqual(
             disabled,
-            {"USDCAD", "USDCHF", "NZDUSD", "XAUUSD", "XAGUSD", "US30", "US500", "NAS100", "SOLUSD"},
+            {"USDCAD", "USDCHF", "NZDUSD", "XAGUSD", "US30", "US500", "NAS100", "SOLUSD"},
         )

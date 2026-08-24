@@ -5,9 +5,10 @@ Bloque A2 — UI/backend symbol sync.
 Verifies that the rendered dashboard HTML only exposes symbols the backend
 actually accepts (market_data.symbol_specs.allowed_symbols(), consumed by
 consumers.py as _ALLOWED_SYMBOLS). Disabled-but-registered symbols (forex
-minors, metals, indices, SOLUSD) must not appear in any symbol picker:
+minors, XAG/USD, indices, SOLUSD) must not appear in any symbol picker:
 the desktop panel selector (SYMS), the quotes panel (ALL_SYMBOLS), the
 mobile header selector (#mhdrSymSel), or the watchlist (#rcWatchlist).
+O.6d-2 enabled XAU/USD — it now belongs in ENABLED_SYMBOLS, not here.
 
 LOT_SPECS is intentionally left untouched — it's a lookup table with a safe
 default fallback ({step:0.01,min:0.01,dec:2}), not a symbol picker, and is
@@ -19,10 +20,10 @@ from django.urls import reverse
 from simulator.tests.factories import make_account, make_user
 from market_data.symbol_specs import allowed_symbols
 
-ENABLED_SYMBOLS = {"EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "BTCUSD", "ETHUSD"}
+ENABLED_SYMBOLS = {"EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "BTCUSD", "ETHUSD", "XAU/USD"}
 DISABLED_SYMBOLS = [
     "USD/CAD", "USD/CHF", "NZD/USD", "SOLUSD",
-    "XAU/USD", "XAG/USD", "US30", "US500", "NAS100",
+    "XAG/USD", "US30", "US500", "NAS100",
 ]
 
 
@@ -76,6 +77,7 @@ class DashboardAllowedSymbolsTests(TestCase):
         self.assertIn('value="AUD/USD"', block)
         self.assertIn('value="BTCUSD"', block)
         self.assertIn('value="ETHUSD"', block)
+        self.assertIn('value="XAU/USD"', block)
         for sym in DISABLED_SYMBOLS:
             self.assertNotIn(f'value="{sym}"', block)
 

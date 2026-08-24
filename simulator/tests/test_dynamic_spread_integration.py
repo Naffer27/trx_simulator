@@ -251,17 +251,18 @@ class SessionObservabilityFailureDoesNotBlockTests(TestCase):
 
 
 class SeedCommandTests(TestCase):
-    """15) seed crea exactamente 6. 16) idempotente. 17) sin force no pisa
-    EUR/USD existente. 18) con force actualiza. 19) ningún símbolo
-    deshabilitado se activa."""
+    """15) seed crea exactamente los símbolos habilitados (7 desde O.6d-2,
+    que agregó XAU/USD). 16) idempotente. 17) sin force no pisa EUR/USD
+    existente. 18) con force actualiza. 19) ningún símbolo deshabilitado
+    se activa."""
 
     def test_seed_creates_exactly_the_enabled_symbols(self):
         out = io.StringIO()
         call_command("seed_broker_spread_configs", stdout=out)
         rows = set(BrokerSpreadConfig.objects.values_list("symbol", flat=True))
         self.assertEqual(rows, set(allowed_symbols()))
-        self.assertEqual(len(rows), 6)
-        self.assertIn("created=6", out.getvalue())
+        self.assertEqual(len(rows), 7)
+        self.assertIn("created=7", out.getvalue())
 
     def test_seeded_rows_are_inert_by_default(self):
         call_command("seed_broker_spread_configs", stdout=io.StringIO())
@@ -274,7 +275,7 @@ class SeedCommandTests(TestCase):
         call_command("seed_broker_spread_configs", stdout=io.StringIO())
         out = io.StringIO()
         call_command("seed_broker_spread_configs", stdout=out)
-        self.assertIn("skipped=6", out.getvalue())
+        self.assertIn("skipped=7", out.getvalue())
         self.assertIn("created=0", out.getvalue())
 
     def test_without_force_does_not_overwrite_existing_eurusd(self):
@@ -302,7 +303,7 @@ class SeedCommandTests(TestCase):
     def test_no_disabled_symbol_gets_seeded(self):
         call_command("seed_broker_spread_configs", stdout=io.StringIO())
         seeded = set(BrokerSpreadConfig.objects.values_list("symbol", flat=True))
-        for disabled_symbol in ("XAU/USD", "XAG/USD", "US30", "US500", "NAS100", "SOLUSD",
+        for disabled_symbol in ("XAG/USD", "US30", "US500", "NAS100", "SOLUSD",
                                  "USD/CAD", "USD/CHF", "NZD/USD"):
             self.assertNotIn(disabled_symbol, seeded)
 
