@@ -14,6 +14,7 @@ login_* del modelo son solo del login y aquí no se escriben. Un código ya usad
 """
 import os
 import re
+import sys
 from functools import wraps
 from importlib import import_module
 
@@ -32,9 +33,17 @@ SESSION_KEY = "trading_unlocked_uid"
 NEXT_KEY = "trading_unlock_next"
 
 
+def _in_test_run() -> bool:
+    # Mismo criterio que settings._IN_TEST_RUN: los tests nunca leen el .env
+    # local (si no, un .env con el candado encendido rompería las pruebas).
+    return len(sys.argv) > 1 and sys.argv[1] == "test"
+
+
 def enabled() -> bool:
     value = getattr(settings, "TRADING_2FA_REQUIRED", None)
     if value is None:
+        if _in_test_run():
+            return False
         value = os.getenv("TRADING_2FA_REQUIRED", "false").strip().lower() == "true"
     return bool(value)
 

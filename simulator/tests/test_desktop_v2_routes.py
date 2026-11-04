@@ -33,7 +33,9 @@ class DesktopV2RoutesTests(TestCase):
     def test_home_link(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse('simulator:dashboard_v2_account', args=[self.account.pk]))
-        self.assertContains(response, '← Volver al inicio')
+        # MB-CHARTS NOV-2026 — la barra en una línea muestra solo la flecha; el
+        # texto "Volver al inicio" queda como etiqueta accesible del enlace.
+        self.assertContains(response, 'aria-label="Volver al inicio"')
         self.assertContains(response, 'href="' + reverse('simulator:home') + '"')
 
     def test_phone_keeps_native_mobile_and_same_account(self):
@@ -71,3 +73,24 @@ class DesktopV2RoutesTests(TestCase):
         for account in (self.account, second):
             self.assertContains(response, 'href="' + reverse('simulator:dashboard_v2_account', args=[account.pk]) + '"')
             self.assertNotContains(response, 'href="' + reverse('simulator:dashboard_account', args=[account.pk]) + '"')
+
+
+    # MB-CHARTS NOV-2026 — barra superior en una línea, marca MB Charts, ES/EN.
+    def test_mb_charts_header_one_line(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('simulator:dashboard_v2_account', args=[self.account.pk]))
+        html = response.content.decode()
+        self.assertIn('<title>MB Charts</title>', html)
+        self.assertIn('v2-topbar--one', html)
+        for el_id in ('v2-h-sym', 'v2-h-px', 'v2-h-pl', 'v2-h-used', 'v2-h-free', 'v2-account-label', 'v2-conn'):
+            self.assertIn('id="' + el_id + '"', html)
+        self.assertIn('mb-language-switch', html)
+        self.assertNotIn('aria-current="page">Panel 2<', html)
+        self.assertIn('data-lang="es"', html)
+
+    def test_mb_charts_english_cookie(self):
+        from django.conf import settings
+        self.client.force_login(self.user)
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = 'en'
+        response = self.client.get(reverse('simulator:dashboard_v2_account', args=[self.account.pk]))
+        self.assertContains(response, 'data-lang="en"')

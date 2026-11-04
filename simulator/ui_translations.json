@@ -3870,5 +3870,17 @@
   "Fondos virtuales para practicar": {
     "es": "Fondos virtuales para practicar",
     "en": "Virtual funds for practice"
+  },
+  "Demasiados intentos. Espera cinco minutos.": {
+    "es": "Demasiados intentos. Espera cinco minutos.",
+    "en": "Too many attempts. Wait five minutes."
+  },
+  "No se pudo verificar el código. Contacta con soporte.": {
+    "es": "No se pudo verificar el código. Contacta con soporte.",
+    "en": "The code could not be verified. Contact support."
+  },
+  "Código incorrecto o ya utilizado. Usa el próximo código de tu app.": {
+    "es": "Código incorrecto o ya utilizado. Usa el próximo código de tu app.",
+    "en": "Wrong or already used code. Use the next code from your app."
   }
 }

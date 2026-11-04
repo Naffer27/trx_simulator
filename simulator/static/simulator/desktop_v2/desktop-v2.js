@@ -37,6 +37,86 @@
   ];
   var MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
+  /* ------------------------------ Idioma (ES / EN) ------------------------------
+     MB Charts usa el MISMO idioma del dashboard (cookie del selector ES/EN).
+     En español no hace nada. En inglés solo cambia textos exactos de la
+     interfaz: nunca toca números, precios, datos ni lo que se envía al servidor. */
+  var LANG = document.documentElement.getAttribute('data-lang') === 'en' ? 'en' : 'es';
+  if (LANG === 'en') MES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var EN = {
+    'Volver al inicio': 'Back to home', 'Margen usado': 'Used margin', 'Margen libre': 'Free margin',
+    'Depositar': 'Deposit', 'Salir': 'Logout', 'Cambiar tema': 'Change theme', 'Cuenta': 'Account',
+    'Cambiar a modo noche': 'Switch to dark mode', 'Cambiar a modo día': 'Switch to light mode',
+    'Toca para ver el gráfico': 'Tap to view chart', 'Acciones rápidas': 'Quick actions',
+    'Cerrar todo': 'Close all', 'Cancelar órdenes': 'Cancel orders', 'Servidor': 'Server', 'Conectado': 'Connected',
+    'Sin conexión con el servidor · reconectando… Operar está bloqueado hasta que vuelva.': 'No connection to the server · reconnecting… Trading is blocked until it returns.',
+    'Indicadores': 'Indicators', 'Temporalidad': 'Timeframe', 'Diseño de gráficos': 'Chart layout',
+    'Cuenta y posiciones': 'Account and positions', 'Mercado y órdenes': 'Market and orders', 'Herramientas de dibujo': 'Drawing tools',
+    'Nivel de margen': 'Margin level', 'INSTRUMENTO': 'INSTRUMENT', 'Sin precio': 'No price', 'Sin cotización reciente': 'No recent quote',
+    'Sin resultados': 'No results', 'Prueba con otro símbolo': 'Try another symbol', 'Cambiar instrumento': 'Change instrument',
+    'Nueva orden': 'New order', 'Ticket de orden': 'Order ticket', 'Mercado': 'Market', 'Límite': 'Limit', 'Tipo de orden': 'Order type',
+    'VENDER': 'SELL', 'COMPRAR': 'BUY', 'Vender': 'Sell', 'Comprar': 'Buy', 'VENTA': 'SELL', 'COMPRA': 'BUY', 'Lado': 'Side',
+    'Volumen (lotes)': 'Volume (lots)', 'Volumen en lotes': 'Volume in lots', 'Bajar lote': 'Decrease lot', 'Subir lote': 'Increase lot',
+    'Bajar volumen': 'Decrease volume', 'Subir volumen': 'Increase volume', 'Opcional': 'Optional', 'Precio': 'Price',
+    'Precio límite': 'Limit price', 'Precio stop': 'Stop price', 'Margen requerido': 'Required margin', 'Riesgo hasta SL': 'Risk to SL',
+    'Objetivo en TP': 'Target at TP', 'Riesgo : beneficio': 'Risk : reward', 'Margen libre después': 'Free margin after', 'inválido': 'invalid',
+    'Escribe el precio de la orden': 'Enter the order price',
+    'Escribe un volumen entre 0,01 y 100 lotes, con hasta dos decimales.': 'Enter a volume between 0.01 and 100 lots, with up to two decimals.',
+    'Espera: la orden anterior se está procesando': 'Wait: the previous order is being processed',
+    'El Stop Loss está del lado equivocado': 'The Stop Loss is on the wrong side', 'El Take Profit está del lado equivocado': 'The Take Profit is on the wrong side',
+    'Posiciones': 'Positions', 'Órdenes': 'Orders', 'Historial': 'History', 'Diario': 'Journal', 'Símbolo': 'Symbol', 'Lote': 'Lot',
+    'Entrada': 'Entry', 'Actual': 'Current', 'Hora': 'Time', 'Acción': 'Action', 'Tipo': 'Type', 'Salida': 'Exit',
+    'Cerrar': 'Close', 'Cancelar': 'Cancel', 'No hay posiciones abiertas': 'No open positions', 'No hay órdenes pendientes': 'No pending orders',
+    'Sin operaciones cerradas': 'No closed trades', 'Usa Vender o Comprar para abrir una': 'Use Sell or Buy to open one',
+    'Esta posición ya no está abierta.': 'This position is no longer open.', 'Modificar SL / TP': 'Edit SL / TP', 'Guardar cambios': 'Save changes',
+    'Un campo vacío conserva el valor actual.': 'An empty field keeps the current value.', 'SL/TP confirmado por el servidor': 'SL/TP confirmed by the server',
+    'Orden cancelada': 'Order cancelled', 'Posición cerrada': 'Position closed', 'Agregar Stop Loss': 'Add Stop Loss', 'Agregar Take Profit': 'Add Take Profit',
+    'Arrastra para mover el SL': 'Drag to move the SL', 'Arrastra para mover el TP': 'Drag to move the TP', 'Arrastra y suelta para confirmar': 'Drag and drop to confirm',
+    'Euro / Dólar': 'Euro / Dollar', 'Libra / Dólar': 'Pound / Dollar', 'Dólar / Yen': 'Dollar / Yen', 'Aussie / Dólar': 'Aussie / Dollar',
+    'Dólar / CAD': 'Dollar / CAD', 'Dólar / Franco': 'Dollar / Franc', 'Kiwi / Dólar': 'Kiwi / Dollar',
+    'Cancelación anulada': 'Cancellation voided', 'Cierre cancelado': 'Close cancelled', 'Cierre parcial': 'Partial close',
+    'Conexión restablecida': 'Connection restored', 'Demasiadas órdenes': 'Too many orders', 'Error del motor': 'Engine error', 'Entendido': 'Got it',
+    'El servidor no respondió a tiempo. Revisa Posiciones antes de reintentar.': 'The server did not respond in time. Check Positions before retrying.',
+    'Espera a que termine la operación anterior.': 'Wait for the previous operation to finish.', 'Espera la confirmación de SL/TP.': 'Wait for the SL/TP confirmation.',
+    'Límite de posiciones alcanzado': 'Position limit reached', 'Margen insuficiente': 'Insufficient margin', 'No se pudo cerrar la posición': 'Could not close the position',
+    'Posición cerrada por el servidor': 'Position closed by the server', 'Sin conexión con el servidor': 'No connection to the server',
+    'Sin conexión con el servidor. Reintentando…': 'No connection to the server. Retrying…',
+    'Sin respuesta al cancelar. Revisa Órdenes.': 'No response when cancelling. Check Orders.', 'Sin respuesta al cerrar. Revisa Posiciones.': 'No response when closing. Check Positions.'
+  };
+  var EN_RX = [
+    [/^Cuenta (\S+) · (.+)$/, 'Account $1 · $2'], [/^(\d+) símbolos$/, '$1 symbols'], [/^(\d+) gráficos$/, '$1 charts'],
+    [/^Cerrar posición (.+)$/, 'Close position $1'], [/^Operar (.+) \(elegir este gráfico\)$/, 'Trade $1 (select this chart)']
+  ];
+  function trTxt(s) {
+    var k = (s || '').trim(); if (!k) return null;
+    if (Object.prototype.hasOwnProperty.call(EN, k)) return s.replace(k, EN[k]);
+    for (var i = 0; i < EN_RX.length; i++) if (EN_RX[i][0].test(k)) return s.replace(k, k.replace(EN_RX[i][0], EN_RX[i][1]));
+    return null;
+  }
+  function trNodo(n) { var t = trTxt(n.nodeValue); if (t !== null && t !== n.nodeValue) n.nodeValue = t; }
+  function trAttrs(el) {
+    ['title', 'aria-label', 'placeholder'].forEach(function (a) {
+      if (!el.hasAttribute || !el.hasAttribute(a)) return;
+      var t = trTxt(el.getAttribute(a)); if (t !== null && t !== el.getAttribute(a)) el.setAttribute(a, t);
+    });
+  }
+  function traducir(root) {
+    if (LANG !== 'en' || !root) return;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = w.nextNode())) trNodo(n);
+    if (root.nodeType === 1) { trAttrs(root); $$('[title],[aria-label],[placeholder]', root).forEach(trAttrs); }
+  }
+  if (LANG === 'en' && document.body) {
+    traducir(document.body);
+    new MutationObserver(function (ms) {
+      ms.forEach(function (m) {
+        if (m.type === 'characterData') { trNodo(m.target); return; }
+        if (m.type === 'attributes') { trAttrs(m.target); return; }
+        m.addedNodes.forEach(function (nd) { if (nd.nodeType === 3) trNodo(nd); else if (nd.nodeType === 1) traducir(nd); });
+      });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
+  }
+
   /* ------------------------------ Formatos ------------------------------ */
   function fmt(v, d) { return Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
   function money(v) { if (v === null || v === undefined || isNaN(v)) return '—'; return (v < 0 ? '−$' : '+$') + fmt(Math.abs(v), 2); }
@@ -120,6 +200,26 @@
     el.innerHTML = items.map(function (i) { return '<div class="v2-metric"><span>' + i[0] + '</span><b class="num ' + i[2] + '">' + i[1] + '</b></div>'; }).join('');
     var a = $('#v2-account-label'); if (a && D.account) a.textContent = 'Cuenta ' + D.account.id + ' · ' + D.account.type;
     var c = $('#v2-conn'); if (c && D.account) { c.classList.toggle('off', !D.account.connected); }
+    seguro('cabecera', renderHeader);
+  }
+
+  /* MB Charts — barra superior: instrumento activo + P/L y márgenes.
+     Son EXACTAMENTE los mismos valores de renderAcct()/totals() (del motor);
+     aquí no se calcula nada nuevo. */
+  function renderHeader() {
+    var q = D.q[S.sym] || {}, T = totals(), hasPos = D.positions.length > 0;
+    var set = function (id, txt, cls) { var e = document.getElementById(id); if (!e) return; if (e.textContent !== txt) e.textContent = txt; if (cls !== undefined) e.className = cls; };
+    set('v2-h-sym', S.sym);
+    set('v2-h-name', q.name || '');
+    set('v2-h-badge', q.badge || '');
+    var hasPx = q.bid !== null && q.bid !== undefined;
+    set('v2-h-px', hasPx ? px(S.sym, q.bid) : '—');
+    set('v2-h-chg', hasPx && isFinite(q.chg) ? (q.chg >= 0 ? '+' : '') + q.chg.toFixed(2) + '%' : '', 'num ' + (q.chg >= 0 ? 'v2-buy' : 'v2-sell'));
+    set('v2-h-pl', hasPos ? money(T.pl) : '$0.00', 'num ' + (!hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'));
+    set('v2-h-used', usd(T.used));
+    set('v2-h-free', usd(T.free));
+    var title = 'MB Charts — ' + S.sym + (hasPx ? ' ' + px(S.sym, q.bid) : '');
+    if (document.title !== title) document.title = title;
   }
 
   /* ------------------------------ Watchlist ------------------------------ */
@@ -675,6 +775,7 @@
     if (!D.q[sym] || S.sym === sym) return;
     S.sym = sym;
     renderWatch(); renderToolbar(); buildCharts(); renderTicket();
+    seguro('cabecera', renderHeader);
   }
   document.addEventListener('change', function (e) {
     if (e.target.id === 'v2-symbol-select') selectInstrument(e.target.value);
