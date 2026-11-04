@@ -4,6 +4,7 @@ from django.urls import path, reverse_lazy
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
 from . import session_security, passkey_login
+from .trading_lock import require_trading_unlock, trading_unlock_view  # TRADING-LOCK NOV-2026 (Owner)
 from .auth_password_views import (
     AuditedPasswordChangeView,
     AuditedPasswordResetConfirmView,
@@ -142,12 +143,16 @@ urlpatterns = [
     path("accounts/<int:account_id>/withdraw/",     withdraw_account_view,  name="withdraw_account"),
 
     # ── Dashboard ───────────────────────────────────────────────
-    path("dashboard/<int:account_id>/", trading_dashboard, name="dashboard_account"),
-    path("dashboard/",                  trading_dashboard, name="dashboard"),
-    path("dashboard/alt/",              trading_dashboard, name="dashboard_alt"),
+    # TRADING-LOCK NOV-2026 (autorizado por el Owner) — el panel de trading
+    # pide Authy aparte. Apagado salvo TRADING_2FA_REQUIRED=true; las vistas
+    # no cambian, solo se envuelven aquí.
+    path("dashboard/<int:account_id>/", require_trading_unlock(trading_dashboard), name="dashboard_account"),
+    path("dashboard/",                  require_trading_unlock(trading_dashboard), name="dashboard"),
+    path("dashboard/alt/",              require_trading_unlock(trading_dashboard), name="dashboard_alt"),
     # DESKTOP-V2 (vista previa) — ruta nueva; /dashboard/ sigue igual
-    path("dashboard/v2/",                    trading_dashboard_v2, name="dashboard_v2"),
-    path("dashboard/v2/<int:account_id>/",   trading_dashboard_v2, name="dashboard_v2_account"),
+    path("dashboard/v2/",                    require_trading_unlock(trading_dashboard_v2), name="dashboard_v2"),
+    path("dashboard/v2/<int:account_id>/",   require_trading_unlock(trading_dashboard_v2), name="dashboard_v2_account"),
+    path("trading/unlock/",                  trading_unlock_view, name="trading_unlock"),
 
     # Account switcher (legacy — session-based)
     path("accounts/switch/<int:account_id>/", switch_account_view, name="switch_account"),

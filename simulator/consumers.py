@@ -1099,9 +1099,19 @@ class TradingConsumer(AsyncWebsocketConsumer):
         from .session_security import socket_session_valid
         return await database_sync_to_async(socket_session_valid)(self.scope)
 
+    # TRADING-LOCK NOV-2026 (autorizado por el Owner) — sin desbloqueo del
+    # panel con Authy no hay WebSocket de trading. Siempre True si
+    # TRADING_2FA_REQUIRED está apagado (comportamiento previo intacto).
+    async def _trading_unlocked(self):
+        from .trading_lock import socket_trading_unlocked
+        return await database_sync_to_async(socket_trading_unlocked)(self.scope)
+
     async def connect(self):
         if not await self._interactive_session_valid():
             await self.close(code=4001)
+            return
+        if not await self._trading_unlocked():
+            await self.close(code=4003)
             return
         self._db_account_id = None
         self._last_db_sync = 0.0

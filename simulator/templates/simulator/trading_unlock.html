@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desbloquear panel de trading — Money Broker</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0B0E13; color: #C3CAD6;
+         display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+  .card { background: #11161E; border: 1px solid #1F2632; border-radius: 14px;
+          padding: 28px 24px; width: 100%; max-width: 380px; text-align: center; }
+  .logo { width: 44px; height: 44px; border-radius: 11px; background: #F5C518; color: #0B0E13; font-weight: 700;
+          display: flex; align-items: center; justify-content: center; margin: 0 auto 14px; }
+  h1 { color: #E8ECF2; font-size: 18px; margin-bottom: 6px; font-weight: 600; }
+  .sub { color: #8A94A6; font-size: 13px; margin-bottom: 22px; line-height: 1.5; }
+  input[type=text] { width: 100%; background: #0B0E13; border: 1px solid #2C3442; border-radius: 10px; padding: 12px;
+                     color: #fff; font-size: 24px; letter-spacing: 10px; text-align: center; margin-bottom: 14px; }
+  input:focus { outline: none; border-color: #F5C518; }
+  button, .btn { display: block; width: 100%; background: #F5C518; color: #0B0E13; border: none; border-radius: 10px;
+                 padding: 12px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .error { color: #F6465D; font-size: 13px; margin-bottom: 12px; }
+  .hint { color: #5F6672; font-size: 12px; margin-top: 16px; }
+  .back { display: inline-block; margin-top: 14px; color: #8A94A6; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">MB</div>
+  {% if need_setup %}
+    <h1>Activa Authy para operar</h1>
+    <div class="sub">Por seguridad, el panel de trading requiere verificación en dos pasos. Actívala una sola vez y vuelve al panel.</div>
+    <a class="btn" href="{% url 'simulator:totp_setup' %}">Activar Authy</a>
+  {% else %}
+    <h1>🔐 Panel de trading</h1>
+    <div class="sub">Ingresa el código de 6 dígitos de Authy u otra app compatible para entrar al panel.</div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="text" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" autofocus>
+      {% if error %}<div class="error">{{ error }}</div>{% endif %}
+      <button type="submit">Entrar al panel</button>
+    </form>
+    <div class="hint">El código cambia cada 30 segundos. Si acabas de usar uno, espera el siguiente.</div>
+  {% endif %}
+  <a class="back" href="{% url 'simulator:home' %}">← Volver al inicio</a>
+</div>
+</body>
+</html>
