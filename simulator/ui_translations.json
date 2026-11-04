@@ -3882,5 +3882,17 @@
   "Código incorrecto o ya utilizado. Usa el próximo código de tu app.": {
     "es": "Código incorrecto o ya utilizado. Usa el próximo código de tu app.",
     "en": "Wrong or already used code. Use the next code from your app."
+  },
+  "Operar en MB Charts →": {
+    "es": "Operar en MB Charts →",
+    "en": "Trade in MB Charts →"
+  },
+  "Período": {
+    "es": "Período",
+    "en": "Period"
+  },
+  "Abrir cuenta": {
+    "es": "Abrir cuenta",
+    "en": "Open account"
   }
 }

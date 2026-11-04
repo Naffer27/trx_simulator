@@ -4,6 +4,42 @@
 {% block page_title %}{% ui "Dashboard" %}{% endblock %}
 
 {% block extra_styles %}
+/* ─── HOME-REDESIGN-NOV26 (Owner): cuentas en pastillas + tarjeta principal + 2×2 ─── */
+.hx-greet { font-size: .95rem; color: var(--muted); margin-bottom: 10px; }
+.hx-greet .gold { color: var(--gold); font-weight: 700; }
+.hx-accounts { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; margin-bottom: 14px; }
+.hx-accounts::-webkit-scrollbar { display: none; }
+.hx-acc { flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted-2); font-size: .78rem; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.hx-acc:hover { border-color: rgba(255,215,0,.35); }
+.hx-acc.active { border-color: var(--gold); color: var(--gold); background: rgba(255,215,0,.07); }
+.hx-acc-new { color: var(--muted); border-style: dashed; }
+.hx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bull); }
+.hx-top { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; margin-bottom: 14px; }
+@media (max-width: 900px) { .hx-top { grid-template-columns: 1fr; } }
+.hx-hero { background: var(--bg-card-2); border: 1px solid rgba(255,215,0,.22); border-radius: 16px; padding: 20px;
+  display: flex; flex-direction: column; gap: 6px; }
+.hx-hero-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hx-lbl { font-size: .74rem; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+.hx-badge { font-size: .72rem; color: var(--bull); font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.hx-badge i { font-size: .5rem; }
+.hx-balance { font-size: 2.1rem; font-weight: 800; color: var(--text-primary); letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.hx-sub { font-size: .8rem; color: var(--muted); }
+.hx-sub b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hx-cta { margin-top: auto; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: #0B0E13;
+  font-weight: 800; font-size: .9rem; border-radius: 12px; padding: 12px; text-decoration: none; }
+.hx-cta:hover { opacity: .9; }
+.hx-hero .hx-cta { margin-top: 14px; }
+.hx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hx-metric { background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hx-metric b { font-size: 1.25rem; font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.hx-metric b.positive { color: var(--bull); }
+.hx-metric b.negative { color: var(--bear); }
+.hx-metric small { font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hx-period { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.hx-period .period-selector { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+@media (max-width: 520px) { .hx-balance { font-size: 1.8rem; } .hx-period .hx-lbl { display: none; } }
+
 /* ─── Stats Grid ─── */
 .stats-grid {
   display: grid;
@@ -400,35 +436,64 @@
 {% block content %}
 <div>
 
-  <!-- ╔══════════════════ ACCOUNT SELECTOR ══════════════════╗ -->
-  {% if all_accounts %}
-  <div class="acc-switcher">
-    <span class="acc-switcher-label">{% ui "Cuenta activa:" %}</span>
+  <!-- ╔══════════════ HOME-REDESIGN-NOV26 (Owner) — cuentas + tarjeta principal + 2×2 ══════════════╗
+       Mismos datos y variables que antes (account, all_accounts, pnl_today, margin_used,
+       open_positions_count, total_trades, performance_metrics). Solo presentación. -->
+  <div class="hx-greet">{% ui "Welcome back," %} <span class="gold">{{ user.first_name|default:user.username }}</span></div>
 
+  {% if all_accounts %}
+  <div class="hx-accounts" aria-label="{% ui 'Cuenta activa:' %}">
     {% for acc in all_accounts %}
     <a href="{% url 'simulator:switch_account' acc.id %}?next={% url 'simulator:home' %}"
-       class="acc-pill {% if acc.id == account.id %}active{% endif %}">
+       class="hx-acc {% if acc.id == account.id %}active{% endif %}">
+      {% if acc.id == account.id %}<span class="hx-dot"></span>{% endif %}
       <span class="acc-pill-type type-{{ acc.account_type }}">{{ acc.account_type }}</span>
-      {% if acc.tier %}{{ acc.tier }} — {% endif %}
-      ${{ acc.initial_balance|floatformat:0 }}
-      <span class="acc-pill-bal">#{{ acc.id }}</span>
+      #{{ acc.id }} · {% if acc.tier %}{{ acc.tier }} — {% endif %}${{ acc.initial_balance|floatformat:0 }}
     </a>
     {% endfor %}
-
-    <a href="{% url 'simulator:dashboard_v2' %}" class="acc-switcher-trade">
-      <i class="fa-solid fa-chart-line"></i> {% ui "Tradear →" %}
-    </a>
-
+    <a href="{% url 'simulator:create_account' %}" class="hx-acc hx-acc-new">+ {% ui "Abrir cuenta" %}</a>
   </div>
   {% endif %}
-  <!-- /ACCOUNT SELECTOR -->
 
-  <!-- ╔══════════════════ DASH HEADER + PERIOD SELECTOR ══════════════════╗ -->
-  <div class="dash-header">
-    <div class="dash-welcome">
-      <h1>{% ui "Welcome back," %} <span class="gold">{{ user.first_name|default:user.username }}</span></h1>
-      <p>{% ui "Here’s your account activity and performance overview." %}</p>
+  <div class="hx-top">
+    <div class="hx-hero">
+      <div class="hx-hero-head">
+        <span class="hx-lbl">{% ui "Balance" %}</span>
+        <span class="hx-badge"><i class="fa-solid fa-circle-dot"></i>
+          {% if account.tier %}{% ui "Cuenta" %} {{ account.tier }}{% else %}{{ account.account_type }}{% endif %} · 1:{{ account.leverage|default:50 }}</span>
+      </div>
+      <div class="hx-balance">${{ account.balance|floatformat:2 }}</div>
+      <div class="hx-sub">{% ui "Equity" %} <b>${{ account.equity|floatformat:2 }}</b> ·
+        {{ open_positions_count }} {% ui_plural open_positions_count "posición abierta" "posiciones abiertas" %}</div>
+      <a href="{% url 'simulator:dashboard_v2' %}" class="hx-cta"><i class="fa-solid fa-chart-line"></i> {% ui "Operar en MB Charts →" %}</a>
     </div>
+
+    <div class="hx-grid">
+      <div class="hx-metric">
+        <span class="hx-lbl">{% ui "P&L Hoy" %}</span>
+        <b class="{% if pnl_today >= 0 %}positive{% else %}negative{% endif %}">{% if pnl_today >= 0 %}+{% endif %}${{ pnl_today|floatformat:2 }}</b>
+        <small>{% ui "Ganancias/pérdidas realizadas hoy" %}</small>
+      </div>
+      <div class="hx-metric">
+        <span class="hx-lbl">{% ui "Margen Usado" %}</span>
+        <b>${{ margin_used|floatformat:2 }}</b>
+        <small>{% ui "Apalancamiento 1:" %}{{ account.leverage|default:50 }}</small>
+      </div>
+      <div class="hx-metric">
+        <span class="hx-lbl">{% ui "Total Trades" %}</span>
+        <b>{{ total_trades }}</b>
+        <small>{{ open_positions_count }} {% ui_plural open_positions_count "posición abierta" "posiciones abiertas" %}</small>
+      </div>
+      <div class="hx-metric">
+        <span class="hx-lbl">{% ui "Win Rate (" %}{% ui period_label %})</span>
+        <b class="positive">{% if performance_metrics.win_rate is not None %}{{ performance_metrics.win_rate }}%{% else %}&mdash;{% endif %}</b>
+        <small>{% ui period_label %}</small>
+      </div>
+    </div>
+  </div>
+
+  <div class="hx-period">
+    <span class="hx-lbl">{% ui "Período" %}</span>
     <div class="period-selector">
       {% for pkey, plabel in period_choices %}
       <a href="?period={{ pkey }}"
@@ -436,74 +501,7 @@
       {% endfor %}
     </div>
   </div>
-  <!-- /DASH HEADER -->
-
-  <!-- ╔══════════════════ STATS ══════════════════╗ -->
-  <div class="stats-grid">
-
-    <!-- Balance -->
-    <div class="stat-card" style="--stat-accent:#FFD700;--stat-icon-bg:rgba(255,215,0,.08)">
-      <div class="stat-icon-wrap">
-        <i class="fa-solid fa-dollar-sign"></i>
-      </div>
-      <div class="stat-body">
-        <div class="stat-label">{% ui "Balance" %}</div>
-        <div class="stat-value">${{ account.balance|floatformat:2 }}</div>
-        <div class="stat-meta">
-          <i class="fa-solid fa-circle-dot" style="font-size:.55rem; color:var(--bull)"></i>
-          {% if account.tier %}{% ui "Cuenta" %} {{ account.tier }}{% else %}{{ account.account_type }}{% endif %}
-        </div>
-      </div>
-    </div>
-
-    <!-- Equity -->
-    <div class="stat-card" style="--stat-accent:#4e8ef7;--stat-icon-bg:rgba(78,142,247,.08)">
-      <div class="stat-icon-wrap">
-        <i class="fa-solid fa-scale-balanced"></i>
-      </div>
-      <div class="stat-body">
-        <div class="stat-label">{% ui "Equity" %}</div>
-        <div class="stat-value">${{ account.equity|floatformat:2 }}</div>
-        <div class="stat-meta">
-          <i class="fa-solid fa-layer-group" style="font-size:.65rem"></i>
-          {{ open_positions_count }} {% ui_plural open_positions_count "posición abierta" "posiciones abiertas" %}
-        </div>
-      </div>
-    </div>
-
-    <!-- P&L Hoy -->
-    <div class="stat-card"
-         style="--stat-accent:{% if pnl_today >= 0 %}#26a69a{% else %}#ef5350{% endif %};
-                --stat-icon-bg:{% if pnl_today >= 0 %}rgba(38,166,154,.08){% else %}rgba(239,83,80,.08){% endif %}">
-      <div class="stat-icon-wrap">
-        <i class="fa-solid fa-{% if pnl_today >= 0 %}arrow-trend-up{% else %}arrow-trend-down{% endif %}"></i>
-      </div>
-      <div class="stat-body">
-        <div class="stat-label">{% ui "P&L Hoy" %}</div>
-        <div class="stat-value {% if pnl_today >= 0 %}positive{% else %}negative{% endif %}">
-          {% if pnl_today >= 0 %}+{% endif %}${{ pnl_today|floatformat:2 }}
-        </div>
-        <div class="stat-meta">{% ui "Ganancias/pérdidas realizadas hoy" %}</div>
-      </div>
-    </div>
-
-    <!-- Margen -->
-    <div class="stat-card" style="--stat-accent:#FFA500;--stat-icon-bg:rgba(255,165,0,.08)">
-      <div class="stat-icon-wrap">
-        <i class="fa-solid fa-shield-halved"></i>
-      </div>
-      <div class="stat-body">
-        <div class="stat-label">{% ui "Margen Usado" %}</div>
-        <div class="stat-value">${{ margin_used|floatformat:2 }}</div>
-        <div class="stat-meta">
-          <i class="fa-solid fa-sliders" style="font-size:.65rem"></i>
-          {% ui "Apalancamiento 1:" %}{{ account.leverage|default:50 }}
-        </div>
-      </div>
-    </div>
-
-  </div>
-  <!-- /STATS -->
+  <!-- /HOME-REDESIGN-NOV26 -->
 
   <!-- ╔══════════════════ PROGRESS + GOAL ══════════════════╗ -->
   <div class="analytics-row">
