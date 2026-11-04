@@ -1095,6 +1095,12 @@
   .mob-view[data-mobile-view="trade"] #mobSlTpStatus.mbg-toast-off,
   .mob-view[data-mobile-view="trade"] #mobTicketStatus:empty,
   .mob-view[data-mobile-view="trade"] #mobSlTpStatus:empty{display:none!important;}
+
+  /* MOBILE-FIX-NOV26-C (Owner) — barra de navegación inferior más delgada
+     (80px → ~56px). Solo tamaños; respeta la zona segura del iPhone. */
+  .mob-bottomnav{min-height:0;padding:4px 8px calc(4px + var(--mb-safe-bottom));}
+  .mob-navitem{min-height:44px;padding-top:2px;gap:2px;font-size:10px;}
+  .mob-navitem svg{width:20px;height:20px;}
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
 {% endblock %}
