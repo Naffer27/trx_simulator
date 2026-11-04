@@ -805,6 +805,17 @@ class MobileTradingChart {
     }
     el.className = baseClass + modifier;
     el.textContent = field.toUpperCase() + ' ' + (priceToShow != null ? this._fmtPx(priceToShow) : '—');
+    // MOBILE-FIX-NOV26 (autorizado por el Owner, punto 6) — monto
+    // informativo al costado, como Desktop V2, con la función YA
+    // existente computeRawPnL de trading_core.js. Si no hay datos, no
+    // se muestra nada (nunca un número inventado).
+    const amt = this._sltpEstimate(pos, priceToShow);
+    if (amt != null) {
+      const span = document.createElement('span');
+      span.className = 'mbgc-pill-amt';
+      span.textContent = ' ' + (amt >= 0 ? '+' : '−') + '$' + Math.abs(amt).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      el.appendChild(span);
+    }
     el.style.touchAction = 'none';
     if (editing && editing.mode === 'sending') {
       // Locked — no interaction while a real order-update is in flight.
@@ -814,6 +825,13 @@ class MobileTradingChart {
     }
     el.style.cursor = 'ns-resize';
     el.onpointerdown = (e) => this._onPillPointerDown(e, field, pos);
+  }
+
+  _sltpEstimate(pos, price) {
+    if (price == null || pos == null || pos.avg == null || pos.qty == null) return null;
+    if (typeof computeRawPnL !== 'function' || typeof CONTRACT_SIZE === 'undefined') return null;
+    const v = computeRawPnL(pos.symbol, pos.side, Number(pos.avg), Number(pos.qty), Number(price));
+    return isFinite(v) ? v : null;
   }
 
   _removePill(field) {

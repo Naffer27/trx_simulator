@@ -764,7 +764,7 @@
   .mob-view[data-mobile-view="tradeform"] .mbgt-stepper{display:flex;align-items:center;height:48px;border-radius:12px;background:var(--surface);border:1px solid var(--border);}
   .mob-foundation[data-mb-theme="dia"] .mob-view[data-mobile-view="tradeform"] .mbgt-stepper{background:#FFFFFF;}
   .mob-view[data-mobile-view="tradeform"] .mbgt-stepper button{width:52px;height:46px;font-size:22px;color:var(--text-2);background:none;border:none;cursor:pointer;font-family:inherit;}
-  .mob-view[data-mobile-view="tradeform"] .mbgt-stepper output{flex:1;text-align:center;font-size:19px;font-weight:600;color:var(--text);}
+  .mob-view[data-mobile-view="tradeform"] .mbgt-stepper input{flex:1;width:0;min-width:0;background:none;border:none;outline:none;font-family:inherit;padding:0;text-align:center;font-size:19px;font-weight:600;color:var(--text);}
   .mob-view[data-mobile-view="tradeform"] .mbgt-risk-box{border-radius:14px;background:var(--surface);border:1px solid var(--border);}
   .mob-foundation[data-mb-theme="dia"] .mob-view[data-mobile-view="tradeform"] .mbgt-risk-box{background:#FFFFFF;}
   .mob-view[data-mobile-view="tradeform"] .mbgt-risk-row{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line);}
@@ -885,7 +885,7 @@
   .mbp-range-labels{display:flex;justify-content:space-between;font-size:11px;font-family:'Geist Mono',var(--mb-font-sans);font-variant-numeric:tabular-nums;}
   .mbp-range-labels .sell{color:var(--sell-text);}
   .mbp-range-labels .buy{color:var(--buy-text);}
-  .mbp-btnrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .mbp-btnrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
   .mbp-btnrow button{height:40px;border-radius:10px;font-size:13px;font-weight:500;border:none;cursor:pointer;font-family:inherit;}
   .mbp-btnrow button:disabled{opacity:.5;cursor:default;}
   .mbp-btn-soft{background:var(--line);color:var(--text);}
@@ -1038,6 +1038,36 @@
   [data-mb-theme="dia"] .mba-theme-seg{background:#F3F4F6;}
   .mba-theme-seg button{display:flex;align-items:center;justify-content:center;gap:6px;height:40px;border-radius:9px;font-size:13px;font-weight:500;color:var(--text-2);background:none;border:none;cursor:pointer;font-family:inherit;}
   .mba-theme-seg button[aria-selected="true"]{background:var(--brand);color:var(--on-brand);font-weight:600;}
+
+  /* MOBILE-FIX-NOV26 — botones más compactos para que el gráfico
+     (.mbg-chart flex:1) gane alto. Solo tamaños; nada de lógica. */
+  .mob-view[data-mobile-view="trade"] .mbg-trade-bar .mbg-sell,
+  .mob-view[data-mobile-view="trade"] .mbg-trade-bar .mbg-buy{height:42px;gap:0;}
+  .mob-view[data-mobile-view="trade"] .mbg-tb-price{font-size:var(--mb-text-sm);}
+  .mob-view[data-mobile-view="trade"] .mbg-lot{width:116px;}
+  .mob-view[data-mobile-view="trade"] .mbg-lot small{line-height:12px;}
+  .mob-view[data-mobile-view="trade"] .mbg-lot-row button{height:28px;width:32px;font-size:18px;}
+  .mob-view[data-mobile-view="trade"] .mbg-lot-row input{font-size:16px;padding:1px 0;}
+  .mob-view[data-mobile-view="trade"] .mbg-protect-row label{height:32px;}
+  .mob-view[data-mobile-view="trade"] .mbg-ticket-status{min-height:12px;}
+
+  /* MOBILE-FIX-NOV26 — panel para modificar SL/TP desde Posiciones
+     (sin saltar al gráfico). Solo presentación. */
+  .mbp-sheet-backdrop{position:absolute;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;}
+  .mbp-sheet-backdrop[hidden]{display:none;}
+  .mbp-sheet{width:100%;box-sizing:border-box;background:var(--surface-2);border-radius:16px 16px 0 0;border-top:1px solid var(--border);padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;}
+  .mbp-sheet h2{margin:0;font-size:16px;font-weight:600;color:var(--text);}
+  .mbp-sheet .mbp-sheet-sub{font-size:12px;color:var(--muted);margin-top:2px;}
+  .mbp-sheet label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);}
+  .mbp-sheet input{height:44px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:16px;padding:0 12px;font-family:inherit;}
+  .mbp-sheet .mbp-sheet-status{min-height:16px;font-size:12px;color:var(--muted);}
+  .mbp-sheet .mbp-sheet-status.is-error{color:var(--sell-text);}
+  .mbp-sheet .mbp-sheet-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .mbp-sheet .mbp-sheet-btns button{height:44px;border-radius:10px;border:none;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;}
+  .mbp-sheet .mbp-sheet-save{background:var(--brand,#F5C542);color:var(--on-brand,#111);}
+  .mbp-sheet .mbp-sheet-save:disabled{opacity:.5;}
+  .mob-view[data-mobile-view="positions"]{position:relative;}
+  .mob-view[data-mobile-view="trade"] .mbgc-pill-amt{margin-left:6px;font-weight:700;}
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
 {% endblock %}
@@ -1163,7 +1193,7 @@
               <small>Lote &middot; Spr <b id="mobQuoteSpread">—</b></small>
               <div class="mbg-lot-row">
                 <button type="button" id="mobLotDownBtn" aria-label="Decrease lot">−</button>
-                <input type="number" id="mobQtyInput" step="0.01" min="0" value="0.01" readonly>
+                <input type="text" id="mobQtyInput" inputmode="decimal" autocomplete="off" enterkeyhint="done" value="0.01" aria-label="Lote">
                 <button type="button" id="mobLotUpBtn" aria-label="Increase lot">+</button>
               </div>
             </div>
@@ -1261,21 +1291,21 @@
             <div class="mbgt-volume-head"><span>Volumen (lotes)</span><span class="mbgt-num mbgt-muted" id="mobTfNominal">&asymp; &mdash; nominal</span></div>
             <div class="mbgt-stepper">
               <button type="button" id="mobTfQtyDownBtn" aria-label="Bajar volumen">&minus;</button>
-              <output class="mbgt-num" id="mobTfQtyOut">0.01</output>
+              <input type="text" class="mbgt-num" id="mobTfQtyOut" inputmode="decimal" autocomplete="off" enterkeyhint="done" value="0.01" aria-label="Volumen (lotes)">
               <button type="button" id="mobTfQtyUpBtn" aria-label="Subir volumen">+</button>
             </div>
           </div>
 
           <div class="mbgt-risk-box">
             <div class="mbgt-risk-row">
-              <span class="mbgt-lbl">Stop Loss<small class="mbgt-num mbgt-muted">Riesgo &mdash;</small></span>
+              <span class="mbgt-lbl">Stop Loss<small class="mbgt-num mbgt-muted" id="mobTfRiskAmt">Riesgo &mdash;</small></span>
               <input type="number" inputmode="decimal" step="any" class="mbgt-num mbgt-risk-input" id="mobTfSlInput" placeholder="&mdash;">
             </div>
             <div class="mbgt-risk-row">
-              <span class="mbgt-lbl">Take Profit<small class="mbgt-num mbgt-muted">Objetivo &mdash;</small></span>
+              <span class="mbgt-lbl">Take Profit<small class="mbgt-num mbgt-muted" id="mobTfRewardAmt">Objetivo &mdash;</small></span>
               <input type="number" inputmode="decimal" step="any" class="mbgt-num mbgt-risk-input" id="mobTfTpInput" placeholder="&mdash;">
             </div>
-            <div class="mbgt-rr"><span class="mbgt-muted">Riesgo : beneficio</span><b class="mbgt-num mbgt-muted">&mdash;</b></div>
+            <div class="mbgt-rr"><span class="mbgt-muted">Riesgo : beneficio</span><b class="mbgt-num mbgt-muted" id="mobTfRr">&mdash;</b></div>
           </div>
 
           <!-- Comisión estimada / Margen libre después: no existe un
@@ -1394,6 +1424,18 @@
       <div class="mob-pane" id="mobPositionsPane">
         <div id="mobPositionsList"></div>
         <div class="mob-empty" id="mobPositionsEmpty" hidden>No open positions</div>
+      </div>
+      <div class="mbp-sheet-backdrop" id="mobSlTpSheet" hidden>
+        <div class="mbp-sheet" role="dialog" aria-modal="true" aria-labelledby="mobSlTpSheetTitle">
+          <div><h2 id="mobSlTpSheetTitle">Modificar posición</h2><div class="mbp-sheet-sub" id="mobSlTpSheetSub"></div></div>
+          <label>Stop loss<input type="text" id="mobSlTpSheetSl" inputmode="decimal" autocomplete="off" placeholder="Sin SL"></label>
+          <label>Take profit<input type="text" id="mobSlTpSheetTp" inputmode="decimal" autocomplete="off" placeholder="Sin TP"></label>
+          <div class="mbp-sheet-status" id="mobSlTpSheetStatus"></div>
+          <div class="mbp-sheet-btns">
+            <button type="button" class="mbp-btn-soft" id="mobSlTpSheetCancel">Cancelar</button>
+            <button type="button" class="mbp-sheet-save" id="mobSlTpSheetSave">Guardar</button>
+          </div>
+        </div>
       </div>
 
       <div class="mob-pane" id="mobPendingPane" hidden>
@@ -1611,6 +1653,11 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<!-- MOBILE-FIX-NOV26 (autorizado por el Owner, punto 6) — mismo
+     contract_size_json que desktop_v2.html, de la misma vista. Solo para
+     la estimación INFORMATIVA de riesgo/ganancia en TP/SL; el P&L real de
+     las posiciones sigue viniendo del motor (pos.pnl). -->
+<script>const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
 <script src="{% static 'simulator/trade/trading_core.js' %}"></script>
 
 <!-- PRE-VPS-POLISH-03C.2.1 — same boot-config bridge pattern as
@@ -2656,6 +2703,27 @@ window.__TRADE_CONFIG__ = {
   elLotDownBtn.addEventListener('click',function(){ stepQty(-1); });
   elLotUpBtn.addEventListener('click',function(){ stepQty(1); });
 
+  // MOBILE-FIX-NOV26 — lote editable con teclado. Mismo clamp que
+  // stepQty()/submitTicket() (getLotMin/getLotStep/getLotDecimals de
+  // trading_core.js). Sin límites nuevos: el backend sigue validando.
+  function normalizeLotInput(raw, sym){
+    const min=getLotMin(sym), step=getLotStep(sym), dec=getLotDecimals(sym);
+    let q=parseFloat(String(raw).replace(',','.'));
+    if(!isFinite(q)||q<min)q=min;
+    q=Math.round(q/step)*step;
+    if(q<min)q=min;
+    return +q.toFixed(dec);
+  }
+  function commitQtyInput(){
+    if(!session.currentSymbol)return;
+    const sym=session.currentSymbol;
+    elQty.value=normalizeLotInput(elQty.value,sym).toFixed(getLotDecimals(sym));
+    refreshRiskPreviewForQty();
+  }
+  elQty.addEventListener('focus',function(){ try{ elQty.select(); }catch(e){} });
+  elQty.addEventListener('change',commitQtyInput);
+  elQty.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); elQty.blur(); } });
+
   // PRE-VPS-POLISH-03C.2.5 — plain passthrough of the real backend
   // risk_preview response (consumers.py::_handle_risk_preview ->
   // risk_engine.evaluate_position_risk()). No local risk computation,
@@ -2824,6 +2892,31 @@ window.__TRADE_CONFIG__ = {
     const px=state?(side==='sell'?state.bid:state.ask):null;
     elTfCtaPrice.textContent='@ '+(px!=null?fmt(px):'—');
     elTfCtaBtn.disabled=!sym;
+    tfRenderRiskReward(sym,side,px);
+  }
+  // MOBILE-FIX-NOV26 (autorizado, punto 6) — estimación informativa de
+  // riesgo hasta SL / ganancia en TP con la función YA existente
+  // computeRawPnL de trading_core.js, igual que el ticket de Desktop V2.
+  // No se envía al backend ni reemplaza ningún valor del motor.
+  const elTfRiskAmt=document.getElementById('mobTfRiskAmt');
+  const elTfRewardAmt=document.getElementById('mobTfRewardAmt');
+  const elTfRr=document.getElementById('mobTfRr');
+  function tfSltpMoney(v){ return mbgStripMoney(v,true); }
+  function tfRenderRiskReward(sym,side,px){
+    if(!elTfRiskAmt||!elTfRewardAmt||!elTfRr)return;
+    const slRaw=parseFloat(elTfSlInput.value), tpRaw=parseFloat(elTfTpInput.value);
+    let risk=null, rew=null;
+    if(sym&&px!=null&&isFinite(px)){
+      if(isFinite(slRaw)&&slRaw>0&&(side==='buy'?slRaw<px:slRaw>px)) risk=computeRawPnL(sym,side,px,tfQty,slRaw);
+      if(isFinite(tpRaw)&&tpRaw>0&&(side==='buy'?tpRaw>px:tpRaw<px)) rew=computeRawPnL(sym,side,px,tfQty,tpRaw);
+    }
+    const slBad=isFinite(slRaw)&&slRaw>0&&risk==null&&px!=null;
+    const tpBad=isFinite(tpRaw)&&tpRaw>0&&rew==null&&px!=null;
+    elTfRiskAmt.textContent='Riesgo '+(risk!=null&&isFinite(risk)?tfSltpMoney(risk):(slBad?'inválido':'—'));
+    elTfRiskAmt.style.color=risk!=null?'var(--sell-text)':(slBad?'var(--sell-text)':'');
+    elTfRewardAmt.textContent='Objetivo '+(rew!=null&&isFinite(rew)?tfSltpMoney(rew):(tpBad?'inválido':'—'));
+    elTfRewardAmt.style.color=rew!=null?'var(--buy-text)':(tpBad?'var(--sell-text)':'');
+    elTfRr.textContent=(risk!=null&&rew!=null&&risk!==0)?('1 : '+(Math.abs(rew)/Math.abs(risk)).toFixed(2)):'—';
   }
   elTfSide.querySelectorAll('button').forEach(function(b){
     b.addEventListener('click',function(){
@@ -2840,6 +2933,7 @@ window.__TRADE_CONFIG__ = {
   let tfQty=0.01;
   function tfSetQty(q){
     tfQty=q;
+    elTfQtyOut.value=q.toFixed(2);
     elTfQtyOut.textContent=q.toFixed(2);
     // Cleared until the next real risk_preview response actually
     // confirms a notional for this exact qty — never qty*price
@@ -2863,6 +2957,14 @@ window.__TRADE_CONFIG__ = {
   }
   elTfQtyDownBtn.addEventListener('click',function(){ tfStepQty(-1); });
   elTfQtyUpBtn.addEventListener('click',function(){ tfStepQty(1); });
+  // MOBILE-FIX-NOV26 — volumen editable con teclado, mismo clamp.
+  elTfQtyOut.addEventListener('focus',function(){ try{ elTfQtyOut.select(); }catch(e){} });
+  elTfQtyOut.addEventListener('change',function(){
+    if(!session.currentSymbol){ elTfQtyOut.value=tfQty.toFixed(2); return; }
+    tfSetQty(normalizeLotInput(elTfQtyOut.value,session.currentSymbol));
+    tfRequestRiskPreview();
+  });
+  elTfQtyOut.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); elTfQtyOut.blur(); } });
 
   // SL/TP here are plain, unprefilled number inputs for the NEXT order
   // only — never read from, never written to, any open position.
@@ -2887,6 +2989,8 @@ window.__TRADE_CONFIG__ = {
     session.submitOrder({side,qty,sl,tp});
   }
   elTfCtaBtn.addEventListener('click',submitFromTradeForm);
+  elTfSlInput.addEventListener('input',renderTfCta);
+  elTfTpInput.addEventListener('input',renderTfCta);
   elTfRiskConfirmBtn.addEventListener('click',function(){
     elTfRiskConfirm.hidden=true;
     setTfSending(true);
@@ -3078,7 +3182,8 @@ window.__TRADE_CONFIG__ = {
         +'<div class="mbp-range-labels"><span class="sell">SL '+slFmt+'</span><span class="buy">TP '+tpFmt+'</span></div>'
         +'</div>'
         +'<div class="mbp-btnrow">'
-        +'<button type="button" class="mbp-btn-soft mob-sltp-edit-btn" data-id="'+pos.id+'">Modificar SL/TP</button>'
+        +'<button type="button" class="mbp-btn-soft mob-sltp-panel-btn" data-id="'+pos.id+'">Editar SL/TP</button>'
+        +'<button type="button" class="mbp-btn-soft mob-sltp-edit-btn" data-id="'+pos.id+'">En gráfico</button>'
         +'<button type="button" class="mbp-btn-danger mob-close-btn" data-id="'+pos.id+'"'+(closeInFlight?' disabled':'')+'>Cerrar</button>'
         +'</div>'
         +'</article>';
@@ -3424,6 +3529,7 @@ window.__TRADE_CONFIG__ = {
     const tradeNavBtn=document.querySelector('.mob-navitem[data-target="trade"]');
     if(tradeNavBtn) tradeNavBtn.click();
   });
+
   function onOrderClose(msg){
     clearPendingClose();
     setCloseInFlight(false);
@@ -3436,6 +3542,80 @@ window.__TRADE_CONFIG__ = {
     clearPendingClose();
     setCloseInFlight(false);
   }
+
+  // MOBILE-FIX-NOV26 — panel "Editar SL/TP" dentro de Posiciones.
+  // Reutiliza EXACTAMENTE el mismo envío real del gráfico:
+  // session.updateSlTp() + pendingSlTp + confirmación por snapshot
+  // 'positions' (onPositions) / rechazo (onSlTpUpdateRejected). Sin
+  // cálculos financieros; el backend valida dirección y valores.
+  const elSheet=document.getElementById('mobSlTpSheet');
+  const elSheetSub=document.getElementById('mobSlTpSheetSub');
+  const elSheetSl=document.getElementById('mobSlTpSheetSl');
+  const elSheetTp=document.getElementById('mobSlTpSheetTp');
+  const elSheetStatus=document.getElementById('mobSlTpSheetStatus');
+  const elSheetSave=document.getElementById('mobSlTpSheetSave');
+  let sheetPosId=null, sheetWatch=null;
+  function sheetStatus(t,err){ elSheetStatus.textContent=t||''; elSheetStatus.classList.toggle('is-error',!!err); }
+  function closeSlTpSheet(){
+    if(sheetWatch){ clearInterval(sheetWatch); sheetWatch=null; }
+    sheetPosId=null; elSheet.hidden=true; elSheetSave.disabled=false; sheetStatus('');
+  }
+  function openSlTpSheet(pos){
+    const p=priceFormatFor(pos.symbol).precision;
+    const buy=String(pos.side||'').toLowerCase()==='buy';
+    sheetPosId=pos.id;
+    elSheetSub.textContent=(pos.symbol||'')+' · '+(buy?'COMPRA':'VENTA')+' '+(pos.qty!=null?Number(pos.qty):'')+' · entrada '+(pos.avg!=null?fmt(pos.avg,p):'—');
+    elSheetSl.value=pos.sl!=null?Number(pos.sl).toFixed(p):'';
+    elSheetTp.value=pos.tp!=null?Number(pos.tp).toFixed(p):'';
+    elSheetSave.disabled=false; sheetStatus('');
+    elSheet.hidden=false;
+  }
+  function parseSheetPrice(v){
+    const t=String(v).trim().replace(',','.');
+    if(t==='')return {ok:true,val:null};
+    const n=Number(t);
+    return (isFinite(n)&&n>0)?{ok:true,val:n}:{ok:false};
+  }
+  elPositionsList.addEventListener('click',function(e){
+    const btn=e.target.closest('.mob-sltp-panel-btn');
+    if(!btn)return;
+    const id=btn.getAttribute('data-id');
+    const pos=getCanonicalPositions().find(function(p){ return String(p.id)===String(id); });
+    if(pos)openSlTpSheet(pos);
+  });
+  document.getElementById('mobSlTpSheetCancel').addEventListener('click',closeSlTpSheet);
+  elSheet.addEventListener('click',function(e){ if(e.target===elSheet && !sheetWatch)closeSlTpSheet(); });
+  elSheetSave.addEventListener('click',function(){
+    const pos=getCanonicalPositions().find(function(p){ return String(p.id)===String(sheetPosId); });
+    if(!pos||pos.id==null||!pos.symbol){ sheetStatus('La posición ya no está abierta.',true); return; }
+    const sl=parseSheetPrice(elSheetSl.value), tp=parseSheetPrice(elSheetTp.value);
+    if(!sl.ok||!tp.ok){ sheetStatus('Revisa los precios: deben ser números mayores que 0.',true); return; }
+    if(sameSlTpLevel(sl.val,pos.sl!=null?pos.sl:null,pos.symbol)&&sameSlTpLevel(tp.val,pos.tp!=null?pos.tp:null,pos.symbol)){ closeSlTpSheet(); return; }
+    if(pendingSlTp){ sheetStatus('Ya hay un cambio de SL/TP en curso.',true); return; }
+    const sent=session.updateSlTp({id:pos.id,symbol:pos.symbol,sl:sl.val,tp:tp.val});
+    if(!sent){ sheetStatus('No se pudo enviar el cambio (otra operación en curso).',true); return; }
+    pendingSlTp={id:pos.id,symbol:pos.symbol,field:'sheet',requestedSl:sl.val,requestedTp:tp.val};
+    pendingSlTp.timer=setTimeout(function(){
+      if(!pendingSlTp||String(pendingSlTp.id)!==String(pos.id)||pendingSlTp.field!=='sheet')return;
+      clearPendingSlTp();
+      setSlTpStatus('Cambio no confirmado (sin respuesta).',true);
+    },8000);
+    elSheetSave.disabled=true;
+    sheetStatus('Enviando…',false);
+    const myId=pos.id;
+    sheetWatch=setInterval(function(){
+      if(pendingSlTp&&String(pendingSlTp.id)===String(myId))return;
+      clearInterval(sheetWatch); sheetWatch=null;
+      const now=getCanonicalPositions().find(function(p){ return String(p.id)===String(myId); });
+      if(now&&sameSlTpLevel(now.sl,sl.val,now.symbol)&&sameSlTpLevel(now.tp,tp.val,now.symbol)){
+        sheetStatus('Guardado.',false);
+        setTimeout(closeSlTpSheet,600);
+      }else{
+        elSheetSave.disabled=false;
+        sheetStatus((elSlTpStatus&&elSlTpStatus.textContent)||'Cambio no confirmado.',true);
+      }
+    },250);
+  });
 
   // PRE-VPS-POLISH-03C.2.6 — pending orders: no canonical store exists
   // for these even on Desktop (pendingOrdersCache is a plain Desktop-

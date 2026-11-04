@@ -132,8 +132,11 @@ class MobileTemplateWiringTests(TestCase):
         _, html = self._html_for("STANDARD")
         self.assertNotIn("order:close", html)
         self.assertNotIn("order:update", html)
-        for forbidden in ("computeRiskLocal", "getContractSize", "CONTRACT_SIZE"):
+        for forbidden in ("computeRiskLocal", "getContractSize"):
             self.assertNotIn(forbidden, html)
+        # MOBILE-FIX-NOV26 — Owner autorizó (punto 6): CONTRACT_SIZE se
+        # declara UNA sola vez (mismo contract_size_json de Desktop V2).
+        self.assertEqual(html.count("const CONTRACT_SIZE ="), 1)
 
     def test_no_chart_or_history_in_mobile_html(self):
         _, html = self._html_for("STANDARD")

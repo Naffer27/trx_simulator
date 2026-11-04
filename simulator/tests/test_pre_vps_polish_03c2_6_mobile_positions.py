@@ -230,11 +230,17 @@ class NoFinancialEngineDuplicationTests(SimpleTestCase):
     def test_mobile_html_has_no_financial_engine_or_ib_code(self):
         html = _html_source()
         for forbidden in (
-            "commission_for", "BrokerLedger", "ib_commission", "computeRawPnL",
-            "computePositionPnLSafe", "getContractSize", "CONTRACT_SIZE",
+            "commission_for", "BrokerLedger", "ib_commission",
+            "computePositionPnLSafe", "getContractSize",
             "calculate_required_margin", "LedgerEntry",
         ):
             self.assertNotIn(forbidden, html)
+        # MOBILE-FIX-NOV26 — Owner autorizó (punto 6) la estimación
+        # informativa de riesgo/ganancia: confinada a tfRenderRiskReward().
+        self.assertEqual(html.count("const CONTRACT_SIZE ="), 1)
+        start = html.index("function tfRenderRiskReward(")
+        end = html.index("\n  }", start)
+        self.assertEqual(html.count("computeRawPnL("), html[start:end].count("computeRawPnL("))
 
     def test_no_raw_pnl_formula_in_html(self):
         # The literal (price-entry)*qty-style arithmetic must never exist

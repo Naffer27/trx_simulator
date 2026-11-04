@@ -327,11 +327,17 @@ class NoFinancialEngineDuplicationTests(SimpleTestCase):
     def test_mobile_html_has_no_financial_engine_functions(self):
         html = _html_source()
         for forbidden in (
-            "computeRiskLocal", "computePositionPnL", "computeRawPnL",
-            "getContractSize", "CONTRACT_SIZE", "calculate_required_margin",
+            "computeRiskLocal", "computePositionPnL",
+            "getContractSize", "calculate_required_margin",
             "commission_for",
         ):
             self.assertNotIn(forbidden, html)
+        # MOBILE-FIX-NOV26 — Owner autorizó (punto 6) la estimación
+        # informativa de riesgo/ganancia: confinada a tfRenderRiskReward().
+        self.assertEqual(html.count("const CONTRACT_SIZE ="), 1)
+        start = html.index("function tfRenderRiskReward(")
+        end = html.index("\n  }", start)
+        self.assertEqual(html.count("computeRawPnL("), html[start:end].count("computeRawPnL("))
 
     def test_no_second_positions_store_invented(self):
         src = _session_source()

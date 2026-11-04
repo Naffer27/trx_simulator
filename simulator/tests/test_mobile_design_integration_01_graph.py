@@ -401,8 +401,10 @@ class IdsPreservedTests(SimpleTestCase):
         ):
             self.assertEqual(self.html.count(f'id="{el_id}"'), 1, el_id)
 
-    def test_qty_input_is_readonly(self):
-        self.assertIn('id="mobQtyInput" step="0.01" min="0" value="0.01" readonly', self.html)
+    def test_qty_input_is_keyboard_editable(self):
+        # MOBILE-FIX-NOV26 — el Owner pidió poder escribir el lote con teclado.
+        self.assertIn('id="mobQtyInput" inputmode="decimal"', self.html)
+        self.assertNotIn('value="0.01" readonly', self.html)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -496,9 +498,21 @@ class ScopedDiffTests(SimpleTestCase):
         diff = result.stdout
         for forbidden in (
             "commission_for", "BrokerLedger", "margin_used", "spread_revenue",
-            "new WebSocket(", "fetch(", "computeRawPnL(", "getContractSize(",
+            "new WebSocket(", "fetch(", "getContractSize(",
         ):
             self.assertNotIn(forbidden, diff, forbidden)
+        # MOBILE-FIX-NOV26 — Owner autorizó (punto 6) la estimación
+        # informativa de TP/SL: computeRawPnL( solo puede aparecer UNA vez,
+        # dentro de _sltpEstimate().
+        added = [l for l in diff.splitlines() if l.startswith("+") and "computeRawPnL(" in l]
+        self.assertLessEqual(len(added), 1, added)
+        if added:
+            with open(MOBILE_CHART_JS_PATH, encoding="utf-8") as f:
+                js = f.read()
+            start = js.index("_sltpEstimate(pos, price) {")
+            end = js.index("\n  }", start)
+            self.assertIn("computeRawPnL(", js[start:end])
+            self.assertEqual(js.count("computeRawPnL("), 1)
 
 
 # ─────────────────────────────────────────────────────────────────────────

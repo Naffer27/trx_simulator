@@ -389,9 +389,14 @@ class MobileQuoteUiTests(TestCase):
             self.assertIn(authorized, html)
         for forbidden in (
             "trigPrice", "mobPendingTriggerInput", "mobPendingEditBtn",
-            "computeRawPnL", "computePositionPnLSafe",
+            "computePositionPnLSafe",
         ):
             self.assertNotIn(forbidden, html)
+        # MOBILE-FIX-NOV26 — Owner autorizó (punto 6): computeRawPnL( solo
+        # dentro de tfRenderRiskReward() (estimación informativa del ticket).
+        start = html.index("function tfRenderRiskReward(")
+        end = html.index("\n  }", start)
+        self.assertEqual(html.count("computeRawPnL("), html[start:end].count("computeRawPnL("))
 
     # 43-46. All 4 account types still render Mobile correctly
     def test_standard_renders(self):
