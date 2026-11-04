@@ -1101,6 +1101,11 @@
   .mob-bottomnav{min-height:0;padding:4px 8px calc(4px + var(--mb-safe-bottom));}
   .mob-navitem{min-height:44px;padding-top:2px;gap:2px;font-size:10px;}
   .mob-navitem svg{width:20px;height:20px;}
+
+  /* MOBILE-FIX-NOV26-D (Owner) — Watchlist: Bid en rojo y Ask en verde, como
+     el escritorio. Solo color (mismos tokens de Vender/Comprar, día y noche). */
+  .mob-watchlist-item .wl-price{color:var(--sell-text);}
+  .mob-watchlist-item .wl-bidask{color:var(--buy-text);}
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
 {% endblock %}
