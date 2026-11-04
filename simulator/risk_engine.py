@@ -93,14 +93,20 @@ def _retail_risk_defaults(balance: Decimal) -> dict:
     return {
         "max_daily_loss_pct":  Decimal("5.00"),
         "max_drawdown_pct":    Decimal("10.00"),
-        "max_lot_size":        _clamp(b / Decimal("1000"), Decimal("0.01"),  Decimal("5.0")),
-        "max_open_positions":  20,  # flat cap — hedging/scalping viable at any balance
+        # OWNER-AUTH NOV-2026 — topes subidos por autorización expresa del
+        # Owner: lote máx 5 → 50 (sigue escalando saldo/1000), posiciones
+        # 20 → 200. Solo cuentas RETAIL/ECN/STANDARD/DEMO/CRYPTO; los retos
+        # (_TIER_DEFAULTS) no cambian.
+        "max_lot_size":        _clamp(b / Decimal("1000"), Decimal("0.01"),  Decimal("50.0")),
+        "max_open_positions":  200,  # flat cap — hedging/scalping viable at any balance
     }
 
 
 def _retail_crypto_max(balance: Decimal) -> Decimal:
     b = Decimal(str(balance))
-    return _clamp(b / Decimal("100000"), Decimal("0.001"), Decimal("2.0"))
+    # OWNER-AUTH NOV-2026 — cripto: saldo/10,000 con máximo 10 lotes
+    # (antes saldo/100,000 con máximo 2).
+    return _clamp(b / Decimal("10000"), Decimal("0.001"), Decimal("10.0"))
 
 
 def _get_account_defaults(account) -> dict:

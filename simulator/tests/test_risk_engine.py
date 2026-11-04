@@ -406,11 +406,13 @@ class TestValidateOrderRisk(TestCase):
 
     def test_lot_size_exceeded_retail_non_blocking(self):
         """
-        RETAIL: lot_size=10.0 > límite → code=lot_warning, blocking=False.
+        RETAIL: lot_size=60.0 > límite → code=lot_warning, blocking=False.
         Sin TradingViolation. Sin suspensión.
+        OWNER-AUTH NOV-2026: el tope retail subió a saldo/1000 máx 50
+        (10K → 10 lotes), así que 10.0 ya no excede; 60.0 sí.
         """
         account = make_account(account_type="RETAIL", tier="10K")
-        errors = validate_order_risk(account, lot_size=10.0, open_positions_count=0,
+        errors = validate_order_risk(account, lot_size=60.0, open_positions_count=0,
                                      symbol="EUR/USD")
         codes = {e["code"] for e in errors}
         self.assertIn("lot_warning", codes)
@@ -559,3 +561,29 @@ class TestCheckAndEnforceRisk(TestCase):
         today = timezone.now().date()
         count = DrawdownSnapshot.objects.filter(account=account, date=today).count()
         self.assertEqual(count, 1)
+
+
+class OwnerAuthNov2026RetailLimitsTests(TestCase):
+    """OWNER-AUTH NOV-2026 — topes retail autorizados por el Owner:
+    200 posiciones, lote saldo/1000 máx 50, cripto saldo/10,000 máx 10.
+    Los retos (_TIER_DEFAULTS) no cambian."""
+
+    def test_retail_defaults_new_caps(self):
+        from simulator.risk_engine import _retail_risk_defaults
+        d = _retail_risk_defaults(Decimal("100000"))
+        self.assertEqual(d["max_open_positions"], 200)
+        self.assertEqual(d["max_lot_size"], Decimal("50"))
+        self.assertEqual(_retail_risk_defaults(Decimal("10000"))["max_lot_size"], Decimal("10"))
+        self.assertEqual(_retail_risk_defaults(Decimal("1000000"))["max_lot_size"], Decimal("50"))
+
+    def test_retail_crypto_new_caps(self):
+        from simulator.risk_engine import _retail_crypto_max
+        self.assertEqual(_retail_crypto_max(Decimal("10000")), Decimal("1"))
+        self.assertEqual(_retail_crypto_max(Decimal("100000")), Decimal("10"))
+        self.assertEqual(_retail_crypto_max(Decimal("1000000")), Decimal("10"))
+
+    def test_challenge_tiers_unchanged(self):
+        from simulator.risk_engine import _TIER_DEFAULTS, _CRYPTO_MAX_LOT
+        self.assertEqual(_TIER_DEFAULTS["10K"]["max_open_positions"], 30)
+        self.assertEqual(_TIER_DEFAULTS["10K"]["max_lot_size"], Decimal("5.00"))
+        self.assertEqual(_CRYPTO_MAX_LOT["100K"], Decimal("2.00"))
