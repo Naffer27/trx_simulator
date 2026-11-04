@@ -1068,6 +1068,33 @@
   .mbp-sheet .mbp-sheet-save:disabled{opacity:.5;}
   .mob-view[data-mobile-view="positions"]{position:relative;}
   .mob-view[data-mobile-view="trade"] .mbgc-pill-amt{margin-left:6px;font-weight:700;}
+
+  /* MOBILE-FIX-NOV26-B (Owner, "Propuesta" derecha) — más gráfico. Solo presentación
+     (sin mover nodos del DOM ni tocar valores):
+     1) sin la línea "Actualizado …";
+     2) Balance / P/L en una cajita al lado del precio (misma fila) → el gráfico gana una fila;
+     3) Vender/Lote/Comprar pegados a la barra de abajo;
+     4) los avisos ya no ocupan espacio: solo errores, flotando sobre el gráfico 4 s. */
+  .mob-view[data-mobile-view="trade"] #mobStatsNote{display:none!important;}
+  .mob-view[data-mobile-view="trade"] .mbg-quote{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:2px;align-items:center;}
+  .mob-view[data-mobile-view="trade"] .mbg-quote #mobQuoteMid{grid-column:1;grid-row:1;font-size:clamp(20px,6.6vw,28px);min-width:0;}
+  .mob-view[data-mobile-view="trade"] .mbg-quote .mbg-account-strip{grid-column:2;grid-row:1;margin-top:0;max-width:62vw;}
+  .mob-view[data-mobile-view="trade"] .mbg-quote .mbg-stats{grid-column:1/-1;grid-row:2;}
+  .mob-view[data-mobile-view="trade"] .mbg-account-strip div{padding:2px 8px;min-width:0;}
+  .mob-view[data-mobile-view="trade"] .mbg-account-strip small{font-size:10px;line-height:13px;}
+  .mob-view[data-mobile-view="trade"] .mbg-account-strip b{font-size:11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .mob-foundation.mbg-active .mob-view-area{padding-bottom:6px;}
+  .mob-view[data-mobile-view="trade"] .mbg{position:relative;}
+  .mob-view[data-mobile-view="trade"] #mobTicketStatus,
+  .mob-view[data-mobile-view="trade"] #mobSlTpStatus{position:absolute;left:50%;transform:translateX(-50%);z-index:30;min-height:0;max-width:90%;
+    padding:6px 12px;border-radius:9px;background:var(--surface-2);border:1px solid var(--sell);color:var(--sell-text);font-size:12px;
+    text-align:center;white-space:normal;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.35);}
+  .mob-view[data-mobile-view="trade"] #mobTicketStatus{bottom:calc(100% + 8px);}
+  .mob-view[data-mobile-view="trade"] #mobSlTpStatus{bottom:62px;}
+  .mob-view[data-mobile-view="trade"] #mobTicketStatus.mbg-toast-off,
+  .mob-view[data-mobile-view="trade"] #mobSlTpStatus.mbg-toast-off,
+  .mob-view[data-mobile-view="trade"] #mobTicketStatus:empty,
+  .mob-view[data-mobile-view="trade"] #mobSlTpStatus:empty{display:none!important;}
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
 {% endblock %}
@@ -4110,6 +4137,30 @@ window.__TRADE_CONFIG__ = {
   // nav item to click.
   window.__mobShowView = showView;
   showView('trade');
+})();
+</script>
+<script>
+/* MOBILE-FIX-NOV26-B (Owner) — avisos del Gráfico como globo flotante.
+   No cambia ningún texto ni ninguna lógica: solo decide si el aviso se VE.
+   Éxito / en curso (ejecutada, Cambio confirmado, Enviando…) → no se muestra.
+   Cualquier otro (rechazos, errores, "no confirmado") → se muestra 4 s. */
+(function(){
+  var OK=/ejecutada|Enviando|executed|Sending|^Cambio confirmado|^Change confirmed/i, MAL=/no confirm|not confirm|rechaz|reject|error/i;
+  function vigilar(el){
+    if(!el||!window.MutationObserver)return;
+    var t=null;
+    function revisar(){
+      clearTimeout(t);
+      var txt=(el.textContent||'').trim();
+      if(!txt||(OK.test(txt)&&!MAL.test(txt))){ el.classList.add('mbg-toast-off'); return; }
+      el.classList.remove('mbg-toast-off');
+      t=setTimeout(function(){ el.classList.add('mbg-toast-off'); },4000);
+    }
+    new MutationObserver(revisar).observe(el,{childList:true,characterData:true,subtree:true});
+    revisar();
+  }
+  vigilar(document.getElementById('mobTicketStatus'));
+  vigilar(document.getElementById('mobSlTpStatus'));
 })();
 </script>
 {% endblock %}
