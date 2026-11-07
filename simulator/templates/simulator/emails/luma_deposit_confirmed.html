@@ -1,0 +1,16 @@
+{% extends "simulator/emails/base.html" %}
+{% block email_title %}Depósito confirmado — Money Broker{% endblock %}
+{% block preheader %}${{ amount }} USD acreditados en tu cartera Money.{% endblock %}
+{% block category %}DEPÓSITO CONFIRMADO{% endblock %}
+{% block heading %}Tu depósito ha sido acreditado{% endblock %}
+{% block body %}
+<p style="color:#4b5565;line-height:1.7;">Hola {{ username }}, hemos acreditado tu depósito en tu cartera Money.</p>
+<div style="padding:24px;background:#f3f4f6;border-radius:12px;margin:24px 0;">
+<p style="margin:0 0 8px;color:#8793a7;font-size:12px;letter-spacing:1px;">IMPORTE ACREDITADO</p>
+<p style="margin:0;color:#14181d;font-size:38px;font-weight:bold;">${{ amount }} <span style="font-size:18px;">USD</span></p></div>
+<table role="presentation" width="100%" style="font-size:14px;color:#4b5565;line-height:1.65;"><tr><td>Recibido</td><td align="right">{{ gross }} USDT</td></tr><tr><td>Red</td><td align="right">TRON (TRC20)</td></tr><tr><td>Confirmado</td><td align="right">{{ date }}</td></tr></table>
+<p style="line-height:1.7;color:#4b5565;">Entra en <strong>Mis cuentas</strong> para consultar tu saldo y transferirlo a la cuenta que elijas.</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:28px 0;"><tr><td bgcolor="#f7c817" style="border-radius:10px;"><a href="{{ accounts_url }}" style="display:block;text-align:center;padding:15px 28px;color:#090a10;text-decoration:none;font-weight:bold;font-size:16px;">Ver mi cuenta →</a></td></tr></table>
+<p style="font-size:12px;color:#8793a7;word-break:break-all;">Referencia: {{ reference }}</p>
+
+{% endblock %}

@@ -26,7 +26,7 @@ def checkout(request,quote_id=None):
                 return redirect('simulator:luma_quote',quote_id=q.pk)
             existing=LumaQuote.objects.filter(user=request.user,status='WAITING',expires_at__isnull=True).order_by('-created_at').first()
             if existing:
-                if existing.gross_usdt!=number(request.POST.get('gross_usdt')):raise LumaError('Abre tus instrucciones de depósito existentes antes de cambiar el importe.')
+                if (existing.credit_usd if existing.unique_amount else existing.gross_usdt)!=number(request.POST.get('gross_usdt')):raise LumaError('Abre tus instrucciones de depósito existentes antes de cambiar el importe.')
                 return redirect('simulator:luma_quote',quote_id=existing.pk)
             q=create_quote(request.user,request.POST.get('gross_usdt'))
             return redirect('simulator:luma_quote',quote_id=q.pk)

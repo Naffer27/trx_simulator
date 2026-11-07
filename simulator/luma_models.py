@@ -6,6 +6,11 @@ from django.db import models
 class LumaQuote(models.Model):
     id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    customer_profile = models.JSONField(default=dict, blank=True, editable=False)
+    confirmation_email_status = models.CharField(max_length=12, blank=True, default='', editable=False)
+    confirmation_email_to = models.EmailField(blank=True, editable=False)
+    confirmation_email_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
+    unique_amount = models.DecimalField(max_digits=18,decimal_places=6,null=True,blank=True,unique=True,editable=False)
     gross_usdt = models.DecimalField(max_digits=18,decimal_places=6)
     fee_usdt = models.DecimalField(max_digits=18,decimal_places=6)
     net_usdt = models.DecimalField(max_digits=18,decimal_places=6)

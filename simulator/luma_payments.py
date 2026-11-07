@@ -1,5 +1,5 @@
 """Fixed quotes + signed receipt settlement. No calls to NOWPayments."""
-import hashlib,hmac,json,re,time
+import hashlib,hmac,json,re,time,os,secrets
 from decimal import Decimal,InvalidOperation,ROUND_DOWN
 from urllib.parse import urlparse
 import requests
@@ -33,7 +33,23 @@ def create_quote(user,gross):
     fee=(gross*fee_percent/100).quantize(Decimal('.000001'),rounding=ROUND_DOWN)
     net=gross-fee;usd=(net*rate).quantize(Decimal('.01'),rounding=ROUND_DOWN)
     if usd<=0: raise LumaError('El neto es inferior a un centavo USD.')
-    return LumaQuote.objects.create(user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
+    values=dict(customer_profile={'name':(user.get_username() + (' · ' + user.get_full_name().strip() if user.get_full_name().strip() else ''))[:255],'email':user.email},user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
+    unique_enabled=getattr(settings,'LUMA_UNIQUE_DEPOSITS_ENABLED',os.getenv('LUMA_UNIQUE_DEPOSITS_ENABLED','0')=='1')
+    if not unique_enabled:
+        return LumaQuote.objects.create(**values)
+    if fee_percent!=0 or rate!=1:
+        raise LumaError('La identificación automática requiere la cotización sin comisión 1:1 configurada.')
+    # Reserve forever, including abandoned quotes: late transfers must not be
+    # assigned to a later customer. The unique DB field serializes collisions.
+    for _ in range(32):
+        exact=gross+Decimal(secrets.randbelow(9999)+1)*Decimal('0.000001')
+        try:
+            with transaction.atomic():
+                if LumaQuote.objects.filter(project_slug=project,gross_usdt=exact).exists():continue
+                return LumaQuote.objects.create(**dict(values,gross_usdt=exact,net_usdt=exact,unique_amount=exact))
+        except IntegrityError:
+            continue
+    raise LumaError('No hay un importe único disponible. Contacta con soporte antes de enviar fondos.')
 
 def _payment_response_data(response):
     try:
@@ -62,7 +78,7 @@ def activate_quote(quote_id,user):
     # Fixed idempotency key and request body, including after network timeout.
     with transaction.atomic():
         q=LumaQuote.objects.select_for_update().get(pk=quote_id,user=user)
-        if not amount_allowed(q.gross_usdt): raise LumaError('Importe fuera del ensayo interno.')
+        if not amount_allowed(q.gross_usdt.quantize(Decimal('.01'),rounding=ROUND_DOWN) if q.unique_amount else q.gross_usdt): raise LumaError('Importe fuera del ensayo interno.')
         if q.status=='WAITING': return q
         if q.status not in ('QUOTED','REQUESTING') or (q.expires_at is not None and q.expires_at<=timezone.now()): raise LumaError('Cotización vencida o no disponible.')
         q.status='REQUESTING';q.save(update_fields=['status'])
@@ -70,6 +86,12 @@ def activate_quote(quote_id,user):
     key=getattr(settings,'LUMA_API_KEY','')
     if urlparse(base).scheme!='https' or not key: raise LumaError('Conexión no configurada.')
     payload={'amount':str(q.gross_usdt),'currency':'USDT','network':'USDT_TRC20','customer_id':q.customer_ref,'expires_at':q.expires_at.isoformat() if q.expires_at else None,'metadata':{'money_quote':str(q.pk)}}
+    if q.customer_profile:
+        payload['customer_name']=q.customer_profile.get('name','')
+        payload['customer_email']=q.customer_profile.get('email','')
+    if q.unique_amount:
+        if q.unique_amount!=q.gross_usdt:raise LumaError('La reserva del importe no coincide.')
+        payload['metadata']['deposit_matching']='unique-amount-v1'
     try:
         response=requests.post(base+'/api/v1/payment-intents/',json=payload,headers={'Authorization':'Bearer '+key,'Idempotency-Key':'money:'+str(q.pk)},timeout=15,allow_redirects=False)
     except requests.RequestException:
@@ -124,6 +146,9 @@ def settle_receipt(payload):
             wallet,_=Wallet.objects.get_or_create(user_id=q.user_id)
             if wallet.currency!='USD':raise LumaError('Moneda de cartera incorrecta.')
             entry=credit_wallet(wallet.pk,q.credit_usd,WalletTransaction.TX_DEPOSIT,note=f'Lumayra quote {q.pk}; fixed USD/USDT {q.usd_per_usdt}')
-            q.status='CREDITED';q.event_id=event;q.tx_hash=tx.lower();q.receipt_digest=digest;q.wallet_transaction=entry;q.credited_at=timezone.now();q.save()
+            q.status='CREDITED';q.event_id=event;q.tx_hash=tx.lower();q.receipt_digest=digest;q.wallet_transaction=entry;q.credited_at=timezone.now()
+            q.confirmation_email_to=q.user.email
+            q.confirmation_email_status='PENDING' if q.confirmation_email_to else 'NO_ADDRESS'
+            q.save()
             return 'credited'
     except (KeyError,TypeError,LumaQuote.DoesNotExist,IntegrityError):raise LumaError('Recibo no reconocido o ya asociado a otro cobro.') from None

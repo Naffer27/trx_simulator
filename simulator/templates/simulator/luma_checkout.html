@@ -18,7 +18,8 @@
     {% endif %}
 
     {% if quote %}
-<div class="form-group"><div class="field-label">{% ui "Resumen del depósito" %}</div><p>{{ quote.gross_usdt|floatformat:2 }} USDT · TRON (TRC20)</p><p>{% ui "Comisión de depósito" %}: {{ quote.fee_usdt|floatformat:2 }} USDT</p><p>{% ui "Tipo de cambio" %}: {{ quote.usd_per_usdt|floatformat:4 }} USD / USDT</p><p style="color:var(--gold);font-weight:700">{% ui "Recibirás en Money" %}: {{ quote.credit_usd|floatformat:2 }} USD</p></div>
+<div class="form-group"><div class="field-label">{% ui "Resumen del depósito" %}</div><p>{{ quote.gross_usdt|floatformat:6 }} USDT · TRON (TRC20)</p><p>{% ui "Comisión de depósito" %}: {{ quote.fee_usdt|floatformat:2 }} USDT</p><p>{% ui "Tipo de cambio" %}: {{ quote.usd_per_usdt|floatformat:4 }} USD / USDT</p><p style="color:var(--gold);font-weight:700">{% ui "Recibirás en Money" %}: {{ quote.credit_usd|floatformat:2 }} USD</p></div>
+{% if quote.unique_amount %}<p role="note">{% ui "Envía exactamente el importe indicado, incluidos los seis decimales, para identificar tu depósito. La comisión de depósito es 0; el saldo en USD se muestra redondeado a centavos. Si tu wallet no permite ese importe exacto, contacta con soporte antes de enviar." %}</p>{% endif %}
 {% if quote_expired %}<p class="deposit-error">{% ui "Cotización vencida. Si ya pagaste, no repitas el envío y contacta con soporte." %}</p>{% else %}<form method="post">{% csrf_token %}<label style="display:flex;gap:10px;align-items:flex-start;line-height:1.5"><input type="checkbox" name="accept" value="yes" required> {% ui "Confirmo el importe, el tipo de cambio y el saldo que recibiré." %}</label><button class="submit-btn">{% ui "VER DIRECCIÓN Y QR" %}</button></form>{% endif %}
 {% else %}
 <form method="post" id="depositForm">

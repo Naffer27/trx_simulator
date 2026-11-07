@@ -397,6 +397,10 @@ CELERY_BEAT_MAX_LOOP_INTERVAL    = 5               # seconds between schedule ch
 from celery.schedules import crontab, timedelta as celery_td  # noqa: E402
 
 CELERY_BEAT_SCHEDULE = {
+    "luma-deposit-confirmations": {
+        "task": "simulator.send_pending_deposit_confirmations",
+        "schedule": 60.0,
+    },
     # Audit unconfirmed deposits every 15 min
     "reconcile-deposits-15m": {
         "task":     "simulator.reconcile_deposits",

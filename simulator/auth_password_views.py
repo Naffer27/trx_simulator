@@ -106,9 +106,11 @@ class AuditedPasswordResetForm(PasswordResetForm):
         self, subject_template_name, email_template_name, context,
         from_email, to_email, html_email_template_name=None,
     ):
+        from .email_design import branded_sender
         super().send_mail(
             subject_template_name, email_template_name, context,
-            from_email, to_email, html_email_template_name,
+            branded_sender(from_email), to_email,
+            html_email_template_name or "simulator/emails/password_reset.html",
         )
         user  = context["user"]
         token = context["token"]

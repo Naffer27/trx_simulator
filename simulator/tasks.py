@@ -119,7 +119,12 @@ def send_email_async(
     Drop-in replacement for synchronous send_mail() calls.
     """
     from django.core.mail import send_mail as _send
-    from_email = from_email or settings.DEFAULT_FROM_EMAIL
+    from .email_design import branded_sender, branded_subject, branded_text, notification_html
+    from_email = branded_sender(from_email)
+    subject = branded_subject(subject)
+    message = branded_text(message)
+    if html_message is None:
+        html_message = notification_html(subject, message)
     logger.info("[send_email_async] to=%s subject=%r", recipient_list, subject[:60])
     _send(
         subject=subject,
@@ -2041,3 +2046,9 @@ def reconcile_ib_commission_adjustments_task(self) -> dict:
 
     logger.info("[reconcile_ib_commission_adjustments] %s", result)
     return result
+
+
+@shared_task(name="simulator.send_pending_deposit_confirmations")
+def send_pending_deposit_confirmations():
+    from .luma_confirmation_email import send_pending_confirmations
+    return send_pending_confirmations()

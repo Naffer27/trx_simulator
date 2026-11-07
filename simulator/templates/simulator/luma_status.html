@@ -5,7 +5,8 @@
 <div class="ps-banner ps-banner-waiting"><div><div class="ps-banner-title">{% ui payment.label %}</div><div class="ps-banner-sub">{% ui payment.message %}</div></div></div>
 <div class="ps-card"><div class="ps-card-header">{% ui "Instrucciones de depósito" %}</div><div class="ps-card-body">
 <div><div class="ps-crypto-label">{% ui "Monto a depositar" %}</div><div class="ps-amount-row"><span class="ps-usd">${{ quote.credit_usd|floatformat:2 }}</span><span class="ps-currency-badge">USDTTRC20</span></div></div>
-<div class="ps-crypto-row"><div class="ps-crypto-label">{% ui "Monto exacto a enviar" %}</div><div class="ps-crypto-amount">{{ quote.gross_usdt|floatformat:2 }} USDT</div></div>
+<div class="ps-crypto-row"><div class="ps-crypto-label">{% ui "Monto exacto a enviar" %}</div><div class="ps-crypto-amount">{{ quote.gross_usdt|floatformat:6 }} USDT</div></div>
+{% if quote.unique_amount %}<p role="note">{% ui "Envía exactamente el importe indicado, incluidos los seis decimales, para identificar tu depósito. La comisión de depósito es 0; el saldo en USD se muestra redondeado a centavos. Si tu wallet no permite ese importe exacto, contacta con soporte antes de enviar." %}</p>{% endif %}
 {% if payment.address %}
 <div style="text-align:center;padding:8px 0 4px"><canvas id="qrCanvas" hidden style="width:220px;height:220px;max-width:100%" aria-label="Dirección de pago en QR"></canvas></div>
 <div class="ps-addr-wrap"><div class="ps-addr-label">{% ui "Dirección de pago" %} (USDTTRC20)</div><div class="ps-addr-row"><div class="ps-addr" id="psAddr">{{ payment.address }}</div><button class="ps-copy-btn" id="copyAddrBtn" type="button"><i class="fa-solid fa-copy"></i> {% ui "Copiar" %}</button></div><span id="copyMessage" role="status"></span></div>
