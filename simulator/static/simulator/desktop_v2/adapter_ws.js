@@ -200,6 +200,7 @@ window.MB_API = (function () {
       q.bid = st.bid; q.ask = st.ask; q.quoteAt = ms(m.time) || Date.now();
       emitirTick(); return;
     }
+    if (t === 'history:older' || t === 'history:older_unavailable') { recibirViejas(m); return; }
     if (t === 'history' && Array.isArray(m.data)) {
       if (m.symbol && m.symbol !== cur.sym) return;
       if (m.timeframe && m.timeframe !== TF[cur.tf]) return;
@@ -207,7 +208,9 @@ window.MB_API = (function () {
       var arr = m.data.map(mapCandle).filter(function (c) { return c.t && c.o !== null && c.h !== null && c.l !== null && c.c !== null; });
       arr.sort(function (x, y) { return x.t - y.t; });
       if (!candles[key]) candles[key] = [];
-      var lista0 = candles[key]; lista0.length = 0; Array.prototype.push.apply(lista0, arr);   // mismo arreglo: el gráfico se actualiza solo
+      var lista0 = candles[key];
+      var viejas = arr.length ? lista0.filter(function (c) { return c.t < arr[0].t; }) : [];   // CHART-HISTORY-PAGING-01: conserva lo ya cargado hacia atrás
+      lista0.length = 0; Array.prototype.push.apply(lista0, viejas); Array.prototype.push.apply(lista0, arr);   // mismo arreglo: el gráfico se actualiza solo
       chartReady = true;
       calcularCambio(v2(cur.sym), lista0);
       (esperando[key] || []).forEach(function (r) { r(lista0); }); esperando[key] = [];
@@ -324,6 +327,46 @@ window.MB_API = (function () {
     });
   }
 
+
+  /* ------------------ CHART-HISTORY-PAGING-01 — historial al arrastrar ------------------
+     Pide al servidor las velas ANTERIORES a la más vieja que ya tiene el gráfico y las pega
+     al inicio del MISMO arreglo. Solo lectura de historial: no toca precio, órdenes ni la
+     vela en formación. Usa la conexión principal para cualquier símbolo del panel. */
+  var viejasEstado = {};   // 'BTCUSD|15m' -> { pidiendo, fin, antes, reintentoEn, t0 }
+  var TF_INV = {}; Object.keys(TF).forEach(function (k) { TF_INV[TF[k]] = k; });
+  function estadoViejas(sym, tf) { var k = sym + '|' + tf; return viejasEstado[k] || (viejasEstado[k] = { pidiendo: false, fin: false, antes: null, reintentoEn: 0, t0: 0 }); }
+  function loadOlder(sym, tf) {
+    var key = sym + '|' + tf, arr = candles[key], st = estadoViejas(sym, tf);
+    if (!arr || !arr.length || !real[sym] || !TF[tf] || st.fin) return false;
+    if (st.pidiendo && Date.now() - st.t0 < 15000) return false;   // una a la vez (con seguro de 15 s)
+    if (Date.now() < st.reintentoEn) return false;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    st.pidiendo = true; st.t0 = Date.now(); st.antes = Math.floor(arr[0].t / 1000);
+    enviar({ action: 'history:before', symbol: real[sym], timeframe: TF[tf], before: st.antes });
+    return true;
+  }
+  function recibirViejas(m) {
+    var sym = v2(m.symbol || ''), tf = TF_INV[m.timeframe] || null;
+    if (!sym || !tf) return;
+    var st = estadoViejas(sym, tf);
+    if (st.antes !== null && Number(m.before) !== st.antes) return;   // respuesta vieja: se ignora
+    st.pidiendo = false;
+    if (m.type === 'history:older_unavailable') {
+      if (m.code === 'busy' || m.code === 'rate_limited' || m.code === 'error') st.reintentoEn = Date.now() + 3000;
+      else st.fin = true;   // apagado, proveedor sin datos, símbolo no permitido: no insistir
+      emitirTick(); return;
+    }
+    var key = sym + '|' + tf, lista = candles[key];
+    if (lista && lista.length && Array.isArray(m.data)) {
+      var primera = lista[0].t;
+      var nuevas = m.data.map(mapCandle).filter(function (c) { return c.t && c.t < primera && c.o !== null && c.h !== null && c.l !== null && c.c !== null; });
+      nuevas.sort(function (x, y) { return x.t - y.t; });
+      if (nuevas.length) Array.prototype.unshift.apply(lista, nuevas);
+    }
+    if (m.done) st.fin = true;
+    emitirTick();
+  }
+
   /* --------------------------- Gráficos adicionales (×2/×3/×4) ---------------------------
      Igual que el escritorio actual: cada gráfico extra abre SU PROPIA conexión al mismo
      WebSocket (/ws/trading/<cuenta>/) y solo pide change_symbol + change_timeframe.
@@ -371,7 +414,9 @@ window.MB_API = (function () {
       var arr = m.data.map(mapCandle).filter(function (c) { return c.t && c.o !== null && c.h !== null && c.l !== null && c.c !== null; });
       arr.sort(function (x, y) { return x.t - y.t; });
       if (!candles[key]) candles[key] = [];
-      var lista0 = candles[key]; lista0.length = 0; Array.prototype.push.apply(lista0, arr);
+      var lista0 = candles[key];
+      var viejas = arr.length ? lista0.filter(function (c) { return c.t < arr[0].t; }) : [];   // CHART-HISTORY-PAGING-01
+      lista0.length = 0; Array.prototype.push.apply(lista0, viejas); Array.prototype.push.apply(lista0, arr);
       L.ready = true;
       calcularCambio(v2(L.sym), lista0);
       (esperando[key] || []).forEach(function (r) { r(lista0); }); esperando[key] = [];
@@ -562,6 +607,8 @@ window.MB_API = (function () {
     marginFor: marginFor,
     notionalFor: function (sym, lots) { var k = (real[sym] || '') + '|' + Number(lots); return nominal[k] !== undefined && Date.now() - previewAt[k] < 2000 ? nominal[k] : null; },
     onTick: function (cb) { tickCbs.push(cb); },
+    loadOlder: loadOlder,
+    olderState: function (sym, tf) { var st = viejasEstado[sym + '|' + tf]; return st ? { loading: !!st.pidiendo, done: !!st.fin } : { loading: false, done: false }; },
     /* P&L: el de la posición lo da el MOTOR (p.pnl). Para posiciones sin ese dato
        (o estimaciones del ticket) se devuelve null: no se inventa un número. */
     pnl: function (p, q) {

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es" data-theme="noche">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Historial — Money Broker</title>
+<link rel="stylesheet" href="tema.css">
+<script src="app.js"></script>
+</head>
+<body>
+<div class="app">
+
+  <header class="page-head">
+    <h1>Historial</h1>
+    <button class="icon-btn" aria-label="Filtrar por fecha"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
+  </header>
+
+  <div class="content">
+    <div class="seg" role="tablist" id="tabs">
+      <button role="tab" aria-selected="true">Operaciones</button>
+      <button role="tab" aria-selected="false">Depósitos</button>
+      <button role="tab" aria-selected="false">Retiros</button>
+    </div>
+
+    <section class="summary" aria-label="Resumen del periodo" style="display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;padding:14px 16px">
+      <div style="display:flex;flex-direction:column;gap:4px"><span class="label" style="font-size:11px">Neto · 7 días</span><span class="num" style="font-size:20px;font-weight:600;color:var(--summary-good)">+$19.12</span></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><span class="label" style="font-size:11px">Operaciones</span><span class="num" style="font-size:20px;font-weight:600">7</span></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><span class="label" style="font-size:11px">Acierto</span><span class="num" style="font-size:20px;font-weight:600;color:var(--summary-accent)">43%</span></div>
+    </section>
+
+    <div id="days"></div>
+  </div>
+
+  <nav class="tabbar" aria-label="Navegación principal">
+    <a href="watch.html"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" class="fill-brand"/></svg>Watch</a>
+    <a href="grafico.html"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18"/><rect x="5" y="7" width="4" height="8" rx="1" class="fill-brand"/><rect x="15" y="9" width="4" height="7" rx="1" class="fill-brand"/></svg>Gráfico</a>
+    <a href="posiciones.html"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Posiciones</a>
+    <a href="historial.html" class="active" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historial</a>
+    <a href="#cuenta"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Cuenta</a>
+  </nav>
+</div>
+
+<script>
+/* DATOS DEMO — reemplazar por las operaciones cerradas del motor, agrupadas por día */
+var ICON = { BTC: ['BTC', 'b-btc'], ETH: ['ETH', 'b-eth'], EUR: ['EU', 'b-fx'], XAU: ['AU', 'b-gold'] };
+var DAYS = [
+  { label: 'HOY · 8 OCT', trades: [
+    ['BTC', 'BTC/USD', 'sell', '0.01 lot', '16:39', -9.13],
+    ['BTC', 'BTC/USD', 'buy', '0.01 lot', '16:37', 0.97],
+    ['EUR', 'EUR/USD', 'buy', '0.10 lot', '14:22', 12.40]
+  ]},
+  { label: 'AYER · 7 OCT', trades: [
+    ['ETH', 'ETH/USD', 'sell', '0.05 lot', '13:11', -5.32],
+    ['BTC', 'BTC/USD', 'buy', '0.01 lot', '12:05', 24.50],
+    ['XAU', 'XAU/USD', 'sell', '0.10 lot', '11:37', -3.10],
+    ['EUR', 'EUR/USD', 'sell', '0.01 lot', '10:15', -1.20]
+  ]}
+];
+document.getElementById('days').innerHTML = DAYS.map(function (d, i) {
+  return '<div class="day-label" style="' + (i ? 'padding-top:16px' : '') + '">' + d.label + '</div>' +
+    d.trades.map(function (t) {
+      var ic = ICON[t[0]], buy = t[2] === 'buy', pl = t[5];
+      return '<div class="trade-row">' +
+        '<span class="badge sm ' + ic[1] + '">' + ic[0] + '</span>' +
+        '<span class="name"><span style="display:flex;align-items:center;gap:8px"><b>' + t[1] + '</b><span class="tag ' + t[2] + '">' + (buy ? 'COMPRA' : 'VENTA') + '</span></span>' +
+        '<small class="num">' + t[3] + ' · ' + t[4] + '</small></span>' +
+        '<span class="pl num ' + (pl >= 0 ? 'buy-text' : 'sell-text') + '">' + MB.money(pl) + '</span>' +
+      '</div>';
+    }).join('');
+}).join('');
+MB.group(document.getElementById('tabs'), 'aria-selected');
+</script>
+</body>
+</html>

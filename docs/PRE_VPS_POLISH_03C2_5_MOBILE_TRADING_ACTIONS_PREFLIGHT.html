@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PRE-VPS-POLISH-03C.2.5 Preflight</title>
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1a1a;
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 2px 0; color: #0f172a; }
+  h2.subtitle { font-size: 12px; font-weight: 500; color: #475569; margin: 0 0 14px 0; }
+  .meta-box {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px;
+    padding: 10px 14px; margin-bottom: 18px; font-size: 9.5px; color: #334155;
+  }
+  .meta-box .row { display: flex; gap: 6px; }
+  .meta-box .label { font-weight: 600; min-width: 130px; }
+  .verdict-banner {
+    background: #ecfdf5; border: 1.5px solid #10b981; color: #065f46;
+    border-radius: 6px; padding: 10px 14px; font-weight: 700; font-size: 13px;
+    margin-bottom: 20px; text-align: center;
+  }
+  h3 {
+    font-size: 12.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 4px; margin: 22px 0 8px 0; page-break-after: avoid;
+  }
+  h3 .letter {
+    display: inline-block; background: #0f172a; color: #fff; width: 18px; height: 18px;
+    border-radius: 4px; text-align: center; line-height: 18px; font-size: 10px; margin-right: 6px;
+  }
+  p { margin: 6px 0; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9.5px; background: #f8fafc; padding: 1px 4px; border-radius: 3px; border: 1px solid #e2e8f0; }
+  pre.code-block {
+    font-family: "SF Mono", Menlo, monospace; font-size: 8.3px; line-height: 1.45;
+    background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 6px;
+    overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 8.6px; }
+  th, td { border: 1px solid #dbe2ea; padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #0f172a; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  ul, ol { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 8.5px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
+  .tag-ok { background: #dcfce7; color: #166534; }
+  .tag-risk { background: #fee2e2; color: #991b1b; }
+  .tag-warn { background: #fef3c7; color: #92400e; }
+  .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 8.5px; color: #94a3b8; text-align: center; }
+  .section-block { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>PRE-VPS-POLISH-03C.2.5</h1>
+<h2 class="subtitle">Mobile Trading Actions Foundation — Preflight / Design Lock (Read-Only)</h2>
+
+<div class="meta-box">
+  <div class="row"><span class="label">Project</span><span>Money Broker / trx_sim</span></div>
+  <div class="row"><span class="label">Baseline branch</span><span class="mono">main</span></div>
+  <div class="row"><span class="label">Baseline HEAD = origin/main</span><span class="mono">c055b3c382559e73901a4b72bc2eaa9db0585958</span></div>
+  <div class="row"><span class="label">Ahead/behind</span><span>0 / 0</span></div>
+  <div class="row"><span class="label">Scope</span><span>READ-ONLY audit — no code, no tests, no git operations performed</span></div>
+</div>
+
+<div class="verdict-banner">GO — no STOP CRÍTICO. Backend is already sole financial authority; Mobile can send intention only.</div>
+
+<div class="section-block">
+<h3><span class="letter">A</span>Baseline exacto</h3>
+<p><code>branch=main</code>, <code>HEAD=origin/main=c055b3c382559e73901a4b72bc2eaa9db0585958</code>, <code>0 behind / 0 ahead</code>. Working tree: solo los mismos protected-untracked pre-existentes de siempre. Confirmado al cierre: cero diff producido por este preflight.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">B</span>Mapa completo Desktop BUY/SELL → backend</h3>
+<pre class="code-block">USER click #btnBuy/#btnSell/#btnTopBuy/#btnTopSell (desktop.html:5113-5116)
+  → sendActiveOrder(side)  (desktop.html:5100-5112)
+      lee: #ordType.value, #qty.value (clamp a getLotMin si &lt; min — NO rechazo, clamp silencioso),
+           #sl.value, #tp.value
+      si ordType ∈ {limit,stop} → sendActivePendingOrder(...) (5138) → action:'order:pending:new' — fuera de scope
+      si no → activePanel.sendOrder(side, qty, sl, tp)
+  → TradingPanel.sendOrder(side,qty,slV,tpV,riskConfirmed=false)  (desktop.html:4443-4497)
+      guard: orderTicketState==='sending' → return
+      guard: ws no OPEN → toast, return
+      guard: !this._hasLiveFinancialQuote() (3171-3175) → 'Price unavailable', return
+      payload = {action:'order:new', symbol:this.currentSymbol, side, type, qty, sl:slV, tp:tpV}
+      si riskConfirmed → payload.risk_confirmed = true
+      this.ws.send(JSON.stringify(payload))
+→ WS → consumers.py dispatch (line 1312): act=='order:new' → self._order_new(data)
+→ TradingConsumer._order_new(data)  (consumers.py:2106-2501)
+      symbol∈_ALLOWED_SYMBOLS (2113) · market-session gate (2127-2141) · get_validated_quote (2157)
+      rate limit Redis 10/10s (2164) · side/qty válidos (2177) · raw_exec_px=_raw_exec_price (2192)
+      _validate_sl_tp (2206) · _pretrade_check/_check_lot_size (2214) · margin guard (2225)
+      _db_evaluate_risk → EXTREME=order_rejected / HIGH sin risk_confirmed=risk_warning (2239-2261)
+      _db_validate_order_risk (2265) · commission_for (2303) · _db_open_position_atomic (2309)
+      send order_ack + order_fill (2500-2501)
+      await self._recalc_account_and_push()      ← push automático account:update
+      await self._refresh_and_send_positions()    ← push automático positions
+→ Desktop._handleMsg order_ack (3643-3682): resuelve ticket, limpia SL/TP, reconcilia, toast.
+  (order_fill: SIN handler en desktop.html — Desktop lo ignora, confirmado por grep)</pre>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">C</span>Payload exacto de order:new</h3>
+<pre class="code-block">{action:'order:new', symbol:this.currentSymbol, side, type, qty, sl:slV, tp:tpV}
+// + risk_confirmed:true  (solo tras confirmar un risk_warning)</pre>
+<table>
+<tr><th>Campo</th><th>Origen</th><th>Requerido</th><th>Valida</th><th>¿Mobile envía?</th><th>¿Backend deriva?</th><th>Implicación</th></tr>
+<tr><td>symbol</td><td>this.currentSymbol</td><td>Sí</td><td>Backend (_ALLOWED_SYMBOLS)</td><td>Sí</td><td>No</td><td>Alta</td></tr>
+<tr><td>side</td><td>click BUY/SELL</td><td>Sí</td><td>Backend</td><td>Sí</td><td>No</td><td>Alta</td></tr>
+<tr><td>type</td><td>#ordType.value, siempre 'market'</td><td>No leído por backend en esta ruta</td><td>—</td><td>Sí, literal 'market'</td><td>—</td><td>Ninguna</td></tr>
+<tr><td>qty</td><td>#qty.value, clamp a getLotMin</td><td>Sí</td><td>Backend (_check_lot_size)</td><td>Sí</td><td>No</td><td>Alta</td></tr>
+<tr><td>sl</td><td>#sl.value o null</td><td>No</td><td>Backend (_validate_sl_tp)</td><td>Sí/null</td><td>No</td><td>Media</td></tr>
+<tr><td>tp</td><td>#tp.value o null</td><td>No</td><td>Backend (_validate_sl_tp)</td><td>Sí/null</td><td>No</td><td>Media</td></tr>
+<tr><td>risk_confirmed</td><td>modal de confirmación</td><td>No</td><td>Backend (gate HIGH)</td><td>Sí si hay modal</td><td>No</td><td>Alta</td></tr>
+<tr><td>account/accountId</td><td colspan="6" class="mono">NO EXISTE — resuelto 100% por la conexión WS (self._db_account_id)</td></tr>
+<tr><td>price</td><td colspan="6" class="mono">NO EXISTE — confirmado por comentario FIX-05C: _order_new() nunca lee data.get("price")</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">E</span>Financial-authority map</h3>
+<table>
+<tr><th>Dominio</th><th>Autoridad real</th></tr>
+<tr><td>Price (ejecución)</td><td>TradingConsumer._raw_exec_price() / self._feed.get_validated_quote()</td></tr>
+<tr><td>Price (display)</td><td>self.exec_price()/_bid_state/_ask_state — ya fluye a Mobile vía price/tick (03C.2.2)</td></tr>
+<tr><td>Contract size</td><td>market_data/symbol_specs.py::SymbolSpec.contract_size</td></tr>
+<tr><td>Leverage</td><td>SymbolSpec.max_leverage + self.account["leverage"]</td></tr>
+<tr><td>Margin</td><td>pnl_engine.calculate_required_margin() + _compute_pretrade_margin_guard()</td></tr>
+<tr><td>Commission</td><td>TradingConsumer.commission_for() → commercial_pricing.build_commercial_pricing_profile()</td></tr>
+<tr><td>Risk (pre-trade)</td><td>risk_engine.py::evaluate_position_risk()</td></tr>
+<tr><td>Risk (DB-level)</td><td>TradingConsumer._db_validate_order_risk()</td></tr>
+<tr><td>P&amp;L</td><td>pnl_engine.py (vía _positions_snapshot()'s pnl, _unrealized_pnl_total())</td></tr>
+<tr><td>Persistencia</td><td>TradingConsumer._db_open_position_atomic() — bajo BrokerRiskLock</td></tr>
+</table>
+<p>Ningún archivo de esta tabla fue modificado — todo read-only.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">F</span>Risk preview — contrato completo</h3>
+<p><b>Request</b> (desktop.html:3428): <code>{action:'order:risk_preview', symbol, qty}</code>, debounced 200ms. <b>Handler</b>: <code>_handle_risk_preview()</code> → <code>_db_evaluate_risk()</code> → <code>risk_engine.evaluate_position_risk()</code>. <b>Response</b>: <code>{type:'risk_preview', symbol, qty, risk_level, exposure_pct, margin_required, margin_after_pct, est_adverse_loss, recommended_lot, dd_remaining, ...}</code>.</p>
+<p><span class="tag tag-ok">CONFIRMADO</span> risk_preview NO es obligatorio antes de order:new — es puramente UX. <code>_order_new</code> llama <code>_db_evaluate_risk()</code> de nuevo, independientemente (línea 2239). EXTREME → order_rejected definitivo. HIGH sin risk_confirmed → risk_warning (pausa). Backend es la única protección real.</p>
+<p><span class="tag tag-warn">HALLAZGO</span> Desktop también calcula un estimado 100% local (<code>computeRiskLocal()</code>, :5590-5611), documentado como "instant estimate only, overwritten by backend". Usa <code>getContractSize()</code> → global <code>CONTRACT_SIZE</code> definido SOLO en el <code>&lt;script&gt;</code> Django-templated de desktop.html — <b>no existe en la página de Mobile</b>. Mobile no debe replicar este estimado local; el costo de omitirlo es ~200ms de espera por el risk-preview real.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">G</span>Contrato SL/TP</h3>
+<p>Precio absoluto (no distancia). <code>null</code>/vacío → omitido. Validación servidor (<code>_validate_sl_tp</code>): finito, &gt;0, dirección por side (BUY: sl&lt;exec&lt;tp; SELL: sl&gt;exec&gt;tp). Sin política de distancia mínima (decisión de negocio no aprobada). Validación cliente: ninguna. <code>order:new</code> ya soporta SL/TP directamente en la creación — no requiere <code>order:update</code> posterior.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">H</span>Contrato Volume/Lot (SSOT real)</h3>
+<p>Campo en el wire: <code>qty</code> (label UI dice "Volume (Lots)/(BTC)/(ETH)" vía <code>getQtyLabel()</code>, pero el campo real siempre es <code>qty</code>). SSOT real: <code>market_data/symbol_specs.py::SymbolSpec</code> (<code>contract_size, min_lot, max_lot, lot_step</code>). <code>trading_core.js::LOT_SPECS</code> es un duplicado hardcoded cliente, solo UX. Rechazo real: <code>_check_lot_size()</code> (<code>min_qty_violation</code>/<code>lot_step_violation</code>), re-verificado en <code>_db_open_position_atomic</code>. Mobile NO debe inventar una segunda interpretación — reusar <code>getLotMin/getLotStep/getLotDecimals</code> de trading_core.js, sin modificarlo.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">I</span>Price contract al abrir</h3>
+<p><b>Conclusión explícita: Mobile NO debe enviar price para ejecutar.</b> El servidor toma el precio 100% de <code>_raw_exec_price(sym,side)</code> — BUY entra al ASK, SELL al BID. El markup/spread que el cliente ve en pantalla (price/tick) nunca es la ejecución real. Stale-price → <code>error:price_unavailable</code>, cero escritura.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">J</span>Commission/Spread/Broker Economics</h3>
+<p><span class="tag tag-ok">CONFIRMADO POR CÓDIGO</span> <code>commission_for()</code> se llama incondicionalmente dentro de <code>_order_new</code> (líneas 2303-2311), sin bifurcación por cliente. "Mobile envía intención; backend aplica economics existentes" — demostrado, no asumido. Book B/BrokerLedger no tocados ni necesitan tocarse.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">K</span>ACK/Rejection/Error — contrato completo</h3>
+<table>
+<tr><th>Mensaje</th><th>Productor</th><th>Reacción Desktop hoy</th><th>Mobile necesita</th></tr>
+<tr><td>order_ack</td><td>_order_new</td><td>resuelve ticket, toast éxito</td><td>sí</td></tr>
+<tr><td>order_fill</td><td>_order_new</td><td>ninguna — ignorado</td><td>no</td></tr>
+<tr><td>error</td><td>múltiples gates</td><td>resuelve ticket, toast por código</td><td>sí</td></tr>
+<tr><td>order_rejected (extreme_risk)</td><td>risk EXTREME</td><td>alerta bloqueante</td><td>sí</td></tr>
+<tr><td>risk_warning</td><td>risk HIGH sin confirm</td><td>modal de confirmación</td><td>sí, si hay confirmación</td></tr>
+<tr><td>account:update/snapshot</td><td>push automático post-orden</td><td>renderAccount</td><td>ya cubierto por onAccount (03C.2.1)</td></tr>
+<tr><td>positions</td><td>push automático post-orden</td><td>replaceCanonicalPositions+render</td><td>callback nuevo onPositions</td></tr>
+</table>
+<p><b>DOMAIN STATE</b>: order_ack.order_id, account:update, positions.items. <b>PRESENTATION/TOAST</b>: todos los execToast — Mobile decide su propia versión mínima.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">L</span>Positions después de abrir</h3>
+<p><code>_order_new</code> llama <code>_refresh_and_send_positions()</code> incondicionalmente — Mobile NO necesita pedir <code>get_positions</code> tras un order_ack exitoso. Canonical store (<code>getCanonicalPositions/replaceCanonicalPositions</code>, trading_core.js:201-203) es un array módulo-global ya cargado por Mobile — reutilizable directamente, sin archivo nuevo.</p>
+<p><span class="tag tag-warn">RIESGO DOCUMENTADO</span> <code>computePositionPnL()</code> cae a <code>getContractSize()</code>→<code>CONTRACT_SIZE</code> (inexistente en Mobile) cuando <code>pos.pnl==null</code>. En la práctica <code>pos.pnl</code> casi siempre viene poblado por el backend — pero una futura UI de posiciones en Mobile debe garantizar <code>pos.pnl</code> siempre presente o evitar ese fallback. No bloqueante para 03C.2.5 (que no renderiza posiciones).</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">M</span>Account después de order</h3>
+<p>Confirmado: push automático de <code>account:update</code>. Mobile ya tiene <code>onAccount</code> (03C.2.1) — cero código nuevo necesario para que el balance se actualice tras una orden.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">N</span>Una sola conexión</h3>
+<p><code>mobile_session.js</code> mantiene exactamente <code>new WebSocket(</code> × 1. Cualquier <code>submitOrder()</code>/<code>requestRiskPreview()</code> futuro usaría <code>this.ws.send(...)</code> sobre la misma conexión. Ningún WS ni endpoint REST nuevo es necesario.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">O</span>Security/account ownership</h3>
+<p><code>order:new</code> confirmado sin <code>accountId</code>. Cuenta resuelta 100% por <code>self._db_account_id</code>, fijado en la conexión (mismo mecanismo ya auditado en 03C.2.1). Imposible spoofear cuenta vía payload — el campo ni existe.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">P</span>Arquitectura Mobile — confirmada desde el código</h3>
+<p><span class="tag tag-ok">CONFIRMADA</span> <code>submitOrder</code>/<code>requestRiskPreview</code> + callbacks <code>onRiskPreview/onOrderAck/onOrderRejected/onTradingError</code>, con una adición obligatoria: <b>onPositions</b> (positions llega automático y hoy no tiene callback). Backend/Desktop/trading_core.js: ZERO CHANGE confirmado necesario.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">S</span>Tests existentes que requerirían alineación</h3>
+<table>
+<tr><th>Archivo</th><th>Test</th></tr>
+<tr><td>03c2_1_mobile_session.py</td><td>test_no_order_actions_in_mobile_html, test_session_sends_no_order_or_risk_actions, test_session_has_no_chart_or_history_handling</td></tr>
+<tr><td>03c2_2_mobile_live_quotes.py</td><td>test_no_subscription_or_order_messages, test_only_authorized_ws_actions_are_ever_sent, test_no_chart_or_order_ui_introduced</td></tr>
+<tr><td>03c2_3_mobile_symbol_selector.py</td><td>test_no_other_action_payloads, test_only_authorized_ws_actions_are_ever_sent</td></tr>
+<tr><td>03c2_4_mobile_chart.py</td><td>test_mobile_session_no_order_or_position_actions, test_mobile_html_no_buy_sell_or_sl_tp_controls, test_no_order_ticket_or_positions_ui_yet</td></tr>
+</table>
+<p>Ninguno modificado en este preflight.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">T</span>Archivos futuros esperados</h3>
+<ol>
+<li>simulator/static/simulator/trade/mobile_session.js — submitOrder(), requestRiskPreview(), callbacks nuevos, ramas _handleMsg nuevas.</li>
+<li>simulator/templates/simulator/trade/mobile.html — ticket UI mínimo.</li>
+<li>simulator/tests/test_pre_vps_polish_03c2_5_mobile_trading_actions.py (nuevo).</li>
+</ol>
+<p><b>NO</b> se requiere tocar consumers.py, models.py, migrations/, spread_engine.py, symbol_specs.py, trading_core.js, desktop.html.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">V</span>Riesgos/Unknowns</h3>
+<ul>
+<li>computePositionPnL() fallback crashearía sin CONTRACT_SIZE en Mobile — relevante solo para una futura UI de posiciones.</li>
+<li>lot_step_violation sin entrada en el label-map de Desktop (código crudo mostrado) — herencia menor.</li>
+<li>Diseño exacto de callbacks (risk_warning vs order_rejected vs error) requiere decisión explícita de diseño-lock.</li>
+<li>type:'market' se envía pero backend no lo lee en esta ruta — inocuo.</li>
+</ul>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">W</span>STOP CRÍTICO</h3>
+<p><span class="tag tag-ok">NO</span> — ninguna dependencia financiera local obligatoria encontrada. El único cálculo local (computeRiskLocal) es UX pura, siempre sobrescrita por backend, que re-valida todo independientemente en order:new.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">X</span>GO/NO-GO</h3>
+<p><span class="tag tag-ok">GO</span> — Mobile puede enviar <code>order:new</code> sobre la misma conexión WS, sin precio, sin accountId, con qty tal cual Desktop, dejando al backend como única autoridad. Backend/Desktop/trading_core.js no requieren ningún cambio. Única adición de diseño confirmada: callback <code>onPositions</code>.</p>
+</div>
+
+<div class="footer">
+  PRE-VPS-POLISH-03C.2.5 — Preflight / Design Lock (Read-Only) · Money Broker / trx_sim · Generado 2026-10-07
+</div>
+
+</body>
+</html>

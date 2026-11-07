@@ -276,6 +276,18 @@ class MobileTradingSession {
   // touched here (FIX-05C quote state survives a timeframe-only change,
   // exactly like Desktop's _onTFChange() leaves it alone — the symbol
   // didn't change, so the live quote is still valid).
+  // CHART-HISTORY-PAGING-01 (autorizado por el Owner) — pide velas
+  // ANTERIORES a `before` (segundos) del símbolo/temporalidad actuales.
+  // Solo lectura de historial: no toca precio, órdenes ni posiciones.
+  // La respuesta llega por onHistoryOlder (asignado desde mobile.html).
+  requestOlderHistory(before) {
+    if (!this.currentSymbol || !(this.ws && this.ws.readyState === WebSocket.OPEN)) return false;
+    try {
+      this.ws.send(JSON.stringify({ action: 'history:before', symbol: this.currentSymbol, timeframe: this.currentTF, before: Math.floor(before) }));
+      return true;
+    } catch (_) { return false; }
+  }
+
   selectTimeframe(tf) {
     if (!MOBILE_TIMEFRAMES.includes(tf)) return;
     this.currentTF = tf;
@@ -701,6 +713,12 @@ class MobileTradingSession {
     // guarded on symbol only, matching Desktop exactly). Raw data/phase
     // forwarded as-is; normalization + replace-vs-prepend decision is
     // MobileTradingChart's job, not this transport layer's.
+    // CHART-HISTORY-PAGING-01 — velas viejas: se entregan tal cual; la
+    // pantalla decide si siguen siendo del símbolo/temporalidad actuales.
+    if (msg.type === 'history:older' || msg.type === 'history:older_unavailable') {
+      if (typeof this.onHistoryOlder === 'function') this.onHistoryOlder(msg);
+      return;
+    }
     if (msg.type === 'history' && Array.isArray(msg.data)) {
       if (msg.symbol && msg.symbol !== this.currentSymbol) return;
       if (msg.timeframe && msg.timeframe !== this.currentTF) return;

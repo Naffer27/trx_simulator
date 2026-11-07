@@ -157,7 +157,7 @@
       {% else %}
         <div style="display:flex;align-items:center;gap:12px;">
           <span class="status-badge badge-warn">{% ui "Sin verificar" %}</span>
-          <a href="{% url 'simulator:resend_verification' %}" class="status-action">{% ui "Reenviar →" %}</a>
+          <form method="post" action="{% url 'simulator:resend_verification' %}" style="margin:0">{% csrf_token %}<button type="submit" class="status-action" style="background:none;border:0;cursor:pointer;font:inherit">{% ui "Reenviar →" %}</button></form>
         </div>
       {% endif %}
     </div>

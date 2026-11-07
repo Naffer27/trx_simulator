@@ -1916,6 +1916,15 @@ def deposit_view(request):
 
     Wallet-first: no trading account needed. Funds land in Wallet.
     """
+    # The active Luma pilot owns new deposits; never fall through to NOWPayments.
+    from .luma_payments import enabled as luma_enabled
+    from .luma_pilot import deposit_allowed as luma_allowed
+    if luma_enabled():
+        if not luma_allowed(request.user):
+            from django.http import HttpResponseForbidden
+            return HttpResponseForbidden("Tu cuenta no está habilitada para depósitos.")
+        return redirect("simulator:luma_checkout")
+
     wallet, _ = get_or_create_wallet(request.user)
     error = None
 
@@ -2743,6 +2752,10 @@ def withdraw_view(request):
     if request.method == "POST":
         form = WithdrawForm(request.POST, user=request.user)
         if form.is_valid():
+            from .luma_pilot import allowed, amount_allowed
+            if not allowed(request.user) or not amount_allowed((wallet.available_balance if form.cleaned_data.get('withdraw_all') else form.cleaned_data.get('amount_usd'))):
+                messages.error(request, 'Retiro fuera del ensayo interno habilitado (máximo 25 USD).')
+                return redirect('simulator:withdraw')
             # ── Compliance gates (email → terms → 2FA → KYC) — SAME order as before ──
             if not _is_email_verified(request.user):
                 error = _EMAIL_GATE_MSG
@@ -2947,7 +2960,12 @@ def withdraw_otp_verify_view(request):
                 if final_amount < Decimal("20"):
                     raise _BelowMinimumWithdrawal()
 
+                from .luma_pilot import allowed, amount_allowed
+                if not allowed(request.user) or not amount_allowed(final_amount):
+                    raise ValueError('Retiro fuera del ensayo interno habilitado.')
                 crypto_currency = CURRENCY_BY_ASSET_NETWORK[(verified_challenge.asset, verified_challenge.network)]
+                if crypto_currency != 'usdttrc20':
+                    raise ValueError('El ensayo admite únicamente USDT TRC20.')
                 required_approvals = 2 if final_amount > Decimal("1000") else 1
 
                 # WITHDRAWAL-ECONOMICS-01 — resolve + snapshot the commercial
@@ -2957,6 +2975,11 @@ def withdraw_otp_verify_view(request):
                 # has zero retroactive effect on this WithdrawalRequest.
                 from .withdrawal_economics import calculate_withdrawal_fee
                 fee_rate, fee_amount, net_amount = calculate_withdrawal_fee(final_amount)
+                if fee_rate != Decimal('1.50'):
+                    raise ValueError('La tarifa de retiro cambió; requiere revisar el acuerdo con Luma.')
+                from types import SimpleNamespace
+                from .payout_routing import new_withdrawal_adapter
+                new_withdrawal_adapter(SimpleNamespace(user=request.user)).estimate(net_amount, crypto_currency)
 
                 debit_tx = debit_wallet(
                     wallet_locked.id,
@@ -3069,7 +3092,7 @@ def withdraw_otp_verify_view(request):
             from .payout_orchestrator import (
                 submit_withdrawal_to_provider, EstimateFailed, WithdrawalAlreadyClaimed,
             )
-            from .payout_providers import NowPaymentsAdapter
+            from .payout_routing import new_withdrawal_adapter
             from .payout_state_machine import ActivePayoutAttemptExists
             payout_cb_url = request.build_absolute_uri(
                 reverse("simulator:withdraw_payout_callback")
@@ -3081,7 +3104,7 @@ def withdraw_otp_verify_view(request):
                 # fallback label ("system (auto-authorized)") for the same
                 # discipline applied downstream.
                 submit_withdrawal_to_provider(
-                    wr, adapter=NowPaymentsAdapter(), actor=None,
+                    wr, adapter=new_withdrawal_adapter(wr), actor=None,
                     callback_url=payout_cb_url, request=request,
                 )
             except (WithdrawalAlreadyClaimed, ActivePayoutAttemptExists) as exc:

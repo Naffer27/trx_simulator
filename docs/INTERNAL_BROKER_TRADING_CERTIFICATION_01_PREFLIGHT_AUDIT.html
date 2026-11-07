@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Internal Broker Trading Certification 01 — Preflight Audit</title>
+<style>
+  @page { size: Letter; margin: 22mm 18mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #1c2430;
+    font-size: 10.5pt;
+    line-height: 1.5;
+    max-width: 780px;
+    margin: 0 auto;
+  }
+  .coverline { text-align: center; margin-bottom: 8mm; }
+  .coverline .kicker {
+    letter-spacing: 2px; text-transform: uppercase; color: #8a93a3;
+    font-size: 9pt; font-weight: 600; margin-bottom: 6px;
+  }
+  h1 {
+    font-size: 19pt; margin: 0 0 4px 0; color: #0f1720;
+    border-bottom: 3px solid #1a5cff; padding-bottom: 10px;
+  }
+  .subtitle { color: #5a6472; font-size: 11pt; margin-top: 2px; }
+  .meta-bar {
+    display: flex; flex-wrap: wrap; gap: 6px 18px;
+    background: #f4f6fa; border: 1px solid #e1e6ee; border-radius: 8px;
+    padding: 10px 16px; margin: 14px 0 20px 0; font-size: 9pt; color: #4a5566;
+  }
+  .meta-bar b { color: #1c2430; }
+  .status-pill {
+    display: inline-block; font-weight: 700; font-size: 9.5pt;
+    padding: 3px 12px; border-radius: 20px; letter-spacing: .5px;
+  }
+  .ready { background: #e3f7ea; color: #147a3f; border: 1px solid #a9e6c1; }
+  h2 {
+    font-size: 13pt; color: #0f1720; margin: 22px 0 8px 0;
+    padding: 6px 10px; background: #eef2fa; border-left: 4px solid #1a5cff;
+    border-radius: 3px;
+  }
+  h2 .letter { color: #1a5cff; font-weight: 800; margin-right: 6px; }
+  p { margin: 6px 0; }
+  code {
+    background: #f0f2f6; padding: 1px 5px; border-radius: 4px;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 9pt; color: #a3282e;
+  }
+  pre {
+    background: #0f1720; color: #d7e3f4; padding: 10px 14px; border-radius: 6px;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 9pt;
+    overflow-x: auto; line-height: 1.45; margin: 8px 0;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+  ul, ol { margin: 6px 0 6px 4px; padding-left: 20px; }
+  li { margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9.3pt; }
+  th, td { border: 1px solid #dfe4ec; padding: 5px 9px; text-align: left; }
+  th { background: #eef2fa; font-weight: 700; }
+  .path { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.8pt; color: #444; }
+  .finding {
+    border: 1px solid #f0d7c0; background: #fff8ef; border-radius: 6px;
+    padding: 8px 12px; margin: 8px 0;
+  }
+  .finding b.tag { color: #b5651d; }
+  .callout {
+    border: 1px solid #cfe0ff; background: #f2f7ff; border-radius: 6px;
+    padding: 8px 12px; margin: 8px 0; font-size: 9.5pt;
+  }
+  .math {
+    background: #f8f9fb; border: 1px solid #e4e8f0; border-radius: 6px;
+    padding: 10px 14px; margin: 8px 0; font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 9.3pt; line-height: 1.7;
+  }
+  .foot { margin-top: 26px; padding-top: 10px; border-top: 1px solid #e1e6ee; color: #8a93a3; font-size: 8pt; text-align: center; }
+  .n-block {
+    border: 1px solid #a9e6c1; background: #f2fbf5; border-radius: 8px;
+    padding: 12px 16px; margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="coverline">
+  <div class="kicker">Money Broker — Trading Core</div>
+  <h1>INTERNAL-BROKER-TRADING-CERTIFICATION-01</h1>
+  <div class="subtitle">Preflight Audit — Trading Lifecycle Pipeline (Read-Only)</div>
+</div>
+
+<div class="meta-bar">
+  <span><b>Repo:</b> trx_sim</span>
+  <span><b>HEAD:</b> 9d0ec2b</span>
+  <span><b>Scope:</b> Core trading pipeline (payments/withdrawals out of scope, blocked externally)</span>
+  <span><b>Mode:</b> Audit only — no files modified, no migrations, no git ops</span>
+  <span><b>Instrument certified:</b> EUR/USD</span>
+</div>
+
+<h2><span class="letter">A</span>Chosen Instrument</h2>
+<p><b>EUR/USD.</b> Cleanest, most fully-wired symbol: real <code>SymbolSpec</code> (<span class="path">market_data/symbol_specs.py:77-91</span>), a live <code>BrokerSpreadConfig</code> row, a recent <code>LastKnownMarketPrice</code> snapshot, and a matching <code>Instrument</code> catalog row. It is the exact symbol used in the codebase's own regression test for the historical margin bug. Quote currency = account currency (USD), so no currency-conversion branch muddies the arithmetic.</p>
+
+<h2><span class="letter">B</span>Authoritative Trading Path</h2>
+<p>Pipeline stages, in order, with the file that owns each one:</p>
+<ol>
+  <li>Raw feed — <span class="path">market_data/feeds.py</span> (FeedManager)</li>
+  <li>Client-displayed marked-up bid/ask — <span class="path">simulator/spread_engine.py::broker_price()</span></li>
+  <li><b>Actual execution price (open)</b> — raw feed price, <span class="path">simulator/consumers.py::_raw_exec_price()</span></li>
+  <li>Spread fee / commission resolution — <span class="path">spread_engine.py</span>, <span class="path">commercial_pricing.py</span>, <span class="path">consumers.py::commission_for()</span></li>
+  <li>Pretrade margin guard (fast) + atomic authoritative guard (locked) — <span class="path">consumers.py</span></li>
+  <li>Margin / notional / P&amp;L math — <span class="path">simulator/pnl_engine.py</span> (single source of truth)</li>
+  <li>Position / Trade / Ledger persistence — <span class="path">simulator/models.py</span></li>
+  <li>Close price authority — <span class="path">consumers.py::_feed_close_price()</span> (also raw)</li>
+  <li>Frontend render — <span class="path">simulator/templates/simulator/dashboard.html</span> (thin WS renderer)</li>
+  <li>Admin — <span class="path">simulator/admin.py</span> (mostly renders stored fields — except one bug, see K)</li>
+</ol>
+
+<h2><span class="letter">C</span>Spread Model</h2>
+<p>Per-symbol static/dynamic switch via <code>BrokerSpreadConfig.is_dynamic</code> — EUR/USD is currently <b>static</b>.</p>
+<div class="math">effective_pips = clamp(spread_pips + account_markup_pips, min_pips, max_pips)
+client_bid = raw_bid − effective_pips·pip_size/2
+client_ask = raw_ask + effective_pips·pip_size/2</div>
+<div class="callout"><b>Key subtlety:</b> the marked-up bid/ask is used only for the <i>displayed</i> quote. Actual open/close execution uses <b>raw</b> feed bid/ask. The spread markup is instead booked as an explicit <code>EV_FEE</code> cash charge (<span class="path">spread_engine.py:155-170</span>, booked at <span class="path">consumers.py:5224-5296</span>) — not as price slippage.</div>
+
+<h2><span class="letter">D</span>Lot / Contract-Size Model</h2>
+<p><code>contract_size = 100,000</code> for EUR/USD (<span class="path">market_data/symbol_specs.py:26-27,79</span>).</p>
+<div class="math">notional = |price × qty(lots) × contract_size|</div>
+<p>Canonical implementation: <span class="path">pnl_engine.py:396-431</span>.</p>
+
+<h2><span class="letter">E</span>Margin Formula</h2>
+<div class="math">required_margin = |price × qty × contract_size| / max(1, effective_leverage)
+effective_leverage = min(account.leverage, symbol.max_leverage)</div>
+<p><span class="path">pnl_engine.py:463-491</span> — the single formula used at every live call site (fixed by FIX-USDJPY-MARGIN-01-B, commit <code>5cdd3dc</code>).</p>
+
+<h2><span class="letter">F</span>Commission Formula</h2>
+<p>Waterfall in <span class="path">consumers.py::commission_for()</span>:</p>
+<ol>
+  <li>per-lot: <code>qty × commission_per_lot</code></li>
+  <li>else %-based: <code>qty × price × contract_size × commission_pct</code></li>
+  <li>else symbol-spec fallback <code>commission_pct</code></li>
+  <li>else 0</li>
+</ol>
+<p>EUR/USD is a <b>pure-spread instrument</b>: <code>commission_pct = 0</code>, <code>commission_per_lot = 0</code> (confirmed live).</p>
+
+<h2><span class="letter">G</span>P&amp;L Formula</h2>
+<p>One formula for floating and realized alike:</p>
+<div class="math">pnl = (close − entry) × qty × contract_size     [BUY]
+pnl = (entry − close) × qty × contract_size     [SELL]</div>
+<p><span class="path">pnl_engine.py:110-135</span>, converted to account currency (no-op for EUR/USD). Floating uses the live raw mark price; realized freezes it at close under a row lock.</p>
+<div class="math">equity = balance + Σ floating P&amp;L over open positions</div>
+<p><span class="path">consumers.py:3488-3502</span>.</p>
+
+<h2><span class="letter">H</span>Frontend / Backend Synchronization Findings</h2>
+<p>Backend-authoritative by design, with two documented, narrow JS duplicates in <code>dashboard.html</code>:</p>
+<ul>
+  <li><code>computeRiskLocal()</code> — instant estimate, shown only until the real WS round-trip overwrites it.</li>
+  <li><code>computeRawPnL()</code> / <code>computePositionPnL()</code> — fallback used only when the backend's <code>pos.pnl</code> is absent.</li>
+</ul>
+<p>Both rely on a <b>hardcoded <code>CONTRACT_SIZE</code> table</b> (<span class="path">dashboard.html:1832-1841</span>) mirroring <code>SymbolSpec</code> — a genuine second source of truth that could silently drift. Chart and order panel share the same price source (no separate feed). One dead line found: <span class="path">dashboard.html:2471</span> <code>_recomputeSpread()</code> sets a value nothing reads.</p>
+
+<h2><span class="letter">I</span>The Previous 0.01-Lot Margin Issue</h2>
+<p>Two distinct historical bugs, <b>both already fixed</b>:</p>
+<ol>
+  <li><b>FIX-01</b> (commit <code>45f4b63</code>) — frontend <code>computeRiskLocal()</code> omitted <code>contract_size</code>, showing ≈$0.00 margin in the risk preview for a 0.01-lot EUR/USD order. Display-only; backend was never affected.</li>
+  <li><b>FIX-USDJPY-MARGIN-01</b> family (commits <code>5cdd3dc</code>, <code>e8ecbfd</code>) — a currency-conversion bug inflating margin ~155–160×, specific to USD/JPY. Does not apply to EUR/USD.</li>
+</ol>
+<div class="callout"><b>Current formula check:</b> 0.01 lot EUR/USD, $10,000 balance, leverage 50 → required margin ≈ <b>$23 (0.23% of equity)</b>. <b>Not reproducible today</b> — confirmed formula-derived, not assumed.</div>
+
+<h2><span class="letter">J</span>Golden Scenario #1 — Exact Math</h2>
+<table>
+<tr><th>Input</th><th>Value</th><th>Source</th></tr>
+<tr><td>Account balance</td><td>$10,000.00</td><td>hypothetical, per task</td></tr>
+<tr><td>Instrument</td><td>EUR/USD</td><td>—</td></tr>
+<tr><td>Side / Volume</td><td>BUY / 0.01 lot</td><td>—</td></tr>
+<tr><td>Raw bid / ask</td><td>1.148580 / 1.148630</td><td><code>LastKnownMarketPrice</code>, 2026-09-18 20:59:53 UTC</td></tr>
+<tr><td>Contract size</td><td>100,000</td><td>symbol_specs.py:79</td></tr>
+<tr><td>Spread (base)</td><td>2.00 pips</td><td>live BrokerSpreadConfig row</td></tr>
+<tr><td>Account markup</td><td>0.0 pips</td><td>legacy-fallback commercial profile</td></tr>
+<tr><td>Leverage (account / max)</td><td>50 / 500</td><td>TradingAccount default / symbol_specs.py:84</td></tr>
+<tr><td>Effective leverage</td><td>50</td><td>min(50, 500)</td></tr>
+<tr><td>Commission model</td><td>pure-spread (0%, $0/lot)</td><td>symbol_specs.py:83</td></tr>
+</table>
+<div class="math">Entry price (BUY → raw ask)          = 1.148630
+Notional  = 1.148630 × 0.01 × 100,000 = $1,148.63
+Required margin  = 1,148.63 / 50      = $22.97
+Commission                            = $0.00
+Spread fee = (2.00×0.0001/2)×0.01×100,000 = $0.10
+Balance after open = 10,000.00 − 0.10 = $9,999.90
+Floating P&amp;L at entry
+  = (1.148580 − 1.148630) × 0.01 × 100,000 = −$0.05
+Equity = 9,999.90 + (−0.05)           = $9,999.85
+
+Margin used  = 22.97 / 10,000 × 100   = 0.23%
+Margin level = 10,000 / 22.97 × 100   ≈ 43,540%
+Result: order PASSES the margin check</div>
+
+<h2><span class="letter">K</span>Discrepancies / Bugs Found</h2>
+
+<div class="finding"><b class="tag">1 — Live, unfixed instance of the FIX-01 bug class.</b><br>
+<span class="path">admin.py:433</span> and <span class="path">admin.py:1047</span> (<code>TradingAccountAdmin</code> margin panel + account-detail view) compute <code>Σ avg_price×qty/leverage</code>, <b>omitting <code>contract_size</code> entirely</b> — understates margin by ~100,000× for any forex position. Renders on every RETAIL account's admin page today. Display-only (doesn't gate orders) but can make an admin believe an over-leveraged account is "NORMAL" risk.</div>
+
+<div class="finding"><b class="tag">2 — Duplicate contract-size table.</b><br>
+<span class="path">dashboard.html:1832-1841</span> hardcoded <code>CONTRACT_SIZE</code> table — a second source of truth vs. <code>SymbolSpec</code>, drift risk if a symbol's contract size changes.</div>
+
+<div class="finding"><b class="tag">3 — Dead code.</b><br>
+<span class="path">dashboard.html:2471</span> <code>_recomputeSpread()</code> — cosmetic only, no functional risk.</div>
+
+<div class="finding"><b class="tag">4 — Dead/legacy engine file.</b><br>
+<span class="path">simulator/order_engine.py</span> — zero imports found anywhere in the codebase. Implements a <i>different, wrong</i> PnL/margin model with no <code>contract_size</code> multiplier. Not live, but a landmine if ever wired in or mistaken for live logic.</div>
+
+<div class="finding"><b class="tag">5 — Non-authoritative catalog fields (intentional, but unenforced).</b><br>
+<code>Instrument</code> DB model fields (<span class="path">models.py:2565</span>) are documented as non-authoritative — runtime truth is <span class="path">market_data/symbol_specs.py</span>. Currently in agreement for EUR/USD, but nothing enforces they stay in sync.</div>
+
+<h2><span class="letter">L</span>Exact Files Involved</h2>
+<p class="path">simulator/models.py · simulator/consumers.py · simulator/pnl_engine.py · simulator/spread_engine.py · simulator/spread_config_cache.py · simulator/dynamic_spread.py · simulator/pricing_context.py · simulator/commercial_pricing.py · simulator/risk_engine.py · simulator/exposure_engine.py · simulator/admin.py · simulator/order_engine.py (dead) · simulator/templates/simulator/dashboard.html · market_data/symbol_specs.py · market_data/feeds.py · market_data/instruments/bridges.py</p>
+
+<h2><span class="letter">M</span>Recommended Minimal Certification / Fix Order</h2>
+<ol>
+  <li>Fix <code>admin.py</code>'s margin-panel formula (K.1) to reuse <code>pnl_engine.calculate_required_margin()</code> — small, isolated, blocks trustworthy risk monitoring during certification.</li>
+  <li>Decide fate of <code>order_engine.py</code> (delete or mark deprecated) so it can't be mistaken for live logic.</li>
+  <li>Optional hygiene: remove dead <code>_recomputeSpread()</code>; derive frontend <code>CONTRACT_SIZE</code> from a backend-sent value instead of a hand-maintained table.</li>
+  <li>Run an actual live 0.01-lot EUR/USD open+close on the dev server to empirically confirm Golden Scenario #1's numbers against real execution (this audit's numbers are formula-derived from a price snapshot, not a fired trade).</li>
+</ol>
+
+<h2><span class="letter">N</span>Readiness</h2>
+<div class="n-block">
+  <span class="status-pill ready">READY</span>
+  <p style="margin-top:8px">with one required pre-step: the core pipeline is single-sourced and internally consistent end-to-end for EUR/USD, and the historical margin bug is not reproducible under current config — but sign-off should wait on fixing the live admin margin-display bug (K.1) first, since it currently makes the RETAIL account risk panel untrustworthy for review.</p>
+</div>
+
+<div class="foot">Money Broker — Internal Engineering Audit — Read-only preflight, no code or database changes applied.</div>
+
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IB-COMMISSION-TRIGGERS-02C — Design Lock</title>
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1a1a;
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 0 0 2px 0;
+    color: #0f172a;
+  }
+  h2.subtitle {
+    font-size: 12px;
+    font-weight: 500;
+    color: #475569;
+    margin: 0 0 14px 0;
+  }
+  .meta-box {
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin-bottom: 18px;
+    font-size: 9.5px;
+    color: #334155;
+  }
+  .meta-box .row { display: flex; gap: 6px; }
+  .meta-box .label { font-weight: 600; min-width: 130px; }
+  .verdict-banner {
+    background: #ecfdf5;
+    border: 1.5px solid #10b981;
+    color: #065f46;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-weight: 700;
+    font-size: 13px;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+  h3 {
+    font-size: 12.5px;
+    color: #0f172a;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 4px;
+    margin: 22px 0 8px 0;
+    page-break-after: avoid;
+  }
+  h3 .letter {
+    display: inline-block;
+    background: #0f172a;
+    color: #fff;
+    width: 18px; height: 18px;
+    border-radius: 4px;
+    text-align: center;
+    line-height: 18px;
+    font-size: 10px;
+    margin-right: 6px;
+  }
+  p { margin: 6px 0; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9.5px; background: #f8fafc; padding: 1px 4px; border-radius: 3px; border: 1px solid #e2e8f0; }
+  pre {
+    background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 6px;
+    font-size: 9px; overflow-x: auto; line-height: 1.5; font-family: "SF Mono", Menlo, monospace;
+    page-break-inside: avoid;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 9.5px; }
+  th, td { border: 1px solid #dbe2ea; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #0f172a; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  ul, ol { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag {
+    display: inline-block; font-size: 8.5px; font-weight: 700; padding: 1px 6px;
+    border-radius: 10px; margin-right: 4px;
+  }
+  .tag-create { background: #dcfce7; color: #166534; }
+  .tag-skip { background: #fef9c3; color: #854d0e; }
+  .tag-hold { background: #fee2e2; color: #991b1b; }
+  .footer {
+    margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0;
+    font-size: 8.5px; color: #94a3b8; text-align: center;
+  }
+  .section-block { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>IB-COMMISSION-TRIGGERS-02C</h1>
+<h2 class="subtitle">TRADING_COMMISSION_REVENUE_SHARE — Phase A Design Lock (Read-Only)</h2>
+
+<div class="meta-box">
+  <div class="row"><span class="label">Project</span><span>Money Broker / trx_sim</span></div>
+  <div class="row"><span class="label">Baseline HEAD</span><span class="mono">dd5306b03c287b96db257da31d249f193e2998be</span></div>
+  <div class="row"><span class="label">Baseline tag</span><span class="mono">ib-trading-revenue-savepoint-fix-01-v1</span></div>
+  <div class="row"><span class="label">Scope</span><span>Design only — no code, migration, or DB change</span></div>
+  <div class="row"><span class="label">Already closed</span><span>IB-ATTRIBUTION-FOUNDATION-01 · IB-PER-LOT-EXECUTION-EVENT-01 · IB-COMMISSION-ENGINE-01 · IB-COMMISSION-TRIGGERS-02A · IB-TRADING-REVENUE-SAVEPOINT-FIX-01</span></div>
+</div>
+
+<div class="verdict-banner">VERDICT: READY FOR 02C IMPLEMENTATION</div>
+
+<div class="section-block">
+<h3><span class="letter">A</span>Baseline verification</h3>
+<p><code>branch=main</code>, <code>HEAD=origin/main=dd5306b03c287b96db257da31d249f193e2998be</code>, tag <code>ib-trading-revenue-savepoint-fix-01-v1</code> dereferences identically — exact match. Worktree clean except pre-existing untracked files (docs/backups already known).</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">B</span>REV_COMMISSION authoritative-source proof</h3>
+<p><code>BrokerLedger</code> fields: <code>revenue_type</code>, <code>amount</code> (Decimal 18,2), <code>source_account</code> (FK TradingAccount, SET_NULL), <code>source_trade</code> (FK Trade, SET_NULL — <b>always NULL</b> for REV_COMMISSION, since commission is charged before any Trade exists), <code>source_ledger</code> (FK LedgerEntry, SET_NULL — <b>always set</b>, points at the trader's own EV_COMMISSION debit), <code>symbol</code>, <code>meta</code>, <code>created_at</code> (indexed).</p>
+<table>
+<tr><th>Property</th><th>Finding</th></tr>
+<tr><td>One row per execution?</td><td>Yes — at most one REV_COMMISSION row per commission-charging leg (open, merge-leg, or pending-trigger); each merge leg re-invokes the function and produces its own row.</td></tr>
+<tr><td>One row aggregates multiple executions?</td><td>Never — no batching code exists.</td></tr>
+<tr><td>Amount can be zero?</td><td>No — both creation sites gated by <code>if _commission_d &gt; 0</code>; a zero-commission trade creates no row.</td></tr>
+<tr><td>Amount can be negative?</td><td>No reachable path produces one, but <b>no DB CheckConstraint enforces it</b> — non-negativity is construction-only, not schema-enforced. Generator must defend against it.</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">C</span>Attribution path</h3>
+<p>Full reuse of the already-shipped path — zero new code: <code>BrokerLedger.source_account</code> (TradingAccount) → <code>.user</code> (nullable, null only for demo sessions which never reach this path) → <code>ReferralAttribution.objects.get(referred_user=user)</code> → <code>.referral</code>. Identical three lines already used in <code>generate_per_lot_obligation()</code>. No URL/session/cookie data involved.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">D</span>Existing rule-resolution proof</h3>
+<p><code>IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE</code> already exists, already in <code>PERCENTAGE_RULE_TYPES</code>, already enforced by the <code>ibrule_percentage_types_require_percentage</code> CheckConstraint. <code>resolve_applicable_rule()</code> is fully rule-type-agnostic and requires zero modification. Precedence unchanged: per-IB override → global → None, fail-closed on ambiguity, disabled/expired rows fall through (never zero-commission).</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">E</span>Exact basis / rate / formula</h3>
+<ul>
+<li><b>basis_amount</b> = <code>broker_ledger.amount</code> directly — no recomputation from qty/price/contract-size.</li>
+<li><b>applied_percentage_rate</b> = <code>rule.percentage</code>, snapshotted at generation time, never re-read later.</li>
+<li><b>calculated_amount</b> = <code>_money_round(basis_amount * applied_percentage_rate / Decimal("100"))</code> — identical formula/rounding already used by CHALLENGE_PERCENT/DEPOSIT_PERCENT.</li>
+<li><b>Currency</b>: <code>"USD"</code> literal, same as the other three generators.</li>
+<li><b>Zero/negative amount</b>: defensively rejected (return <code>None</code>) even though never reachable via real data today.</li>
+<li><b>No attribution / no rule</b>: return <code>None</code>, no error — same as all existing generators.</li>
+</ul>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">F</span>Idempotency design</h3>
+<p><code>source_event_type = "broker_ledger_commission"</code> (new, distinct string), <code>source_event_id = broker_ledger.pk</code>. Fully compatible with the existing <code>UniqueConstraint(referral, rule_type, source_event_type, source_event_id)</code> — zero schema change. <b>Forward-looking note</b>: a future SPREAD_REVENUE_SHARE generator reading <code>BrokerLedger REV_SPREAD</code> rows must use a <i>different</i> <code>source_event_type</code> string (e.g. <code>"broker_ledger_spread"</code>), since BrokerLedger primary keys are shared across all revenue types.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">G</span>Generator design (not implemented)</h3>
+<pre>generate_trading_commission_revenue_share_obligation(broker_ledger):
+  1. revenue_type != REV_COMMISSION           -> None
+  2. amount &lt;= 0                              -> None   (defensive)
+  3. source_account_id is None                -> None   (defensive)
+  4. user = source_account.user; None         -> None
+  5. attribution = ReferralAttribution.get(referred_user=user) or None
+  6. rule = resolve_applicable_rule(referral, RULE_TRADING_COMMISSION_REVENUE_SHARE,
+                                     at_time=broker_ledger.created_at)
+  7. rule is None                             -> None
+  8. basis_amount = broker_ledger.amount
+     applied_percentage_rate = rule.percentage
+     calculated_amount = _money_round(basis_amount * rate / 100)
+  9. source_reference = f"BrokerLedger #{pk} REV_COMMISSION account={account_id}"
+ 10. get_or_create(..., source_event_type="broker_ledger_commission",
+                    source_event_id=broker_ledger.pk, status=PENDING)
+     inside transaction.atomic(), IntegrityError fallback re-fetch.</pre>
+<p>Zero money movement anywhere in this function.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">H</span>Sweep design (not implemented)</h3>
+<p><code>sweep_trading_commission_revenue_share(cutoff, batch_size=500)</code> in <code>ib_commission_triggers.py</code>, identical shape to the three existing sweeps: <code>BrokerLedger.objects.filter(revenue_type=REV_COMMISSION, created_at__gte=cutoff)</code>, pre-checked via the existing generic <code>_already_obligated()</code> helper, per-row <code>try/except</code> isolation. Never touches Trade/Position/consumers.py.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">I</span>Celery integration design (not implemented)</h3>
+<p>Extend the existing <code>sweep_ib_commission_triggers_task</code> — one import, one call, one result-dict key. <b>No <code>settings.py</code> change</b>: the existing <code>"sweep-ib-commission-triggers-5m"</code> Beat entry (every 5 min, <code>minutes_back=30</code>) already invokes this task; the new sweep rides the same cadence. Failure isolation preserved — each of the four sweeps is independently exception-isolated per row.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">J</span>Money-safety boundary</h3>
+<p>Confirmed: only <code>IBCommissionObligation(status=PENDING)</code> rows are created. No wallet credit, no WalletTransaction, no TreasuryOperationRequest, no payout/withdrawal, no new LedgerEntry, no new BrokerLedger row, no trader-balance mutation, no status transition to APPROVED/CREDITED. Actual money movement deferred to a future IB-TREASURY-CREDIT-03 block.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">K</span>Edge-case matrix</h3>
+<table>
+<tr><th>Case</th><th>Result</th></tr>
+<tr><td>Valid REV_COMMISSION + valid client + valid rule</td><td><span class="tag tag-create">CREATE</span></td></tr>
+<tr><td>No attribution</td><td><span class="tag tag-skip">SKIP</span></td></tr>
+<tr><td>No rule / disabled rule</td><td><span class="tag tag-skip">SKIP</span></td></tr>
+<tr><td>Global rule only</td><td><span class="tag tag-create">CREATE</span> using global rule</td></tr>
+<tr><td>Per-IB override present</td><td><span class="tag tag-create">CREATE</span> — override wins over global</td></tr>
+<tr><td>Repeated generator call / overlapping sweep / worker retry</td><td><span class="tag tag-skip">SKIP</span> duplicate — idempotent</td></tr>
+<tr><td>Concurrent generator calls (race)</td><td><span class="tag tag-create">CREATE once</span> via IntegrityError fallback</td></tr>
+<tr><td>Wrong revenue_type (e.g. REV_SPREAD row)</td><td><span class="tag tag-skip">SKIP</span></td></tr>
+<tr><td>Zero / negative amount</td><td><span class="tag tag-skip">SKIP</span> — defensive, never reachable today</td></tr>
+<tr><td>Missing source_account (NULL)</td><td><span class="tag tag-skip">SKIP</span> — defensive</td></tr>
+<tr><td>Missing source_ledger</td><td><span class="tag tag-create">CREATE unaffected</span> — field not read by generator</td></tr>
+<tr><td>Old row outside lookback</td><td><span class="tag tag-skip">SKIP this pass</span> — accepted bounded-window limitation, same as 02A</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">L</span>Dedicated test plan</h3>
+<p>New file <code>test_ib_commission_triggers_02c.py</code>, reusing the existing <code>factories.make_broker_ledger()</code> (already present, no new factory needed). Covers: valid creation; basis exactness; percentage math; snapshot fields; no independent qty/price recomputation; no-attribution/no-rule/disabled-rule → None; per-IB override precedence; duplicate-call/duplicate-sweep/overlapping-sweep idempotency; wrong revenue_type rejection; zero/negative rejection; zero WalletTransaction/TreasuryOperationRequest/new LedgerEntry/new BrokerLedger; wallet/balance unchanged; existing PER_LOT/CHALLENGE/DEPOSIT generators unaffected (regression).</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">M</span>Regression test plan</h3>
+<p>Smallest sufficient bundle: <code>test_ib_commission_engine_01</code>, <code>test_ib_per_lot_execution_event_01</code>, <code>test_ib_commission_triggers_02a</code>, <code>test_ib_attribution_foundation_01</code>, <code>test_ib_trading_revenue_savepoint_fix_01</code>, <code>test_broker_ledger</code>. No <code>consumers.py</code>/<code>population_engine.py</code> test files required — no protected engine file is touched.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">N</span>Exact proposed file scope</h3>
+<table>
+<tr><th>Action</th><th>File</th></tr>
+<tr><td>MODIFY</td><td><code>simulator/ib_commission.py</code> — add one generator function</td></tr>
+<tr><td>MODIFY</td><td><code>simulator/ib_commission_triggers.py</code> — add one sweep function</td></tr>
+<tr><td>MODIFY</td><td><code>simulator/tasks.py</code> — add one import + one call + one result key</td></tr>
+<tr><td>NEW</td><td><code>simulator/tests/test_ib_commission_triggers_02c.py</code></td></tr>
+<tr><td>NO CHANGE</td><td><code>trx_simulator/settings.py</code>, <code>simulator/consumers.py</code>, <code>simulator/population_engine.py</code>, <code>simulator/models.py</code> (schema already complete)</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">O</span>Explicit HOLD confirmation</h3>
+<p><span class="tag tag-hold">HOLD</span> <b>SPREAD_REVENUE_SHARE</b> — not designed, not touched.<br>
+<span class="tag tag-hold">HOLD</span> <b>Pending-order spread gap</b> — untouched; no REV_SPREAD logic anywhere in this design.<br>
+<span class="tag tag-hold">HOLD</span> <b>CPA_BONUS</b> — remains POLICY_PENDING; no trigger event selected, no migration proposed.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">P</span>Risks / unknowns</h3>
+<ul>
+<li><b>Low / unknown</b>: real-world volume of accumulated REV_COMMISSION rows — not queried (read-only design scope), relevant only to first-sweep backfill sizing.</li>
+<li><b>Confirmed, accepted</b>: <code>BrokerLedger.amount</code> has no DB-level non-negativity constraint — compensated with an explicit generator-side guard rather than schema.</li>
+<li><b>Confirmed, accepted</b>: 30-minute bounded sweep window — same already-accepted limitation shared with the three shipped 02A sweeps.</li>
+<li><b>Informational</b>: pending-order-triggered REV_COMMISSION rows are treated identically to manual-open rows in this design (both are ordinary REV_COMMISSION rows) — noted for visibility given spread's separate, still-open pending-path policy question from 02B.</li>
+</ul>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">Q</span>Final worktree verification</h3>
+<p><code>git status --short</code> / <code>git diff --stat</code> / <code>git diff --name-only</code> all confirm zero modifications — only pre-existing untracked files remain, unchanged.</p>
+</div>
+
+<div class="footer">
+  Money Broker / trx_sim — IB-COMMISSION-TRIGGERS-02C Phase A Design Lock — Read-Only Audit — No code, migration, or Git mutation performed.
+</div>
+
+</body>
+</html>

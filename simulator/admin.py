@@ -2023,7 +2023,7 @@ def approve_withdrawals(modeladmin, request, queryset):
     from django.urls import reverse as _rev
 
     from .payout_orchestrator import EstimateFailed, WithdrawalAlreadyClaimed, submit_withdrawal_to_provider
-    from .payout_providers import NowPaymentsAdapter
+    from .payout_routing import new_withdrawal_adapter
     from .payout_state_machine import ActivePayoutAttemptExists
 
     pending = queryset.filter(status=WithdrawalRequest.STATUS_PENDING)
@@ -2031,7 +2031,6 @@ def approve_withdrawals(modeladmin, request, queryset):
         modeladmin.message_user(request, "No hay retiros pendientes seleccionados.", messages.WARNING)
         return
 
-    adapter = NowPaymentsAdapter()
     cb_url = request.build_absolute_uri(_rev("simulator:withdraw_payout_callback"))
 
     ok, unknown, errs = 0, 0, []
@@ -2045,7 +2044,7 @@ def approve_withdrawals(modeladmin, request, queryset):
 
         try:
             result = submit_withdrawal_to_provider(
-                wr, adapter=adapter, actor=request.user, callback_url=cb_url, request=request,
+                wr, adapter=new_withdrawal_adapter(wr), actor=request.user, callback_url=cb_url, request=request,
             )
         except (WithdrawalAlreadyClaimed, ActivePayoutAttemptExists) as exc:
             _wlog.warning("[admin] approve wr #%d skipped — %s", wr.pk, exc)
@@ -2123,7 +2122,7 @@ def retry_auto_authorized_payout(modeladmin, request, queryset):
     from django.urls import reverse as _rev
 
     from .payout_orchestrator import EstimateFailed, WithdrawalAlreadyClaimed, submit_withdrawal_to_provider
-    from .payout_providers import NowPaymentsAdapter
+    from .payout_routing import new_withdrawal_adapter
     from .payout_state_machine import ActivePayoutAttemptExists
     from .audit import log_audit, EV_WITHDRAW_PAYOUT_RETRY_TRIGGERED
 
@@ -2139,7 +2138,6 @@ def retry_auto_authorized_payout(modeladmin, request, queryset):
         )
         return
 
-    adapter = NowPaymentsAdapter()
     cb_url = request.build_absolute_uri(_rev("simulator:withdraw_payout_callback"))
 
     ok, unknown, errs = 0, 0, []
@@ -2157,7 +2155,7 @@ def retry_auto_authorized_payout(modeladmin, request, queryset):
             # actor=None — same as the original auto-path. This is a retry
             # of an already-authorized withdrawal, never a new approval.
             result = submit_withdrawal_to_provider(
-                wr, adapter=adapter, actor=None, callback_url=cb_url, request=request,
+                wr, adapter=new_withdrawal_adapter(wr), actor=None, callback_url=cb_url, request=request,
             )
         except (WithdrawalAlreadyClaimed, ActivePayoutAttemptExists) as exc:
             _wlog.warning("[admin] retry wr #%d skipped — %s", wr.pk, exc)

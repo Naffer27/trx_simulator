@@ -4040,6 +4040,32 @@ window.__TRADE_CONFIG__ = {
     onPendingOrders, onOrderClose, onCloseError, onClosedTrades, onPendingOrderCancelled, onPendingCancelError,
     onSlTpUpdateRejected
   );
+  // CHART-HISTORY-PAGING-01 (autorizado por el Owner) — historial al
+  // arrastrar el gráfico hacia la izquierda. Una petición a la vez por
+  // símbolo/temporalidad; respuestas viejas o de otro símbolo se ignoran.
+  // Las velas se pegan con el MISMO applyHistory(…,'complete') que ya
+  // agrega velas anteriores sin mover la vista.
+  const olderState = {};
+  function olderKey(){ return session.currentSymbol+'|'+session.currentTF; }
+  mobileChart.onNeedOlder = function(oldestTime){
+    const k = olderKey(); const st = olderState[k] || (olderState[k] = {busy:false, done:false, before:null, retryAt:0, t0:0});
+    if (st.done || Date.now() < st.retryAt) return;
+    if (st.busy && Date.now() - st.t0 < 15000) return;
+    if (session.requestOlderHistory(oldestTime)) { st.busy = true; st.t0 = Date.now(); st.before = Math.floor(oldestTime); }
+  };
+  session.onHistoryOlder = function(msg){
+    const tfMap = {'1h':'1h','4h':'4h','1d':'1d','1m':'1m','5m':'5m','15m':'15m'};
+    if (msg.symbol !== session.currentSymbol || tfMap[msg.timeframe] !== session.currentTF) return;
+    const st = olderState[olderKey()]; if (!st || Number(msg.before) !== st.before) return;
+    st.busy = false;
+    if (msg.type === 'history:older_unavailable') {
+      if (msg.code === 'busy' || msg.code === 'rate_limited' || msg.code === 'error') st.retryAt = Date.now() + 3000;
+      else st.done = true;
+      return;
+    }
+    if (Array.isArray(msg.data) && msg.data.length) mobileChart.applyHistory(msg.data, 'complete');
+    if (msg.done) st.done = true;
+  };
   marketsSelectedSymbol = session.currentSymbol;
   renderMarketChips();
   renderWatchlist();

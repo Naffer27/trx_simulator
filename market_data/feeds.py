@@ -674,6 +674,127 @@ async def _write_durable_price(symbol: str, bid: float, ask: float, mid: float, 
     )
 
 
+# ─── CHART-HISTORY-PAGING-01 (autorizado por el Owner, nov 2026) ──────────────
+# Velas MÁS VIEJAS que una fecha, para cargar historial al arrastrar el
+# gráfico hacia la izquierda. Bloque nuevo y aislado: no modifica ninguna
+# función de historial existente, no toca precio en vivo, cotizaciones ni la
+# vela en formación. Solo lee del proveedor (Massive, mismo endpoint de aggs
+# que ya se usa, con el rango terminando en `before_ts`).
+from collections import OrderedDict as _OrderedDict
+
+_OLDER_PAGE_MAX = 500
+_OLDER_CACHE: "_OrderedDict" = _OrderedDict()
+_OLDER_CACHE_MAX_ENTRIES = 800
+_OLDER_CACHE_TTL_SECONDS = 6 * 3600   # el pasado no cambia: caché larga
+_OLDER_EMPTY_TTL_SECONDS = 120        # un hueco vacío se reintenta pronto
+_OLDER_MAX_PAGES = 3
+
+
+def _older_cache_get(key):
+    hit = _OLDER_CACHE.get(key)
+    if not hit:
+        return None
+    expires, bars = hit
+    if expires < time.time():
+        _OLDER_CACHE.pop(key, None)
+        return None
+    _OLDER_CACHE.move_to_end(key)
+    return bars
+
+
+def _older_cache_put(key, bars) -> None:
+    ttl = _OLDER_CACHE_TTL_SECONDS if bars else _OLDER_EMPTY_TTL_SECONDS
+    _OLDER_CACHE[key] = (time.time() + ttl, bars)
+    _OLDER_CACHE.move_to_end(key)
+    while len(_OLDER_CACHE) > _OLDER_CACHE_MAX_ENTRIES:
+        _OLDER_CACHE.popitem(last=False)
+
+
+async def fetch_massive_history_before(symbol: str, interval: str, before_ts: int, limit: int = 300):
+    """Hasta `limit` velas CERRADAS de `symbol`/`interval` con time < before_ts,
+    en orden ascendente. Devuelve:
+      * None  — símbolo/temporalidad sin proveedor Massive o sin API key
+                (el llamador responde "no disponible", nunca inventa velas);
+      * []    — el proveedor no tiene velas en ese tramo (o falló la red);
+      * lista — velas reales {time, open, high, low, close, volume}.
+    Nunca lanza excepción. Resultado cacheado en memoria del proceso."""
+    if symbol in _MASSIVE_CRYPTO_ENABLED_SYMBOLS:
+        mapped = _massive_crypto_sym(symbol)
+    elif symbol in _MASSIVE_ENABLED_SYMBOLS:
+        mapped = _massive_sym(symbol)
+    else:
+        return None
+    tf = _MASSIVE_TF.get(interval)
+    if mapped is None or tf is None or not MASSIVE_API_KEY:
+        return None
+    try:
+        before_ts = int(before_ts)
+        limit = max(1, min(int(limit), _OLDER_PAGE_MAX))
+    except (TypeError, ValueError):
+        return None
+
+    key = (symbol, interval, before_ts, limit)
+    cached = _older_cache_get(key)
+    if cached is not None:
+        return list(cached)
+
+    multiplier, timespan = tf
+    bar_seconds = multiplier * _MASSIVE_SECONDS_PER_UNIT[timespan]
+    to_ms = before_ts * 1000 - 1
+    loop = asyncio.get_event_loop()
+
+    def _fetch(url: str) -> bytes:
+        req = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {MASSIVE_API_KEY}", "User-Agent": "trx-sim/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.read()
+
+    base_span = max(_MASSIVE_RANGE_MIN_SECONDS, int(bar_seconds * limit * GAP_BUFFER))
+    bars: list = []
+    # Fines de semana / feriados: si el tramo viene vacío se amplía (x4, x16).
+    for factor in (1, 4, 16):
+        span = min(base_span * factor, _MASSIVE_RANGE_MAX_SECONDS)
+        from_ms = max(0, to_ms - span * 1000)
+        url = (
+            f"https://api.massive.com/v2/aggs/ticker/{mapped}/range/"
+            f"{multiplier}/{timespan}/{from_ms}/{to_ms}"
+            f"?limit={_massive_base_bar_limit(interval, limit)}&sort=desc"
+        )
+        pages = 0
+        while url and pages < _OLDER_MAX_PAGES:
+            try:
+                data = json.loads(await loop.run_in_executor(None, _fetch, url))
+            except Exception as exc:
+                log.debug("[massive-older] fetch failed %s %s before=%s: %r", symbol, interval, before_ts, exc)
+                return []
+            pages += 1
+            if data.get("status") not in ("OK", "DELAYED"):
+                log.warning("[massive-older] non-OK status %s %s: %r", symbol, interval, data.get("status"))
+                return []
+            for row in (data.get("results") or []):
+                try:
+                    t = int(row["t"]) // 1000
+                    if t >= before_ts:
+                        continue
+                    bars.append({
+                        "time": t, "open": float(row["o"]), "high": float(row["h"]),
+                        "low": float(row["l"]), "close": float(row["c"]),
+                        "volume": float(row.get("v", 0.0)),
+                    })
+                except (KeyError, TypeError, ValueError):
+                    continue
+            url = data.get("next_url") if len(bars) < limit else None
+        if bars or span >= _MASSIVE_RANGE_MAX_SECONDS:
+            break
+
+    result = _finalize_massive_bars(bars, limit)
+    _older_cache_put(key, result)
+    log.info("[feed] Massive older %s %s before=%s — %d bars", symbol, interval, before_ts, len(result))
+    return list(result)
+
+
 # ─── singleton ─────────────────────────────────────────────────────────────────
 
 _MANAGER = None

@@ -5173,3 +5173,6 @@ class LoginPasskeyChallenge(models.Model):
     auth_hash = models.CharField(max_length=128, blank=True)
     expires_at = models.DateTimeField(db_index=True)
     used = models.BooleanField(default=False)
+
+# Independent, disabled-by-default Lumayra payment integration.
+from .luma_models import LumaQuote  # noqa: E402,F401

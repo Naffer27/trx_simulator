@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IB Commission Rules Design</title>
+<style>
+  @page { size: Letter; margin: 22mm 18mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #1c2430; font-size: 10.3pt; line-height: 1.5;
+    max-width: 800px; margin: 0 auto;
+  }
+  .coverline { text-align: center; margin-bottom: 8mm; }
+  .coverline .kicker {
+    letter-spacing: 2px; text-transform: uppercase; color: #8a93a3;
+    font-size: 9pt; font-weight: 600; margin-bottom: 6px;
+  }
+  h1 {
+    font-size: 18pt; margin: 0 0 4px 0; color: #0f1720;
+    border-bottom: 3px solid #1a5cff; padding-bottom: 10px;
+  }
+  .subtitle { color: #5a6472; font-size: 11pt; margin-top: 2px; }
+  .meta-bar {
+    display: flex; flex-wrap: wrap; gap: 6px 18px;
+    background: #f4f6fa; border: 1px solid #e1e6ee; border-radius: 8px;
+    padding: 10px 16px; margin: 14px 0 20px 0; font-size: 9pt; color: #4a5566;
+  }
+  .meta-bar b { color: #1c2430; }
+  .status-pill {
+    display: inline-block; font-weight: 700; font-size: 9.5pt;
+    padding: 3px 12px; border-radius: 20px; letter-spacing: .5px;
+  }
+  .ready { background: #e3f7ea; color: #147a3f; border: 1px solid #a9e6c1; }
+  h2 {
+    font-size: 12.5pt; color: #0f1720; margin: 22px 0 8px 0;
+    padding: 6px 10px; background: #eef2fa; border-left: 4px solid #1a5cff;
+    border-radius: 3px;
+    page-break-after: avoid;
+  }
+  h2 .letter { color: #1a5cff; font-weight: 800; margin-right: 6px; }
+  p { margin: 6px 0; }
+  code {
+    background: #f0f2f6; padding: 1px 5px; border-radius: 4px;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.8pt; color: #a3282e;
+  }
+  pre {
+    background: #0f1720; color: #d7e3f4; padding: 10px 14px; border-radius: 6px;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.6pt;
+    overflow-x: auto; line-height: 1.45; margin: 8px 0;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+  ul, ol { margin: 6px 0 6px 4px; padding-left: 20px; }
+  li { margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 8.8pt; }
+  th, td { border: 1px solid #dfe4ec; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef2fa; font-weight: 700; }
+  .path { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.5pt; color: #444; }
+  .callout {
+    border: 1px solid #cfe0ff; background: #f2f7ff; border-radius: 6px;
+    padding: 8px 12px; margin: 8px 0; font-size: 9.3pt;
+  }
+  .risk {
+    border: 1px solid #f0d7c0; background: #fff8ef; border-radius: 6px;
+    padding: 8px 12px; margin: 8px 0;
+  }
+  .foot { margin-top: 26px; padding-top: 10px; border-top: 1px solid #e1e6ee; color: #8a93a3; font-size: 8pt; text-align: center; }
+  .n-block {
+    border: 1px solid #a9e6c1; background: #f2fbf5; border-radius: 8px;
+    padding: 12px 16px; margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="coverline">
+  <div class="kicker">Money Broker — IB / Associates</div>
+  <h1>IB-COMMISSION-RULES-DESIGN-01</h1>
+  <div class="subtitle">Commission Rules Layer — Design Lock (Read-Only)</div>
+</div>
+
+<div class="meta-bar">
+  <span><b>Repo:</b> trx_sim</span>
+  <span><b>Mode:</b> Design only — no models, migrations, admin, hooks, or git</span>
+  <span><b>Scope:</b> PER_LOT · CHALLENGE_PERCENT · DEPOSIT_PERCENT · SPREAD_REVENUE_SHARE · TRADING_COMMISSION_REVENUE_SHARE · CPA_BONUS</span>
+</div>
+
+<h2><span class="letter">A</span>Current Reusable Architecture</h2>
+<table>
+<tr><th>Concern</th><th>Existing component</th><th>Verdict</th></tr>
+<tr><td>Permanent user→IB relationship</td><td><code>Referral</code>, <code>ReferralAttribution</code> (OneToOne on referred_user, PROTECT on referral)</td><td>Reuse as-is — authoritative, immutable</td></tr>
+<tr><td>Wallet-side money movement</td><td><code>Wallet</code>, <code>WalletTransaction</code> (TX_REBATE already exists), <code>wallet_ledger.credit_wallet()</code></td><td>Reuse — never a second wallet/ledger</td></tr>
+<tr><td>Broker-side revenue source of truth</td><td><code>BrokerLedger</code> — REV_SPREAD, REV_COMMISSION rows</td><td>Authoritative figure for the two revenue-share rule types — verified live this session</td></tr>
+<tr><td>Staff approval + money-moving authority</td><td><code>TreasuryOperationRequest</code>, OP_IB_COMMISSION already a choice</td><td>Reuse verbatim — obligations feed it, never replace it</td></tr>
+<tr><td>Challenge purchase record</td><td><code>ChallengeEnrollment.deposit</code> → <code>Deposit.challenge_product</code> (non-null = challenge purchase), <code>Deposit.credited</code>/<code>confirmed_amount_usd</code></td><td>Authoritative trigger + amount for both DEPOSIT_PERCENT and CHALLENGE_PERCENT — same model, disambiguated by one field</td></tr>
+<tr><td>Trading volume</td><td><code>Position</code>/<code>Trade</code> (<code>_db_open_position_atomic</code>/<code>_db_close_position_atomic</code>)</td><td>Source of lot quantity for PER_LOT</td></tr>
+</table>
+<div class="callout">Nothing here needs to change. This design adds two new models and reads from the above — it creates no second wallet, ledger, payout engine, or approval workflow.</div>
+
+<h2><span class="letter">B</span>Recommended Schema</h2>
+<p><b>IBCommissionRule</b></p>
+<table>
+<tr><th>field</th><th>type</th><th>notes</th></tr>
+<tr><td>rule_type</td><td>CharField(choices)</td><td>PER_LOT / CHALLENGE_PERCENT / DEPOSIT_PERCENT / SPREAD_REVENUE_SHARE / TRADING_COMMISSION_REVENUE_SHARE / CPA_BONUS</td></tr>
+<tr><td>referral</td><td>FK(Referral, null=True, PROTECT)</td><td><b>NULL = global default. Non-null = per-IB override.</b> One nullable FK is the entire scope model.</td></tr>
+<tr><td>enabled</td><td>BooleanField(default=True)</td><td></td></tr>
+<tr><td>fixed_amount</td><td>Decimal(12,2), null</td><td>PER_LOT, CPA_BONUS</td></tr>
+<tr><td>percentage</td><td>Decimal(6,3), null</td><td>CHALLENGE_PERCENT, DEPOSIT_PERCENT, both revenue-share types</td></tr>
+<tr><td>cpa_trigger_event</td><td>CharField(choices), blank</td><td>only for CPA_BONUS</td></tr>
+<tr><td>effective_from / effective_until</td><td>DateTimeField / null</td><td>null until = open-ended</td></tr>
+<tr><td>created_by, created_at, updated_at, notes</td><td>—</td><td>audit</td></tr>
+</table>
+<p><b>Constraints:</b> <code>fixed_amount &gt;= 0</code> when set — no upper bound, per your explicit requirement, $0 valid. <code>percentage &gt;= 0</code> when set, deliberately uncapped at the DB level (see P). Partial unique index: at most one currently-open-ended rule per <code>(rule_type, referral)</code> — the strongest overlap guard SQLite can express.</p>
+
+<p><b>IBCommissionObligation</b></p>
+<table>
+<tr><th>field</th><th>type</th><th>notes</th></tr>
+<tr><td>attribution</td><td>FK(ReferralAttribution, PROTECT)</td><td>the authoritative lineage pointer</td></tr>
+<tr><td>referral</td><td>FK(Referral, PROTECT, db_index)</td><td>deliberate denormalization for query performance</td></tr>
+<tr><td>rule</td><td>FK(IBCommissionRule, PROTECT)</td><td>exact rule row that applied</td></tr>
+<tr><td>rule_type</td><td>CharField</td><td>denormalized on purpose — see G</td></tr>
+<tr><td>source_event_type / source_event_id</td><td>CharField(choices) / BigIntegerField</td><td>plain integer, not a real FK — target table varies by type</td></tr>
+<tr><td>source_reference</td><td>CharField, blank</td><td>human-readable label, admin display only</td></tr>
+<tr><td>basis_amount / basis_quantity</td><td>Decimal, null</td><td>dollar basis / lot quantity</td></tr>
+<tr><td>applied_fixed_rate / applied_percentage_rate</td><td>Decimal, null</td><td>snapshot at generation time</td></tr>
+<tr><td>calculated_amount</td><td>Decimal(12,2)</td><td>always stored, never recomputed later</td></tr>
+<tr><td>currency</td><td>CharField, default USD</td><td>future-proofing</td></tr>
+<tr><td>status</td><td>CharField(choices)</td><td>PENDING / APPROVED / CREDITED / CANCELLED / REVERSED</td></tr>
+<tr><td>created_at / approved_at / credited_at / cancelled_at / reversed_at</td><td>DateTimeField, null</td><td></td></tr>
+<tr><td>approved_by</td><td>FK(User, null)</td><td></td></tr>
+<tr><td>treasury_operation</td><td>OneToOneField(TreasuryOperationRequest, null, SET_NULL)</td><td>the only touch point with Treasury — one new FK, zero changes to TreasuryOperationRequest itself</td></tr>
+<tr><td>metadata</td><td>JSONField(default=dict)</td><td>calculation snapshot — mirrors TreasuryOperationRequest.metadata's own precedent</td></tr>
+</table>
+<p><b>Indexes:</b> (referral, status) · (source_event_type, source_event_id) · (status, created_at).</p>
+<p><b>Uniqueness / idempotency:</b> <code>UniqueConstraint(referral, rule_type, source_event_type, source_event_id)</code>.</p>
+
+<h2><span class="letter">C</span>Rule Scopes and Precedence</h2>
+<p><b>Confirmed as the safest available design</b> — the proposed 3-tier precedence, with explicit refinements:</p>
+<ol>
+  <li>Active per-IB override (enabled, within its date window).</li>
+  <li>Otherwise active global rule (referral=NULL, same window test).</li>
+  <li>Otherwise no commission for that rule_type/IB — silently absent, not an error.</li>
+</ol>
+<ul>
+  <li><b>Disabled per-IB override</b> → treated as absent, falls through to global ("back to default," not "zero commission").</li>
+  <li><b>Expired override</b> → absent, falls through — same rule.</li>
+  <li><b>Future-dated rule</b> → absent now, visible in admin for pre-scheduling.</li>
+  <li><b>Ambiguous simultaneous candidates at one tier</b> → fail closed: log/alert, calculate nothing, never guess.</li>
+</ul>
+<div class="callout">Why no hard DB-level date-range exclusion constraint: this project runs on SQLite — range-exclusion constraints are Postgres-only and unavailable here. The partial unique index covers the normal operational pattern (close old rule, open new one) but not adversarial overlapping ranges — a disclosed, not ignored, limitation.</div>
+
+<h2><span class="letter">D</span>Exact Trigger for Each Rule Type</h2>
+<table>
+<tr><th>Type</th><th>Trigger event</th><th>Basis</th><th>source_event_type / id</th></tr>
+<tr><td>PER_LOT</td><td>Position open or netting-merge commits inside <code>_db_open_position_atomic</code></td><td>qty added by that execution</td><td>position_open_or_merge / see E</td></tr>
+<tr><td>CHALLENGE_PERCENT</td><td><code>Deposit.credited=True</code> and <code>challenge_product_id</code> is not null</td><td><code>Deposit.confirmed_amount_usd</code></td><td>challenge_purchase / Deposit.id</td></tr>
+<tr><td>DEPOSIT_PERCENT</td><td><code>Deposit.credited=True</code> and <code>challenge_product_id</code> is null</td><td><code>Deposit.confirmed_amount_usd</code></td><td>deposit / Deposit.id</td></tr>
+<tr><td>SPREAD_REVENUE_SHARE</td><td>BrokerLedger row created, revenue_type=REV_SPREAD</td><td>that row's own amount</td><td>spread_revenue / BrokerLedger.id</td></tr>
+<tr><td>TRADING_COMMISSION_REVENUE_SHARE</td><td>BrokerLedger row created, revenue_type=REV_COMMISSION</td><td>that row's own amount</td><td>trading_commission_revenue / BrokerLedger.id</td></tr>
+<tr><td>CPA_BONUS</td><td>configured cpa_trigger_event first becomes true</td><td>none (fixed_amount only)</td><td>cpa_&lt;event&gt; / qualifying record id</td></tr>
+</table>
+<div class="callout"><b>Evidence-based correction to a natural assumption:</b> verified live (BrokerLedger rows, this session) that REV_SPREAD and REV_COMMISSION rows are created <b>at position OPEN</b>, with <code>source_trade=None</code> — not at trade close. <code>source_trade</code> only gets populated on the separate COUNTERPARTY_PNL rows written at close. So revenue-share commission is earned at open, per execution — and keying on <code>BrokerLedger.id</code> itself (rather than forcing a Trade id that often doesn't exist yet) is the only correct, and simplest, anchor.</div>
+
+<h2><span class="letter">E</span>PER_LOT Detailed Behavior</h2>
+<ul>
+  <li><b>Configurable amount:</b> Decimal, global default + optional per-IB override, no DB-enforced ceiling, $0 valid, gated by its own enabled flag.</li>
+  <li><b>Decimal lots:</b> basis_quantity matches Position.qty's own precision (18,6).</li>
+  <li><b>Trigger — open/merge, not close:</b> a partial close only ever reduces Position.qty on the same row — full lot volume was already committed at open (single atomic transaction, all-or-nothing per the RISK-02 guard). Triggering at open sidesteps partial-close accounting entirely.</li>
+  <li><b>Netting:</b> a same-side merge into an existing Position still represents genuine new trading volume and must earn commission for the incremental qty added.</li>
+  <li><b>Reversed/cancelled/invalid:</b> no "tentatively opened then reversed" state exists for a real order (fully atomic open). The only reversal path is a later manual admin correction, handled via CANCELLED/REVERSED obligation states, never a silent delete.</li>
+</ul>
+<div class="risk"><b>Open design question, not resolved here:</b> there is currently no dedicated, uniquely-PK'd "order execution" record separate from the Position/LedgerEntry rows it produces, and a netting merge reuses the same Position.id as the original open — so Position.id alone can't distinguish "the original open" from "a later merge" as two separate PER_LOT-eligible events. A future trigger-implementation block needs to either add a lightweight OrderExecution/fill record (recommended), or anchor on the commission LedgerEntry id where one exists — which fails for zero-commission instruments (e.g. EUR/USD, confirmed pure-spread).</div>
+
+<h2><span class="letter">F</span>Commission Calculation Snapshot — Proof</h2>
+<pre><code>-- Day 1: PER_LOT global rule = $2.00
+IBCommissionRule #1: rule_type=PER_LOT, referral=NULL, fixed_amount=2.00,
+                     effective_from=2026-09-01, effective_until=NULL
+
+-- A trade fires: lots=3.00
+IBCommissionObligation #501:
+  rule_id = 1
+  applied_fixed_rate = 2.00
+  calculated_amount = 6.00        &lt;-- 3.00 * 2.00
+  status = PENDING
+
+-- Day 2: Owner changes the rate. Rule #1 is closed
+-- (effective_until set), NEVER mutated beyond that boundary;
+-- a NEW row is inserted:
+IBCommissionRule #2: rule_type=PER_LOT, referral=NULL, fixed_amount=20.00,
+                     effective_from=2026-09-02, effective_until=NULL
+
+-- A NEW trade fires: lots=3.00
+IBCommissionObligation #502:
+  rule_id = 2
+  applied_fixed_rate = 20.00
+  calculated_amount = 60.00       &lt;-- 3.00 * 20.00
+  status = PENDING
+
+-- Obligation #501 is NEVER touched, NEVER recomputed:
+IBCommissionObligation.objects.get(id=501).calculated_amount == 6.00   # unchanged, forever</code></pre>
+
+<h2><span class="letter">G</span>Idempotency Design</h2>
+<p><b>Constraint:</b> <code>UniqueConstraint(referral, rule_type, source_event_type, source_event_id)</code>.</p>
+<p><b>Why <code>rule_type</code>, not the specific <code>rule</code> FK, is in the key:</b> if a retry for the same underlying event fires after the active rule has since rolled over, keying on the specific rule id would let the retry create a second obligation under the new rule — wrong, it's still the same economic event. <code>rule</code> is still stored for traceability, just not part of the uniqueness guarantee.</p>
+<p><b>Retry/duplicate-webhook/crash behavior:</b> generation code must always be <code>get_or_create()</code> against this exact tuple, inside its own transaction — a duplicate call returns the existing row. Same discipline already established this session for <code>PayoutAttempt</code> and <code>ReferralAttribution</code>.</p>
+<p><b>CPA_BONUS special case:</b> because eligibility is "first X for this user," a second lock-guarded check is needed beyond the tuple above — verify no obligation with this referral + this <code>cpa_&lt;event&gt;</code> type already exists for this attribution, not just for this exact source_event_id.</p>
+
+<h2><span class="letter">H</span>Lifecycle / Status Design</h2>
+<pre><code>PENDING --approve--&gt; APPROVED --treasury creates &amp; executes--&gt; CREDITED
+   |                     |
+   +--cancel-------+     +--cancel (treasury rejected/failed)--+
+                    v                                           v
+                CANCELLED &lt;----------------------------------+
+
+CREDITED --reversal process triggered (refund/chargeback)--&gt; REVERSED</code></pre>
+<p>I add <b>REVERSED</b> beyond the suggested 4 states, distinct from CANCELLED:</p>
+<ul>
+  <li><b>CANCELLED</b> = terminal, no money ever moved — trivial, no compensating action needed.</li>
+  <li><b>REVERSED</b> = terminal, money already moved (obligation reached CREDITED, already paid). This row is never mutated to "undo" the historical fact — REVERSED is an audit marker; the actual compensating movement is a new, separate obligation/Treasury operation, never a rewrite of this one.</li>
+</ul>
+<p><b>Creating an obligation never credits the wallet</b> — PENDING/APPROVED never touch credit_wallet(). Only the Treasury pipeline, once it independently executes an OP_IB_COMMISSION request, results in CREDITED.</p>
+
+<h2><span class="letter">I</span>Accounting Separation</h2>
+<p><code>IBCommissionObligation.calculated_amount</code> (IB expense/liability) and <code>BrokerLedger</code> revenue rows (broker income) are structurally independent tables with no constraint linking their magnitudes. Revenue-share types <i>read</i> a BrokerLedger row's amount as basis, but PER_LOT/CHALLENGE_PERCENT/DEPOSIT_PERCENT/CPA_BONUS never reference broker revenue at all. Nothing enforces <code>calculated_amount &lt;= &lt;broker revenue&gt;</code> — by design, matching the explicit instruction not to cap IB commission by trader commission revenue.</p>
+
+<h2><span class="letter">J</span>Treasury Integration Path (future block, not built here)</h2>
+<ol>
+  <li>Obligation reaches APPROVED → a <code>TreasuryOperationRequest(operation_type=OP_IB_COMMISSION, wallet=&lt;IB's wallet&gt;, amount=calculated_amount, metadata={"ib_commission_obligation_id": obligation.pk})</code> is created and linked back via <code>obligation.treasury_operation</code>.</li>
+  <li>One obligation → at most one TreasuryOperationRequest, enforced by OneToOneField.</li>
+  <li>Treasury's own existing approval machinery runs completely unmodified — no second approval engine.</li>
+  <li>On Treasury REJECTED/FAILED/CANCELLED → obligation transitions APPROVED → CANCELLED.</li>
+  <li>On Treasury EXECUTED → obligation transitions APPROVED → CREDITED, stamping credited_at.</li>
+  <li><b>Double-credit prevention:</b> the OneToOneField makes it structurally impossible for two Treasury operations to attach to the same obligation; combined with G's uniqueness constraint, the full chain is double-payment-safe end to end.</li>
+</ol>
+
+<h2><span class="letter">K</span>Refund / Reversal / Cancellation Behavior</h2>
+<table>
+<tr><th>Source event later...</th><th>Obligation still PENDING/APPROVED</th><th>Obligation already CREDITED</th></tr>
+<tr><td>Deposit refunded/reversed</td><td>CANCELLED</td><td>REVERSED</td></tr>
+<tr><td>Challenge purchase refunded</td><td>CANCELLED</td><td>REVERSED</td></tr>
+<tr><td>Trade/Position corrected</td><td>CANCELLED</td><td>REVERSED</td></tr>
+<tr><td>CPA-qualifying event reversed</td><td>CANCELLED</td><td>REVERSED</td></tr>
+</table>
+<p>Historical calculated_amount/applied_*_rate values are never edited in any of these paths — only status and the corresponding timestamp change.</p>
+
+<h2><span class="letter">L</span>Fraud / Abuse Risks (identified, not solved here)</h2>
+<ul>
+  <li><b>Self-referral:</b> ReferralAttribution already guards same-user self-referral at attribution time, but a determined actor could refer a second account they also control.</li>
+  <li><b>Wash trading to farm PER_LOT</b> — highest-risk rule type given the explicit "no cap" requirement. Needs minimum-hold-time or round-trip-cost thresholds before going live for any real IB.</li>
+  <li><b>Excessive volume via multiple accounts</b> — attribution is per-User, not per-IP/device.</li>
+  <li><b>Deposit/challenge refund abuse</b> — REVERSED state exists to compensate, but only after a reversal-detection hook exists (not built here).</li>
+  <li><b>CPA "first event" race</b> — needs the lock-guarded uniqueness check from G.</li>
+  <li><b>Circular referrals</b> — single-hop attribution + no multi-level IB means this can't currently form; re-confirm if sub-IB is ever designed.</li>
+  <li><b>Duplicated external callbacks</b> — two independent idempotency layers (Deposit.credited, obligation uniqueness constraint) protect this, not one.</li>
+</ul>
+
+<h2><span class="letter">M</span>Exact Files a Future Implementation Would Change</h2>
+<ul>
+  <li><span class="path">simulator/models.py</span> — add IBCommissionRule, IBCommissionObligation.</li>
+  <li>One new migration.</li>
+  <li><span class="path">simulator/ib_commission.py</span> (new, suggested) — resolve_applicable_rule(), generate_obligation() per rule type.</li>
+  <li>Hook points (future, separate block): <span class="path">consumers.py::_db_open_position_atomic</span> (PER_LOT), <span class="path">views.py::deposit_callback</span> (CHALLENGE_PERCENT/DEPOSIT_PERCENT), the two BrokerLedger.objects.create(revenue_type=...) sites in <span class="path">consumers.py</span>.</li>
+  <li><span class="path">simulator/admin.py</span> — new IBCommissionRuleAdmin (editable), IBCommissionObligationAdmin (read-only).</li>
+  <li><span class="path">treasury_requests.py</span>'s execute path — one small addition connecting EXECUTED → obligation CREDITED.</li>
+</ul>
+<p><b>None of this is built in this block.</b></p>
+
+<h2><span class="letter">N</span>Migration Impact</h2>
+<p>One additive migration (two new models, no changes to any existing model/field) when eventually implemented. Zero migration impact from this design-lock turn itself.</p>
+
+<h2><span class="letter">O</span>Tests Required (future implementation)</h2>
+<p>Rule precedence (override wins, disabled/expired falls through, future-dated inactive, ambiguous-tier fails closed) · idempotency (duplicate event returns same obligation; simulated Celery-retry and thread-race) · PER_LOT open+merge accounting, partial-close non-event · CHALLENGE_PERCENT/DEPOSIT_PERCENT mutual exclusivity · revenue-share correctness against real BrokerLedger rows · lifecycle transition legality · rate-change snapshot immutability · Treasury linkage OneToOne enforcement.</p>
+
+<h2><span class="letter">P</span>Risks / Unresolved Decisions</h2>
+<ol>
+  <li>PER_LOT anchor-id gap (E) — needs a lightweight new execution/fill record, or an accepted fallback, decided in the trigger-implementation block.</li>
+  <li>Percentage upper bound left DB-unconstrained — confirm with Owner whether &gt;100% should ever be possible.</li>
+  <li>SQLite overlap-constraint limitation (C) — covers the normal case, not adversarial overlapping ranges.</li>
+  <li>Auto-approval policy for obligations — undefined on purpose; every obligation currently requires an explicit approve action.</li>
+  <li>source_event_id as a plain integer vs. typed FKs (B) — deliberate minimal choice, flagged as a trade-off.</li>
+  <li>Wash-trading/self-referral/multi-account fraud controls (L) are identified, not designed — explicitly deferred.</li>
+</ol>
+
+<h2><span class="letter">Q</span>Final Design Lock</h2>
+<div class="n-block">
+  <span class="status-pill ready">APPROVED AS DESIGN ONLY</span>
+  <p style="margin-top:8px">Two new models (IBCommissionRule, IBCommissionObligation), reusing Referral/ReferralAttribution/Wallet/WalletTransaction/LedgerEntry/BrokerLedger/TreasuryOperationRequest/OP_IB_COMMISSION exactly as they exist today, with zero schema change to any of them beyond one new FK on the new obligation model. No implementation, no migration, no admin, no hooks, no money credited, no git — nothing was written to disk this turn. Six open items are explicitly flagged in P for Owner decision before implementation begins.</p>
+</div>
+
+<div class="foot">Money Broker — Internal Engineering Design Lock — Read-only, no code or database changes applied.</div>
+
+</body>
+</html>

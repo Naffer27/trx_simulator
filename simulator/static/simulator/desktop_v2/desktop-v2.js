@@ -72,6 +72,7 @@
     'Un campo vacío conserva el valor actual.': 'An empty field keeps the current value.', 'SL/TP confirmado por el servidor': 'SL/TP confirmed by the server',
     'Orden cancelada': 'Order cancelled', 'Posición cerrada': 'Position closed', 'Agregar Stop Loss': 'Add Stop Loss', 'Agregar Take Profit': 'Add Take Profit',
     'Arrastra para mover el SL': 'Drag to move the SL', 'Arrastra para mover el TP': 'Drag to move the TP', 'Arrastra y suelta para confirmar': 'Drag and drop to confirm',
+    'Cargando historial…': 'Loading history…',
     'Euro / Dólar': 'Euro / Dollar', 'Libra / Dólar': 'Pound / Dollar', 'Dólar / Yen': 'Dollar / Yen', 'Aussie / Dólar': 'Aussie / Dollar',
     'Dólar / CAD': 'Dollar / CAD', 'Dólar / Franco': 'Dollar / Franc', 'Kiwi / Dólar': 'Kiwi / Dollar',
     'Cancelación anulada': 'Cancellation voided', 'Cierre cancelado': 'Close cancelled', 'Cierre parcial': 'Partial close',
@@ -456,6 +457,18 @@
     lw.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
     lw.timeScale().subscribeVisibleLogicalRangeChange(function () { if (!arrastre) seguro('etiquetas', function () { etiquetas(P); }); });
     if (window.ResizeObserver) { P.ro = new ResizeObserver(function () { lw.resize(P.plot.clientWidth, P.plot.clientHeight); seguro('etiquetas', function () { etiquetas(P); }); }); P.ro.observe(P.plot); }
+    /* CHART-HISTORY-PAGING-01 — al acercarse al borde izquierdo (80 velas antes) pide el bloque
+       anterior, así ya está cargado cuando el usuario llega. La vista no salta: Lightweight
+       Charts mantiene la posición anclada a la derecha al agregar velas al inicio. */
+    var aviso = document.createElement('div');
+    aviso.className = 'v2-hist-loading'; aviso.textContent = 'Cargando historial…';
+    aviso.style.cssText = 'position:absolute;left:10px;bottom:34px;z-index:4;display:none;padding:4px 9px;border-radius:7px;font-size:11px;' +
+      'background:var(--surface-2,#1F2733);color:var(--muted,#8A94A6);border:1px solid var(--border,#1F2632);pointer-events:none';
+    P.plot.appendChild(aviso); P.cargandoEl = aviso;
+    lw.timeScale().subscribeVisibleLogicalRangeChange(function (r) {
+      if (!r || r.from > 80 || !API.loadOlder) return;
+      if (API.loadOlder(P.sym, S.tf)) aviso.style.display = 'block';
+    });
   }
   function aplicarTema(P) {
     var C = coloresGrafico(); P.tema = tema();
@@ -487,6 +500,7 @@
       P.velas.update(barra(ult)); P.vol.update(barraVol(ult, C));
     }
     P.dLen = all.length;
+    if (P.cargandoEl && API.olderState) P.cargandoEl.style.display = API.olderState(P.sym, S.tf).loading ? 'block' : 'none';
 
     // Líneas reales del gráfico
     P.lineas.forEach(function (l) { try { P.velas.removePriceLine(l); } catch (e) {} }); P.lineas = [];

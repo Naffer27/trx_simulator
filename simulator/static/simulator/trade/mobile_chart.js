@@ -224,9 +224,15 @@ class MobileTradingChart {
         // esa misma priceToCoordinate() YA con el price-scale resuelto;
         // no cambia qué se pinta, solo CUÁNDO se lee la coordenada.
         const reposition = () => this._repositionOverlay();
-        ts.subscribeVisibleLogicalRangeChange(() => {
+        ts.subscribeVisibleLogicalRangeChange((range) => {
           if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reposition);
           else reposition();
+          // CHART-HISTORY-PAGING-01 — cerca del borde izquierdo (80 velas
+          // antes) avisa que faltan velas viejas; mobile.html decide si las
+          // pide. Solo coordenadas, ninguna lógica financiera.
+          if (range && range.from < 80 && this.bars.length && typeof this.onNeedOlder === 'function') {
+            this.onNeedOlder(this.bars[0].time);
+          }
         });
       }
     }

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="es" data-theme="noche">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gráfico — Money Broker</title>
+<link rel="stylesheet" href="tema.css">
+<script src="app.js"></script>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <span class="logo">MB</span>
+    <button class="symbol-btn" aria-label="Cambiar instrumento">
+      <span id="symbol">BTC/USD</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <span class="spacer"></span>
+    <span class="live">EN VIVO</span>
+    <button class="star-btn" aria-label="Añadir a favoritos">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="#F5C518" stroke="#C99A00" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+    </button>
+    <a class="trade-btn" href="trade.html">Trade</a>
+  </header>
+
+  <section class="quote">
+    <div><span class="num price" id="last">84,568.91</span><span class="num change buy-text" id="change">+1.49%</span></div>
+    <div class="num stats">
+      <span>Máx <b id="high">85,910.40</b></span>
+      <span>Mín <b id="low">83,102.15</b></span>
+      <span>Vol <b id="vol">$1.24B</b></span>
+    </div>
+  </section>
+
+  <div class="tf-row">
+    <div id="tfs" style="display:flex;gap:2px">
+      <button class="tf num" aria-pressed="false">1m</button>
+      <button class="tf num" aria-pressed="false">5m</button>
+      <button class="tf num" aria-pressed="false">15m</button>
+      <button class="tf num" aria-pressed="true">1H</button>
+      <button class="tf num" aria-pressed="false">4H</button>
+      <button class="tf num" aria-pressed="false">1D</button>
+    </div>
+    <span class="spacer"></span>
+    <button class="tool" aria-label="Indicadores"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 9-9"/><path d="M15 6h6v6"/></svg></button>
+    <button class="tool" aria-label="Pantalla completa"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+
+  <!-- GRÁFICO: las velas son DEMO. En la app real va tu librería de velas
+       (Lightweight Charts) y las líneas de entrada/SL/TP con createPriceLine,
+       usando los mismos colores de tema.css. -->
+  <div class="chart" id="chart"></div>
+
+  <div class="trade-bar">
+    <button class="sell" id="btn-sell">
+      <span class="label">VENDER</span>
+      <span class="num price" id="bid">84,568.91</span>
+    </button>
+    <div class="lot" role="group" aria-label="Lote">
+      <small>Lote · Spr <span class="num" id="spread">23.0</span></small>
+      <div class="row">
+        <button id="lot-down" aria-label="Bajar lote">−</button>
+        <output class="num" id="lot">0.01</output>
+        <button id="lot-up" aria-label="Subir lote">+</button>
+      </div>
+    </div>
+    <button class="buy" id="btn-buy">
+      <span class="label">COMPRAR</span>
+      <span class="num price" id="ask">84,591.95</span>
+    </button>
+  </div>
+
+  <nav class="tabbar" aria-label="Navegación principal">
+    <a href="watch.html"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" class="fill-brand"/></svg>Watch</a>
+    <a href="grafico.html" class="active" aria-current="page"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18"/><rect x="5" y="7" width="4" height="8" rx="1" class="fill-brand"/><rect x="15" y="9" width="4" height="7" rx="1" class="fill-brand"/></svg>Gráfico</a>
+    <a href="posiciones.html"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Posiciones</a>
+    <a href="historial.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historial</a>
+    <a href="#cuenta"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Cuenta</a>
+  </nav>
+</div>
+
+<script>
+/* ---------- DATOS (reemplazar por los del backend) ---------- */
+var DATA = {
+  bid: 84568.91,
+  ask: 84591.95,
+  // posición abierta de ejemplo; null si no hay
+  position: { side: 'buy', entry: 84591.95, sl: 83500.02, tp: 86000.00 },
+  lots: [0.01, 0.02, 0.05, 0.10, 0.20, 0.50, 1.00],
+  contractSize: 1 // 1 lote = 1 BTC
+};
+
+var state = { lotIdx: 0, pos: DATA.position };
+var chart = document.getElementById('chart');
+
+/* Velas DEMO deterministas */
+function demoCandles(n) {
+  var s = 11, rnd = function () { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  var p = 83800, raw = [];
+  for (var i = 0; i < n; i++) {
+    var o = p, c = o + (rnd() - 0.44) * 380;
+    raw.push({ o: o, c: c, hi: Math.max(o, c) + rnd() * 150, lo: Math.min(o, c) - rnd() * 150, v: 6 + rnd() * 34 });
+    p = c;
+  }
+  var shift = DATA.bid - raw[n - 1].c;
+  raw.forEach(function (d) { d.o += shift; d.c += shift; d.hi += shift; d.lo += shift; });
+  return raw;
+}
+
+function render() {
+  var L = DATA.lots[state.lotIdx] * DATA.contractSize;
+  var W = chart.clientWidth - 86, H = chart.clientHeight - 74, T = 4;
+  var n = Math.max(20, Math.round(W / 7)), cw = W / n;
+  var raw = demoCandles(n);
+  var pos = state.pos;
+
+  var min = Math.min.apply(null, raw.map(function (d) { return d.lo; })) - 80;
+  var max = Math.max.apply(null, raw.map(function (d) { return d.hi; })) + 80;
+  if (pos) { min = Math.min(min, pos.sl - 150, pos.tp - 150); max = Math.max(max, pos.sl + 150, pos.tp + 150); }
+  var y = function (v) { return T + (max - v) / (max - min) * H; };
+  var h = [];
+
+  for (var lv = Math.floor(max / 500) * 500; lv > min; lv -= 500) {
+    h.push('<div class="grid" style="top:' + y(lv) + 'px;width:' + W + 'px"></div>');
+    h.push('<div class="axis-label num" style="top:' + (y(lv) - 7) + 'px;left:' + (W + 8) + 'px">' + MB.fmt(lv) + '</div>');
+  }
+
+  if (pos) {
+    var ey = y(pos.entry), sy = y(pos.sl), ty = y(pos.tp);
+    h.push('<div class="zone-tp" style="top:' + Math.min(ey, ty) + 'px;height:' + Math.abs(ey - ty) + 'px;width:' + W + 'px"></div>');
+    h.push('<div class="zone-sl" style="top:' + Math.min(ey, sy) + 'px;height:' + Math.abs(ey - sy) + 'px;width:' + W + 'px"></div>');
+  }
+
+  var up = getComputedStyle(document.documentElement).getPropertyValue('--candle-up');
+  var dn = getComputedStyle(document.documentElement).getPropertyValue('--candle-down');
+  var vo = getComputedStyle(document.documentElement).getPropertyValue('--vol-opacity');
+  raw.forEach(function (d, i) {
+    var col = d.c >= d.o ? up : dn;
+    h.push('<div style="position:absolute;left:' + (i * cw + cw / 2 - 0.5) + 'px;top:' + y(d.hi) + 'px;width:1px;height:' + (y(d.lo) - y(d.hi)) + 'px;background:' + col + '"></div>');
+    h.push('<div style="position:absolute;left:' + (i * cw + 1.2) + 'px;top:' + y(Math.max(d.o, d.c)) + 'px;width:' + (cw - 2.4) + 'px;height:' + Math.max(1.5, Math.abs(y(d.o) - y(d.c))) + 'px;border-radius:1px;background:' + col + '"></div>');
+    h.push('<div style="position:absolute;left:' + (i * cw + 1.2) + 'px;top:' + (T + H + 54 - d.v) + 'px;width:' + (cw - 2.4) + 'px;height:' + d.v + 'px;background:' + col + ';opacity:' + vo + '"></div>');
+  });
+
+  var ly = y(DATA.bid);
+  h.push('<div class="last-line" style="top:' + ly + 'px;width:' + W + 'px"></div>');
+  h.push('<div class="tag-axis last-tag num" style="top:' + (ly - 10) + 'px;left:' + W + 'px">' + MB.fmt(DATA.bid) + '</div>');
+
+  if (pos) {
+    var buy = pos.side === 'buy';
+    var mark = buy ? DATA.bid : DATA.ask;           // precio de cierre
+    var pl = (buy ? mark - pos.entry : pos.entry - mark) * L;
+    var risk = Math.abs(pos.entry - pos.sl) * L, reward = Math.abs(pos.tp - pos.entry) * L;
+    var ey2 = y(pos.entry), sy2 = y(pos.sl), ty2 = y(pos.tp);
+    var plCol = pl < 0 ? 'var(--pl-neg-on-dark, #FF8A9A)' : 'var(--pl-pos-on-dark, #3DDC97)';
+
+    h.push('<div class="line-tp" style="top:' + ty2 + 'px;width:' + W + 'px"></div>');
+    h.push('<div class="pill tp num" style="top:' + (ty2 - 10) + 'px">TP ' + MB.fmt(pos.tp) + ' <span>' + MB.money(reward) + '</span></div>');
+    h.push('<div class="tag-axis tp num" style="top:' + (ty2 - 10) + 'px;left:' + W + 'px">' + Math.round(pos.tp).toLocaleString('en-US') + '</div>');
+
+    h.push('<div class="line-sl" style="top:' + sy2 + 'px;width:' + W + 'px"></div>');
+    h.push('<div class="pill sl num" style="top:' + (sy2 - 10) + 'px">SL ' + MB.fmt(pos.sl) + ' <span>' + MB.money(-risk) + '</span></div>');
+    h.push('<div class="tag-axis sl num" style="top:' + (sy2 - 10) + 'px;left:' + W + 'px">' + Math.round(pos.sl).toLocaleString('en-US') + '</div>');
+
+    h.push('<div class="line-entry" style="top:' + ey2 + 'px;width:' + W + 'px"></div>');
+    h.push('<div class="entry" style="top:' + (ey2 - 12) + 'px">' +
+      '<span class="side ' + pos.side + '">' + (buy ? 'COMPRA' : 'VENTA') + '</span>' +
+      '<span class="info num">' + L.toFixed(2) + ' · <b style="color:' + plCol + '">' + MB.money(pl) + '</b></span>' +
+      '<button class="close" data-action="close" aria-label="Cerrar posición"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
+      '</div>');
+  }
+
+  h.push('<div class="times num" style="width:' + W + 'px"><span>7 oct</span><span>20:00</span><span>00:00</span><span>04:00</span><span>08:00</span></div>');
+  chart.innerHTML = h.join('');
+  document.getElementById('lot').textContent = DATA.lots[state.lotIdx].toFixed(2);
+}
+
+/* ---------- Eventos ---------- */
+MB.group(document.getElementById('tfs'), 'aria-pressed');
+document.getElementById('lot-down').onclick = function () { state.lotIdx = Math.max(0, state.lotIdx - 1); render(); };
+document.getElementById('lot-up').onclick = function () { state.lotIdx = Math.min(DATA.lots.length - 1, state.lotIdx + 1); render(); };
+// DEMO: en la app real estos botones envían la orden al motor y la posición llega del backend
+document.getElementById('btn-buy').onclick = function () { state.pos = { side: 'buy', entry: DATA.ask, sl: 83500.02, tp: 86000.00 }; render(); };
+document.getElementById('btn-sell').onclick = function () { state.pos = { side: 'sell', entry: DATA.bid, sl: 85600.00, tp: 83200.00 }; render(); };
+chart.addEventListener('click', function (e) { if (e.target.closest('[data-action="close"]')) { state.pos = null; render(); } });
+window.addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>

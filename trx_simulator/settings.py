@@ -1222,3 +1222,12 @@ INTERACTIVE_SESSION_SECONDS = int(os.getenv("INTERACTIVE_SESSION_SECONDS", "60")
 LOGIN_PASSKEYS_ENABLED = os.getenv("LOGIN_PASSKEYS_ENABLED", "false").lower() == "true"
 PASSKEY_RP_ID = os.getenv("PASSKEY_RP_ID", "moneybrokersglobal.com")
 PASSKEY_ORIGINS = [s.strip() for s in os.getenv("PASSKEY_ORIGINS", "https://moneybrokersglobal.com,https://www.moneybrokersglobal.com").split(",") if s.strip()]
+
+# Optional Lumayra adapter: explicit activation and commercial quote required.
+LUMA_PAYMENTS_ENABLED = os.getenv('LUMA_PAYMENTS_ENABLED', 'false').lower() == 'true'
+LUMA_API_BASE = os.getenv('LUMA_API_BASE', '')
+LUMA_API_KEY = os.getenv('LUMA_API_KEY', '')
+LUMA_WEBHOOK_SECRET = os.getenv('LUMA_WEBHOOK_SECRET', '')
+LUMA_PROJECT_SLUG = os.getenv('LUMA_PROJECT_SLUG', '')
+LUMA_USD_PER_USDT = os.getenv('LUMA_USD_PER_USDT', '0')
+LUMA_FEE_PERCENT = os.getenv('LUMA_FEE_PERCENT', '-1')

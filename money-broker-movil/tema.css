@@ -1,0 +1,365 @@
+/* =========================================================
+   Money Broker — Terminal móvil
+   Tema DÍA (blanco + amarillo) y NOCHE (negro + amarillo)
+   Cambia el tema con <html data-theme="noche"> o "dia".
+   NO cambiar valores sin revisar el diseño: son 1:1 con el canvas.
+   ========================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
+
+/* ---------- NOCHE (por defecto) ---------- */
+:root,
+[data-theme="noche"] {
+  --bg: #0B0E13;
+  --surface: #11161E;
+  --surface-2: #1F2733;
+  --surface-3: #2C3442;
+  --border: #1F2632;
+  --line: #1A212C;
+  --divider: #151B24;
+  --nav-bg: #0E1218;
+
+  --text: #E8ECF2;
+  --text-2: #C3CAD6;
+  --muted: #8A94A6;
+
+  --brand: #F5C518;          /* amarillo de marca */
+  --on-brand: #0B0E13;
+  --brand-soft: rgba(245, 197, 24, 0.15);
+  --brand-text: #F5C518;     /* amarillo usado como texto (solo en noche) */
+  --brand-line: rgba(245, 197, 24, 0.7);
+
+  --trade-bg: #F5C518;
+  --on-trade: #0B0E13;
+  --nav-active: #F5C518;
+
+  --buy: #2EBD85;
+  --on-buy: #04130C;
+  --buy-text: #2EBD85;
+  --buy-soft: rgba(46, 189, 133, 0.14);
+  --buy-zone: rgba(46, 189, 133, 0.08);
+
+  --sell: #D92D4B;
+  --on-sell: #FFFFFF;
+  --sell-text: #F6465D;
+  --sell-soft: rgba(246, 70, 93, 0.14);
+  --sell-zone: rgba(246, 70, 93, 0.08);
+
+  --candle-up: #2EBD85;
+  --candle-down: #F6465D;
+  --vol-opacity: 0.3;
+
+  --entry-bg: #1F2733;
+  --entry-line: #E8ECF2;
+  --entry-close: #2C3442;
+
+  --summary-bg: #11161E;
+  --summary-border: #1F2632;
+  --summary-text: #E8ECF2;
+  --summary-muted: #8A94A6;
+  --summary-good: #2EBD85;
+  --summary-accent: #F5C518;
+
+  --pl-neg-on-dark: #FF8A9A;
+  --pl-pos-on-dark: #3DDC97;
+}
+
+/* ---------- DÍA ---------- */
+[data-theme="dia"] {
+  --bg: #FFFFFF;
+  --surface: #F3F4F6;
+  --surface-2: #FFFFFF;
+  --surface-3: #26292E;
+  --border: #E2E4E8;
+  --line: #F0F1F3;
+  --divider: #F1F2F4;
+  --nav-bg: #FFFFFF;
+
+  --text: #0A0A0A;
+  --text-2: #0A0A0A;
+  --muted: #5F6672;
+
+  --brand: #F5C518;
+  --on-brand: #0A0A0A;
+  --brand-soft: #FBF1C7;
+  --brand-text: #0A0A0A;     /* en día el amarillo nunca va como texto */
+  --brand-line: #C99A00;
+
+  --trade-bg: #0A0A0A;
+  --on-trade: #FFFFFF;
+  --nav-active: #0A0A0A;
+
+  --buy: #0B7F57;
+  --on-buy: #FFFFFF;
+  --buy-text: #0B7F57;
+  --buy-soft: #E3F6EE;
+  --buy-zone: rgba(16, 163, 111, 0.08);
+
+  --sell: #D92D4B;
+  --on-sell: #FFFFFF;
+  --sell-text: #C42840;
+  --sell-soft: #FDE8EB;
+  --sell-zone: rgba(229, 54, 79, 0.07);
+
+  --candle-up: #10A36F;
+  --candle-down: #E5364F;
+  --vol-opacity: 0.22;
+
+  --entry-bg: #0A0A0A;
+  --entry-line: #0A0A0A;
+  --entry-close: #26292E;
+
+  --summary-bg: #0A0A0A;
+  --summary-border: #0A0A0A;
+  --summary-text: #FFFFFF;
+  --summary-muted: #A3A9B3;
+  --summary-good: #3DDC97;
+  --summary-accent: #F5C518;
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Geist', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button, input { font: inherit; color: inherit; border: 0; background: none; }
+button { cursor: pointer; }
+input::placeholder { color: var(--muted); }
+.num { font-family: 'Geist Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.buy-text { color: var(--buy-text); }
+.sell-text { color: var(--sell-text); }
+.muted { color: var(--muted); }
+.spacer { flex: 1; }
+
+/* App de una columna, ancho de teléfono */
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+
+/* ---------- Encabezados ---------- */
+.page-head { display: flex; align-items: center; padding: 8px 8px 6px 16px; }
+.page-head h1 { margin: 0; flex: 1; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+[data-theme="dia"] .page-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; }
+.icon-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
+
+.content { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 6px 16px 16px; }
+
+/* ---------- Tab bar (Watch · Gráfico · Posiciones · Historial · Cuenta) ---------- */
+.tabbar {
+  display: flex;
+  align-items: flex-start;
+  min-height: 80px;
+  padding: 6px 8px max(env(safe-area-inset-bottom), 8px);
+  border-top: 1px solid var(--line);
+  background: var(--nav-bg);
+}
+.tabbar a, .tabbar button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding-top: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar .active { color: var(--nav-active); font-weight: 600; }
+[data-theme="dia"] .tabbar .active svg { stroke-width: 2.2; }
+[data-theme="dia"] .tabbar .active .fill-brand { fill: var(--brand); }
+
+/* ---------- Controles comunes ---------- */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); }
+.seg button { height: 36px; border-radius: 9px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.seg button[aria-selected="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+[data-theme="dia"] .seg button[aria-selected="true"] { box-shadow: 0 1px 3px rgba(10, 10, 10, 0.12); }
+
+.chip { flex-shrink: 0; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); }
+[data-theme="dia"] .chip { background: #FFFFFF; }
+.chip[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-text); border-color: rgba(245, 197, 24, 0.45); }
+[data-theme="dia"] .chip[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); }
+
+.tag { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 3px 7px; border-radius: 5px; }
+.tag.buy { background: var(--buy-soft); color: var(--buy-text); }
+.tag.sell { background: var(--sell-soft); color: var(--sell-text); }
+
+.badge { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+.badge.sm { width: 34px; height: 34px; }
+
+.card { padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+[data-theme="dia"] .card { background: #FFFFFF; }
+
+.summary { padding: 16px; border-radius: 16px; background: var(--summary-bg); border: 1px solid var(--summary-border); color: var(--summary-text); }
+[data-theme="dia"] .summary { border-radius: 18px; }
+.summary .label { font-size: 12px; color: var(--summary-muted); }
+
+/* ===================== GRÁFICO ===================== */
+.topbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px 4px 16px; }
+.logo { width: 34px; height: 34px; border-radius: 9px; background: var(--brand); color: var(--on-brand); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; letter-spacing: -0.02em; }
+.symbol-btn { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 6px; font-size: 17px; font-weight: 600; }
+.symbol-btn svg { width: 16px; height: 16px; stroke: var(--muted); }
+.live { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--buy-text); }
+.live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--candle-up); }
+.star-btn { width: 40px; height: 44px; display: flex; align-items: center; justify-content: center; }
+.trade-btn { height: 36px; padding: 0 14px; border-radius: 10px; background: var(--trade-bg); color: var(--on-trade); display: flex; align-items: center; font-size: 13px; font-weight: 700; }
+
+.quote { padding: 2px 16px 0; }
+.quote .price { font-size: 32px; font-weight: 600; letter-spacing: -0.03em; }
+.quote .change { font-size: 14px; font-weight: 600; margin-left: 10px; }
+.quote .stats { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.quote .stats b { color: var(--text); font-weight: 400; }
+
+.tf-row { display: flex; align-items: center; gap: 2px; padding: 12px 12px 0; }
+.tf-row .tf { min-width: 44px; height: 32px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.tf-row .tf[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
+.tf-row .tool { width: 40px; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+[data-theme="dia"] .tf-row .tool { color: var(--text); }
+
+/* Contenedor del gráfico (las velas son DEMO: reemplazar por la librería real) */
+.chart { flex: 1; position: relative; margin: 10px 0 0 12px; overflow: hidden; min-height: 260px; }
+.chart .grid { position: absolute; left: 0; border-top: 1px dashed var(--line); }
+[data-theme="dia"] .chart .grid { border-top-style: solid; }
+.chart .axis-label { position: absolute; font-size: 10px; color: var(--muted); }
+.chart .tag-axis { position: absolute; min-width: 78px; font-size: 10px; font-weight: 600; padding: 3px 5px; border-radius: 4px; }
+.chart .last-tag { font-size: 11px; padding: 2px 6px; background: var(--brand); color: var(--on-brand); }
+.chart .last-line { position: absolute; left: 0; border-top: 1px dashed var(--brand-line); }
+.chart .times { position: absolute; left: 0; bottom: 4px; display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+
+/* Líneas de posición dentro del gráfico */
+.chart .zone-tp { position: absolute; left: 0; background: var(--buy-zone); }
+.chart .zone-sl { position: absolute; left: 0; background: var(--sell-zone); }
+.chart .line-tp { position: absolute; left: 0; border-top: 1.5px dashed var(--buy); }
+.chart .line-sl { position: absolute; left: 0; border-top: 1.5px dashed var(--sell-text); }
+.chart .line-entry { position: absolute; left: 0; border-top: 1.5px solid var(--entry-line); }
+.chart .pill { position: absolute; left: 8px; display: flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11px; font-weight: 600; }
+.chart .pill span { font-weight: 500; opacity: 0.85; }
+.chart .pill.tp, .chart .tag-axis.tp { background: var(--buy); color: var(--on-buy); }
+.chart .pill.sl, .chart .tag-axis.sl { background: var(--sell); color: var(--on-sell); }
+.chart .entry { position: absolute; left: 8px; display: flex; align-items: center; height: 24px; border-radius: 6px; overflow: hidden; background: var(--entry-bg); color: #F5F7FA; }
+[data-theme="noche"] .chart .entry, :root:not([data-theme]) .chart .entry { box-shadow: 0 0 0 1px #2C3442; }
+.chart .entry .side { height: 24px; display: flex; align-items: center; padding: 0 7px; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; }
+.chart .entry .side.buy { background: var(--buy); color: var(--on-buy); }
+.chart .entry .side.sell { background: var(--sell); color: var(--on-sell); }
+.chart .entry .info { padding: 0 7px; font-size: 11px; font-weight: 500; }
+.chart .entry .info b { font-weight: 600; }
+.chart .entry .close { width: 26px; height: 24px; background: var(--entry-close); display: flex; align-items: center; justify-content: center; }
+
+/* Barra de abajo: VENDER · lote · COMPRAR */
+.trade-bar { display: flex; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--divider); }
+.trade-bar .sell, .trade-bar .buy { flex: 1; height: 62px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.trade-bar .sell { background: var(--sell); color: var(--on-sell); }
+.trade-bar .buy { background: var(--buy); color: var(--on-buy); }
+.trade-bar .label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; }
+.trade-bar .buy .label { font-weight: 700; }
+.trade-bar .price { font-size: 15px; font-weight: 600; }
+.lot { width: 118px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 0; }
+[data-theme="dia"] .lot { background: #FFFFFF; }
+.lot small { font-size: 10px; color: var(--muted); }
+.lot .row { display: flex; align-items: center; width: 100%; }
+.lot button { width: 36px; height: 34px; font-size: 20px; font-weight: 500; color: var(--text-2); }
+.lot output { flex: 1; text-align: center; font-size: 16px; font-weight: 700; padding: 3px 0; border-radius: 6px; background: var(--brand-soft); color: var(--brand-text); }
+
+/* ===================== WATCH ===================== */
+.search { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); margin: 4px 16px 10px; }
+[data-theme="dia"] .search { border-color: transparent; }
+.search input { flex: 1; min-width: 0; outline: none; font-size: 15px; }
+.chips { display: flex; gap: 8px; padding: 2px 16px 12px; overflow-x: auto; }
+.list-head { display: flex; align-items: center; gap: 12px; padding: 0 16px 8px; font-size: 11px; color: var(--muted); letter-spacing: 0.04em; border-bottom: 1px solid var(--divider); }
+.list { flex: 1; overflow-y: auto; }
+.row-link { display: flex; align-items: center; gap: 12px; height: 62px; padding: 0 16px; border-bottom: 1px solid var(--divider); }
+.row-link .name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row-link .name b { font-size: 15px; font-weight: 600; }
+.row-link .name small { font-size: 12px; color: var(--muted); }
+.row-link .prices { width: 84px; text-align: right; display: flex; flex-direction: column; gap: 3px; }
+.row-link .prices b { font-size: 14px; font-weight: 500; }
+.row-link .prices small { font-size: 11px; color: var(--muted); }
+.chg { width: 68px; text-align: center; font-size: 12px; font-weight: 600; padding: 7px 0; border-radius: 8px; }
+.chg.up { background: var(--buy-soft); color: var(--buy-text); }
+.chg.down { background: var(--sell-soft); color: var(--sell-text); }
+
+/* ===================== TRADE (orden) ===================== */
+.instrument { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); text-align: left; width: 100%; }
+[data-theme="dia"] .instrument { border-color: transparent; }
+.side-toggle button[data-side="buy"][aria-selected="true"] { background: var(--buy); color: var(--on-buy); }
+.side-toggle button[data-side="sell"][aria-selected="true"] { background: var(--sell); color: var(--on-sell); }
+.side-toggle button { height: 40px; font-size: 14px; font-weight: 600; }
+.type-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); }
+.type-tabs button { height: 38px; padding: 0 2px; font-size: 14px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+[data-theme="dia"] .type-tabs button { border-bottom-width: 3px; }
+.type-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--brand); }
+[data-theme="dia"] .type-tabs button[aria-selected="true"] { font-weight: 600; }
+.stepper { display: flex; align-items: center; height: 48px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+[data-theme="dia"] .stepper { background: #FFFFFF; }
+.stepper button { width: 52px; height: 46px; font-size: 22px; color: var(--text-2); }
+.stepper output { flex: 1; text-align: center; font-size: 19px; font-weight: 600; }
+.presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.presets button { height: 32px; border-radius: 8px; font-size: 12px; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); }
+[data-theme="dia"] .presets button { border-color: transparent; }
+.presets button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-text); border-color: rgba(245, 197, 24, 0.4); }
+[data-theme="dia"] .presets button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); font-weight: 600; }
+.risk-box { border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+[data-theme="dia"] .risk-box { background: #FFFFFF; }
+.risk-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
+.risk-row .lbl { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-2); }
+.risk-row .lbl small { font-size: 12px; }
+.risk-row button { width: 36px; height: 40px; font-size: 18px; color: var(--muted); }
+.risk-row output { width: 92px; text-align: center; font-size: 15px; font-weight: 500; }
+.rr { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 12px; }
+.rr b { color: var(--brand-text); font-weight: 600; }
+.kv { display: flex; flex-direction: column; gap: 7px; padding: 2px; font-size: 13px; }
+.kv div { display: flex; justify-content: space-between; }
+.kv span:first-child { color: var(--muted); }
+.cta { height: 56px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600; width: 100%; }
+.cta.buy { background: var(--buy); color: var(--on-buy); }
+.cta.sell { background: var(--sell); color: var(--on-sell); }
+.cta .num { font-weight: 500; opacity: 0.85; }
+
+/* ===================== POSICIONES ===================== */
+.sum-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 13px; }
+[data-theme="dia"] .sum-grid { border-top-color: #26292E; }
+.sum-grid div { display: flex; justify-content: space-between; }
+.sum-grid span:first-child { color: var(--summary-muted); }
+.range { position: relative; height: 6px; border-radius: 3px; background: var(--line); }
+[data-theme="dia"] .range { background: #EEF0F2; }
+.range .fill { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: #2C3442; }
+[data-theme="dia"] .range .fill { background: #C9CDD3; }
+.range .dot { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #F5F7FA; border: 3px solid var(--surface); }
+[data-theme="dia"] .range .dot { background: #0A0A0A; border-color: #FFFFFF; box-shadow: 0 0 0 1px #0A0A0A; }
+.btn-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.btn-row button { height: 40px; border-radius: 10px; font-size: 13px; font-weight: 500; }
+.btn-soft { background: var(--line); color: var(--text); }
+[data-theme="dia"] .btn-soft { background: #F3F4F6; }
+.btn-danger { background: var(--sell-soft); color: var(--sell-text); border: 1px solid rgba(246, 70, 93, 0.4); font-weight: 600 !important; }
+[data-theme="dia"] .btn-danger { background: #FFFFFF; border-color: #E8A3AE; }
+
+/* ===================== HISTORIAL ===================== */
+.day-label { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; padding: 4px 0 6px; }
+.trade-row { display: flex; align-items: center; gap: 12px; height: 58px; border-bottom: 1px solid var(--divider); }
+.trade-row .name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.trade-row .name b { font-size: 14px; font-weight: 600; }
+.trade-row .name small { font-size: 12px; color: var(--muted); }
+.trade-row .pl { font-size: 15px; font-weight: 600; }
+
+/* ---------- Íconos de instrumento ---------- */
+.b-btc { background: rgba(247, 147, 26, 0.14); color: #F7931A; }
+.b-eth { background: rgba(98, 126, 234, 0.16); color: #8EA2F2; }
+.b-fx { background: rgba(110, 168, 254, 0.13); color: #6EA8FE; }
+.b-gold { background: rgba(245, 197, 24, 0.13); color: #F5C518; }
+.b-idx { background: rgba(185, 164, 245, 0.13); color: #B9A4F5; }
+[data-theme="dia"] .b-btc { background: #FDF0E1; color: #B45F06; }
+[data-theme="dia"] .b-eth { background: #ECEFFC; color: #3F51B5; }
+[data-theme="dia"] .b-fx, [data-theme="dia"] .b-idx { background: #F1F2F4; color: #0A0A0A; }
+[data-theme="dia"] .b-gold { background: #FBF4DC; color: #8A6A00; }

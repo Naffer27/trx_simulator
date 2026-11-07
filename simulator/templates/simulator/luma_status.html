@@ -1,0 +1,30 @@
+{% extends "simulator/deposit_status.html" %}
+{% load static ui_language %}
+{% block content %}
+<div class="ps-wrap">
+<div class="ps-banner ps-banner-waiting"><div><div class="ps-banner-title">{% ui payment.label %}</div><div class="ps-banner-sub">{% ui payment.message %}</div></div></div>
+<div class="ps-card"><div class="ps-card-header">{% ui "Instrucciones de depósito" %}</div><div class="ps-card-body">
+<div><div class="ps-crypto-label">{% ui "Monto a depositar" %}</div><div class="ps-amount-row"><span class="ps-usd">${{ quote.credit_usd|floatformat:2 }}</span><span class="ps-currency-badge">USDTTRC20</span></div></div>
+<div class="ps-crypto-row"><div class="ps-crypto-label">{% ui "Monto exacto a enviar" %}</div><div class="ps-crypto-amount">{{ quote.gross_usdt|floatformat:2 }} USDT</div></div>
+{% if payment.address %}
+<div style="text-align:center;padding:8px 0 4px"><canvas id="qrCanvas" hidden style="width:220px;height:220px;max-width:100%" aria-label="Dirección de pago en QR"></canvas></div>
+<div class="ps-addr-wrap"><div class="ps-addr-label">{% ui "Dirección de pago" %} (USDTTRC20)</div><div class="ps-addr-row"><div class="ps-addr" id="psAddr">{{ payment.address }}</div><button class="ps-copy-btn" id="copyAddrBtn" type="button"><i class="fa-solid fa-copy"></i> {% ui "Copiar" %}</button></div><span id="copyMessage" role="status"></span></div>
+{% endif %}
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><div class="ps-crypto-label">{% ui "Estado" %}</div><span class="ps-status-badge psb-waiting">{% ui payment.label %}</span></div></div>
+</div></div>
+<div class="ps-info-row" style="margin-top:18px"><i class="fa-solid fa-shield-halved"></i>{% ui "Envía únicamente USDT por TRON (TRC20). El gasto de red se paga aparte desde tu wallet." %}</div>
+<div class="ps-info-row"><i class="fa-solid fa-clock"></i>{% ui "Si ya enviaste, no repitas el pago. Espera la confirmación." %}</div>
+<div style="display:flex;gap:10px;margin-top:22px;flex-wrap:wrap"><a href="{% url 'simulator:luma_quote' quote.pk %}" class="btn btn-primary" style="flex:1;justify-content:center">{% ui "Actualizar estado" %}</a><a href="{% url 'simulator:luma_checkout' %}" class="btn btn-outline" style="flex:1;justify-content:center">{% ui "Mis depósitos" %}</a></div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'simulator/vendor/qrcode-generator-1.4.4.js' %}"></script><script src="{% static 'simulator/vendor/payment-qr.js' %}"></script>
+
+<script>
+(function(){
+const addressNode=document.getElementById('psAddr');
+if(addressNode){const address=addressNode.textContent.trim();if(typeof renderPaymentQR==='function')renderPaymentQR(document.getElementById('qrCanvas'),address);
+document.getElementById('copyAddrBtn').addEventListener('click',async function(){try{await navigator.clipboard.writeText(address);document.getElementById('copyMessage').textContent='{% ui_js "Dirección copiada" %}';}catch(e){document.getElementById('copyMessage').textContent='{% ui_js "Selecciona la dirección y cópiala manualmente." %}';}});}
+})();
+</script>
+{% endblock %}

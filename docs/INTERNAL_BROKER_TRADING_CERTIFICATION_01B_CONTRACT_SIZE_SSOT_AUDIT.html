@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contract Size Single Source of Truth Audit</title>
+<style>
+  @page { size: Letter; margin: 22mm 18mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #1c2430; font-size: 10.5pt; line-height: 1.5;
+    max-width: 780px; margin: 0 auto;
+  }
+  .coverline { text-align: center; margin-bottom: 8mm; }
+  .coverline .kicker {
+    letter-spacing: 2px; text-transform: uppercase; color: #8a93a3;
+    font-size: 9pt; font-weight: 600; margin-bottom: 6px;
+  }
+  h1 {
+    font-size: 17pt; margin: 0 0 4px 0; color: #0f1720;
+    border-bottom: 3px solid #1a5cff; padding-bottom: 10px;
+  }
+  .subtitle { color: #5a6472; font-size: 11pt; margin-top: 2px; }
+  .meta-bar {
+    display: flex; flex-wrap: wrap; gap: 6px 18px;
+    background: #f4f6fa; border: 1px solid #e1e6ee; border-radius: 8px;
+    padding: 10px 16px; margin: 14px 0 20px 0; font-size: 9pt; color: #4a5566;
+  }
+  .meta-bar b { color: #1c2430; }
+  .status-pill {
+    display: inline-block; font-weight: 700; font-size: 9.5pt;
+    padding: 3px 12px; border-radius: 20px; letter-spacing: .5px;
+  }
+  .ready { background: #e3f7ea; color: #147a3f; border: 1px solid #a9e6c1; }
+  h2 {
+    font-size: 13pt; color: #0f1720; margin: 22px 0 8px 0;
+    padding: 6px 10px; background: #eef2fa; border-left: 4px solid #1a5cff;
+    border-radius: 3px;
+  }
+  h2 .letter { color: #1a5cff; font-weight: 800; margin-right: 6px; }
+  p { margin: 6px 0; }
+  code {
+    background: #f0f2f6; padding: 1px 5px; border-radius: 4px;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 9pt; color: #a3282e;
+  }
+  pre {
+    background: #0f1720; color: #d7e3f4; padding: 10px 14px; border-radius: 6px;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 9pt;
+    overflow-x: auto; line-height: 1.45; margin: 8px 0;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+  ul, ol { margin: 6px 0 6px 4px; padding-left: 20px; }
+  li { margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9.2pt; }
+  th, td { border: 1px solid #dfe4ec; padding: 5px 9px; text-align: left; }
+  th { background: #eef2fa; font-weight: 700; }
+  .path { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.8pt; color: #444; }
+  .callout {
+    border: 1px solid #cfe0ff; background: #f2f7ff; border-radius: 6px;
+    padding: 8px 12px; margin: 8px 0; font-size: 9.5pt;
+  }
+  .risk {
+    border: 1px solid #f0d7c0; background: #fff8ef; border-radius: 6px;
+    padding: 8px 12px; margin: 8px 0;
+  }
+  .foot { margin-top: 26px; padding-top: 10px; border-top: 1px solid #e1e6ee; color: #8a93a3; font-size: 8pt; text-align: center; }
+  .n-block {
+    border: 1px solid #a9e6c1; background: #f2fbf5; border-radius: 8px;
+    padding: 12px 16px; margin-top: 8px;
+  }
+  .yes { color: #147a3f; font-weight: 700; }
+  .no { color: #999; }
+</style>
+</head>
+<body>
+
+<div class="coverline">
+  <div class="kicker">Money Broker — Trading Core</div>
+  <h1>INTERNAL-BROKER-TRADING-CERTIFICATION-01B</h1>
+  <div class="subtitle">Contract Size Single Source of Truth — Audit + Design Lock</div>
+</div>
+
+<div class="meta-bar">
+  <span><b>Repo:</b> trx_sim</span>
+  <span><b>HEAD:</b> 9b69fc5</span>
+  <span><b>Scope:</b> Eliminate duplicated hardcoded CONTRACT_SIZE table in dashboard.html</span>
+  <span><b>Mode:</b> Audit + Design Lock only — no files modified, no implementation</span>
+</div>
+
+<h2><span class="letter">A</span>Current Hardcoded Frontend Table</h2>
+<p><span class="path">simulator/templates/simulator/dashboard.html:1832-1841</span>:</p>
+<pre><code>const CONTRACT_SIZE = {
+  "EUR/USD": 100000, "GBP/USD": 100000, "USD/JPY": 100000, "AUD/USD": 100000,
+  "BTCUSD": 1, "ETHUSD": 1, "XAU/USD": 100,
+};
+function getContractSize(sym){ return CONTRACT_SIZE[sym] ?? 1; }</code></pre>
+<p>The existing comment already flags this as a deliberate mirror of <code>SymbolSpec.contract_size</code>, and notes XAU/USD is listed as metadata-only (disabled, never selectable anywhere in the UI).</p>
+
+<h2><span class="letter">B</span>All Frontend Consumers</h2>
+<ol>
+  <li><code>computeRiskLocal(qty)</code> (line 4452) — <code>notional = qty × price × getContractSize(sym)</code>, feeds the instant risk-preview estimate.</li>
+  <li><code>computeRawPnL(symbol, side, entry, qty, px)</code> (line 1863) — fallback P&amp;L formula, used only when the backend's <code>pos.pnl</code> is absent.</li>
+  <li><code>computePositionPnL()</code> / <code>computePositionPnLSafe()</code> — both call <code>computeRawPnL()</code>; no independent lookup.</li>
+</ol>
+<p>No other call sites of <code>CONTRACT_SIZE</code> / <code>getContractSize</code> exist in the file.</p>
+
+<h2><span class="letter">C</span>Current Backend Metadata Path</h2>
+<p>No bootstrap/spec object exists today — the template even hardcodes its own symbol list twice (<code>const SYMS=[...]</code> line 2148, <code>const ALL_SYMBOLS=[...]</code> line 4362), each commented "mirrors backend <code>_ALLOWED_SYMBOLS</code>".</p>
+<div class="callout">The <b>established, already-used pattern</b> for backend→JS data injection: build a Python value in <code>trading_dashboard()</code> (<span class="path">simulator/views.py:271</span>), <code>json.dumps()</code> it into a <code>*_json</code> context variable, and embed it as a raw JS literal in a <code>&lt;script&gt;</code> block — e.g. <code>const eqData = &#123;&#123; equity_curve_json|safe &#125;&#125;;</code> (line 4743) and <code>const closedTradesHistory=...</code> (line 1949).</div>
+<p>No REST endpoint or WS payload currently carries contract_size. <code>market_data.symbol_specs</code> (<code>get_spec</code>, <code>allowed_symbols</code>) is already imported in <span class="path">views.py:137</span>; <code>get_all_specs()</code> (<span class="path">symbol_specs.py:276-278</span>) already returns every registered <code>SymbolSpec</code>, enabled or not.</p>
+
+<h2><span class="letter">D</span>Recommended Single-Source Design</h2>
+<p><b>Option A</b> — inject a backend-generated JSON mapping into the template context, following the exact existing <code>equity_curve_json</code>/<code>closed_trades_json</code> pattern:</p>
+<ul>
+  <li><code>views.py::trading_dashboard()</code>: add <code>contract_size_json = json.dumps({sp.symbol: sp.contract_size for sp in get_all_specs()})</code>; add <code>get_all_specs</code> to the existing <code>symbol_specs</code> import; add <code>'contract_size_json': contract_size_json</code> to the context dict.</li>
+  <li><code>dashboard.html</code>: replace the hardcoded object literal with a single injected assignment. <code>getContractSize()</code> and every consumer stay byte-for-byte unchanged.</li>
+</ul>
+<p><b>Rejected:</b> Option B (piggyback on an existing WS/API payload) — no existing symbol/spec payload reaches JS today, so this would add a field to a live-tick/positions message for a value that never changes per tick — unnecessary surface. Option C — no existing frontend metadata object already contains contract_size. A brand-new REST endpoint is unnecessary — the template-context pattern already exists, is proven, and needs zero new URL/view/serialization code.</p>
+
+<h2><span class="letter">E</span>Exact Files That Would Change</h2>
+<ul>
+  <li><span class="path">simulator/views.py</span> — <code>trading_dashboard()</code>: one import addition, one <code>json.dumps()</code> line, one context-dict entry.</li>
+  <li><span class="path">simulator/templates/simulator/dashboard.html</span> — replace the 10-line hardcoded object literal (1832-1841) with a one-line template-injected assignment. <code>getContractSize()</code>, <code>computeRiskLocal()</code>, <code>computeRawPnL()</code>, <code>computePositionPnL()</code>, <code>computePositionPnLSafe()</code> all untouched.</li>
+</ul>
+<p>No other files change. No migrations — pure Python/JS, no model/schema involved.</p>
+
+<h2><span class="letter">F</span>Symbols / Contract Sizes Currently Authoritative</h2>
+<table>
+<tr><th>Symbol</th><th>contract_size</th><th>enabled</th><th>In current frontend table?</th></tr>
+<tr><td>EUR/USD</td><td>100,000</td><td class="yes">✓</td><td class="yes">✓ match</td></tr>
+<tr><td>GBP/USD</td><td>100,000</td><td class="yes">✓</td><td class="yes">✓ match</td></tr>
+<tr><td>USD/JPY</td><td>100,000</td><td class="yes">✓</td><td class="yes">✓ match</td></tr>
+<tr><td>AUD/USD</td><td>100,000</td><td class="yes">✓</td><td class="yes">✓ match</td></tr>
+<tr><td>BTCUSD</td><td>1.0</td><td class="yes">✓</td><td class="yes">✓ match</td></tr>
+<tr><td>ETHUSD</td><td>1.0</td><td class="yes">✓</td><td class="yes">✓ match</td></tr>
+<tr><td>USD/CAD</td><td>100,000</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>USD/CHF</td><td>100,000</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>NZD/USD</td><td>100,000</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>SOLUSD</td><td>1.0</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>XAU/USD</td><td>100.0</td><td class="no">✗</td><td class="yes">✓ present (metadata-only)</td></tr>
+<tr><td>XAG/USD</td><td>5,000.0</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>US30</td><td>1.0</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>US500</td><td>10.0</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+<tr><td>NAS100</td><td>1.0</td><td class="no">✗</td><td class="no">missing (harmless)</td></tr>
+</table>
+<p>All 6 currently-enabled symbols already agree exactly between frontend and backend today — the drift risk is purely latent, not currently manifest. Using <code>get_all_specs()</code> (not <code>allowed_symbols()</code>) preserves every disabled symbol's entry too, including XAU/USD's existing metadata-only row, with no future edits needed when a new symbol is enabled.</p>
+
+<h2><span class="letter">G</span>Test Plan</h2>
+<ol>
+  <li><b>Backend mapping correctness</b> — assert the JSON context value equals <code>{sp.symbol: sp.contract_size for sp in get_all_specs()}</code> exactly, covering all 6 enabled + all disabled symbols (esp. XAU/USD=100, BTCUSD=1, EUR/USD=100000).</li>
+  <li><b>Template renders authoritative values</b> — a logged-in <code>Client().get()</code> against the dashboard view asserting the rendered HTML contains the injected JSON with the correct EUR/USD value, and no second independently-declared literal elsewhere.</li>
+  <li><b>No manually-maintained table remains</b> — assert the old literal object body is gone from the template source, and <code>CONTRACT_SIZE</code> is assigned from the injected JSON.</li>
+  <li><b>EUR/USD 0.01-lot local estimate unchanged</b> — reuse the golden-scenario numbers (price=1.148630, qty=0.01); confirmed via the JSON-equality check in #1 (no JS unit-test runner exists in this repo, consistent with how the FIX-01 regression file covers only the backend side of this contract).</li>
+  <li><b>Crypto symbols retain correct sizes</b> — explicit assertions for BTCUSD=1, ETHUSD=1.</li>
+  <li>Re-run <code>test_fix01_risk_preview_contract_size.py</code> and <code>test_fix05c_frontend_price_pnl_contract.py</code> unmodified to confirm no behavior change.</li>
+</ol>
+
+<h2><span class="letter">H</span>Numerical Behavior Preservation</h2>
+<p>Zero formula changes anywhere. <code>getContractSize()</code>'s signature, return values, and both consumer formulas are untouched — only where the <code>CONTRACT_SIZE</code> object's literal values originate changes (template-rendered JSON vs. hand-typed object). For every currently-enabled symbol the JSON payload contains the exact same numbers as today's hardcoded table. Backend execution price/margin/commission (<code>pnl_engine.py</code>, <code>consumers.py</code>) are never touched — they were already authoritative and remain so; this block only removes the frontend's second, independently-typed copy of one constant.</p>
+
+<h2><span class="letter">I</span>Risks</h2>
+<div class="risk"><b>Low, contained.</b> <code>json.dumps()</code>-in-<code>&lt;script&gt;</code> is the exact pattern two other live values already use — no new escaping/XSS surface (symbol names and floats only, no user input).</div>
+<div class="risk"><b>Template/view coupling.</b> A misnamed context entry would cause a JS parse error — mitigated by test plan items G.2/G.3.</div>
+<div class="risk"><b><code>get_all_specs()</code> scope.</b> Returns all registered symbols including disabled ones the UI never selects — harmless (negligible payload weight), but a conscious choice: keeping all preserves XAU/USD's existing metadata-only behavior and avoids re-touching this file when a new symbol is enabled.</div>
+<p>No risk to live execution, spread, commission, or margin — none of those paths read <code>CONTRACT_SIZE</code>; it is exclusively a frontend-preview/fallback value.</p>
+
+<h2><span class="letter">J</span>Migration Assessment</h2>
+<p><b>None required.</b> No model/schema change — this is a Python view function + Django template edit only.</p>
+
+<h2><span class="letter">K</span>Readiness</h2>
+<div class="n-block">
+  <span class="status-pill ready">READY</span>
+  <p style="margin-top:8px">The design is minimal (one new context variable, one template-line swap), reuses an already-proven pattern verbatim (no new endpoint, no new serialization code), touches none of the excluded systems (pnl_engine, execution price, spread/commission, payments, treasury_engine), and every currently-enabled symbol's numeric value is provably unchanged. Awaiting explicit implementation authorization.</p>
+</div>
+
+<div class="foot">Money Broker — Internal Engineering Audit — Read-only audit + design lock, no code or database changes applied.</div>
+
+</body>
+</html>

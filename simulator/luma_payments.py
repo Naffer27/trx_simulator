@@ -1,0 +1,129 @@
+"""Fixed quotes + signed receipt settlement. No calls to NOWPayments."""
+import hashlib,hmac,json,re,time
+from decimal import Decimal,InvalidOperation,ROUND_DOWN
+from urllib.parse import urlparse
+import requests
+from django.conf import settings
+from django.db import transaction,IntegrityError
+from django.utils import timezone
+from .luma_models import LumaQuote
+from .models import Wallet,WalletTransaction
+from .wallet_ledger import credit_wallet
+
+class LumaError(ValueError): pass
+
+def enabled():
+    return bool(getattr(settings,'LUMA_PAYMENTS_ENABLED',False))
+
+def number(value):
+    try: result=Decimal(str(value))
+    except (InvalidOperation,ValueError,TypeError): raise LumaError('Importe inválido.') from None
+    if not result.is_finite(): raise LumaError('Importe inválido.')
+    return result
+
+def create_quote(user,gross):
+    from .luma_pilot import deposit_allowed as allowed,amount_allowed
+    if not allowed(user) or not amount_allowed(gross): raise LumaError('Ensayo interno: cuenta o importe no autorizado.')
+    if not enabled(): raise LumaError('Luma está desactivado.')
+    gross=number(gross);rate=number(getattr(settings,'LUMA_USD_PER_USDT','0'))
+    fee_percent=number(getattr(settings,'LUMA_FEE_PERCENT','-1'))
+    project=getattr(settings,'LUMA_PROJECT_SLUG','')
+    if not (0<gross<=Decimal('10000') and gross==gross.quantize(Decimal('.01')) and 0<rate<=100 and rate==rate.quantize(Decimal('.00000001')) and 0<=fee_percent<100 and project):
+        raise LumaError('Cotización no configurada o importe fuera de límites.')
+    fee=(gross*fee_percent/100).quantize(Decimal('.000001'),rounding=ROUND_DOWN)
+    net=gross-fee;usd=(net*rate).quantize(Decimal('.01'),rounding=ROUND_DOWN)
+    if usd<=0: raise LumaError('El neto es inferior a un centavo USD.')
+    return LumaQuote.objects.create(user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
+
+def _payment_response_data(response):
+    try:
+        data=response.json()
+    except ValueError:
+        raise LumaError('No se pudo comprobar la respuesta del servicio de depósitos. Conserva esta cotización y contacta con soporte.') from None
+    if response.status_code not in (200,201):
+        error=data.get('error','') if isinstance(data,dict) else ''
+        if response.status_code in (400,422) and isinstance(error,str) and 'No hay direcciones exclusivas disponibles' in error:
+            raise LumaError('Depósitos temporalmente no disponibles: no quedan direcciones de recepción libres. Contacta con soporte. Reintentar o crear otra cotización no resolverá este bloqueo.')
+        if response.status_code in (401,403):
+            raise LumaError('El servicio de depósitos requiere una revisión de configuración. Contacta con soporte; no envíes fondos.')
+        if response.status_code==429:
+            raise LumaError('Demasiados intentos. Espera unos minutos y vuelve a esta misma cotización.')
+        if response.status_code==409:
+            raise LumaError('Este cobro requiere revisión. Conserva esta cotización y contacta con soporte.')
+        raise LumaError('El servicio no confirmó el cobro. Conserva esta cotización y contacta con soporte antes de enviar fondos.')
+    if not isinstance(data,dict):
+        raise LumaError('Respuesta de depósito inválida. Conserva esta cotización y contacta con soporte.')
+    return data
+
+def activate_quote(quote_id,user):
+    from .luma_pilot import deposit_allowed as allowed,amount_allowed
+    if not allowed(user): raise LumaError('Ensayo interno: cuenta no autorizada.')
+    if not enabled(): raise LumaError('Luma está desactivado.')
+    # Fixed idempotency key and request body, including after network timeout.
+    with transaction.atomic():
+        q=LumaQuote.objects.select_for_update().get(pk=quote_id,user=user)
+        if not amount_allowed(q.gross_usdt): raise LumaError('Importe fuera del ensayo interno.')
+        if q.status=='WAITING': return q
+        if q.status not in ('QUOTED','REQUESTING') or (q.expires_at is not None and q.expires_at<=timezone.now()): raise LumaError('Cotización vencida o no disponible.')
+        q.status='REQUESTING';q.save(update_fields=['status'])
+    base=getattr(settings,'LUMA_API_BASE','').rstrip('/')
+    key=getattr(settings,'LUMA_API_KEY','')
+    if urlparse(base).scheme!='https' or not key: raise LumaError('Conexión no configurada.')
+    payload={'amount':str(q.gross_usdt),'currency':'USDT','network':'USDT_TRC20','customer_id':q.customer_ref,'expires_at':q.expires_at.isoformat() if q.expires_at else None,'metadata':{'money_quote':str(q.pk)}}
+    try:
+        response=requests.post(base+'/api/v1/payment-intents/',json=payload,headers={'Authorization':'Bearer '+key,'Idempotency-Key':'money:'+str(q.pk)},timeout=15,allow_redirects=False)
+    except requests.RequestException:
+        raise LumaError('No se pudo confirmar la respuesta. Conserva esta cotización; no crees otro cobro ni envíes fondos todavía.') from None
+    # Interpret an explicit HTTP rejection outside the network exception handler.
+    # LumaError inherits ValueError and must never be swallowed as a JSON error.
+    data=_payment_response_data(response)
+    try:
+        fq=data['fee_quote']; token=data['id'];pay_url=data['pay_url']
+        valid=(data['currency']=='USDT' and data['network']=='USDT_TRC20' and number(data['amount'])==q.gross_usdt and data['customer']['id']==q.customer_ref and data['metadata']['money_quote']==str(q.pk) and number(fq['fee'])==q.fee_usdt and number(fq['net'])==q.net_usdt and isinstance(token,str) and 0<len(token)<=100 and urlparse(pay_url).scheme=='https' and urlparse(pay_url).netloc==urlparse(base).netloc)
+    except (KeyError,TypeError,LumaError): valid=False
+    if not valid:
+        LumaQuote.objects.filter(pk=q.pk).update(status='REVIEW')
+        raise LumaError('El cobro no coincide con la cotización. Requiere revisión.')
+    with transaction.atomic():
+        q=LumaQuote.objects.select_for_update().get(pk=q.pk)
+        if q.status=='WAITING':
+            if q.intent_token!=token: raise LumaError('Conflicto de cobro.')
+            return q
+        if q.status!='REQUESTING': raise LumaError('Estado no válido.')
+        q.intent_token=token;q.pay_url=pay_url;q.status='WAITING';q.save(update_fields=['intent_token','pay_url','status'])
+    return q
+
+def authenticate(body,header):
+    secret=getattr(settings,'LUMA_WEBHOOK_SECRET','')
+    if len(secret)<32 or len(body)>65536: return False
+    try:
+        fields=dict(x.split('=',1) for x in header.split(','))
+        if set(fields)!={'t','v1'} or abs(int(time.time())-int(fields['t']))>300:return False
+        expected=hmac.new(secret.encode(),(fields['t']+'.').encode()+body,hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected,fields['v1'])
+    except (TypeError,ValueError):return False
+
+def settle_receipt(payload):
+    if not enabled(): raise LumaError('Integración desactivada.')
+    try:
+        data=payload['data'];r=data['deposit_receipt'];event=payload['event_id'];token=data['token']
+        if payload['event']!='payment_intent.verified' or data['status']!='VERIFIED' or r['event_id']!=event or not isinstance(event,str) or not 0<len(event)<=200: raise LumaError('Evento inválido.')
+        if not isinstance(token,str) or not 0<len(token)<=100:raise LumaError('Identificador de cobro inválido.')
+        tx=r['tx_hash']
+        if not isinstance(tx,str) or not re.fullmatch('[0-9a-fA-F]{64}',tx):raise LumaError('Transacción inválida.')
+        digest=hashlib.sha256(json.dumps({'event':event,'data':data},sort_keys=True).encode()).hexdigest()
+        with transaction.atomic():
+            q=LumaQuote.objects.select_for_update().get(intent_token=token)
+            if q.status=='CREDITED':
+                if q.receipt_digest!=digest:raise LumaError('Duplicado conflictivo.')
+                return 'duplicate'
+            if q.status!='WAITING':raise LumaError('Cobro no disponible.')
+            if data['project_slug']!=q.project_slug or data['customer_id']!=q.customer_ref or data['network']!='USDT_TRC20' or data['currency']!='USDT' or r['currency']!='USDT':raise LumaError('Identidad o moneda incorrecta.')
+            if number(data['amount'])!=q.gross_usdt or number(r['gross_amount'])!=q.gross_usdt or number(r['fee_amount'])!=q.fee_usdt or number(r['net_amount'])!=q.net_usdt:raise LumaError('Importes diferentes a la cotización.')
+            # User ownership is from the immutable quote, never from webhook input.
+            wallet,_=Wallet.objects.get_or_create(user_id=q.user_id)
+            if wallet.currency!='USD':raise LumaError('Moneda de cartera incorrecta.')
+            entry=credit_wallet(wallet.pk,q.credit_usd,WalletTransaction.TX_DEPOSIT,note=f'Lumayra quote {q.pk}; fixed USD/USDT {q.usd_per_usdt}')
+            q.status='CREDITED';q.event_id=event;q.tx_hash=tx.lower();q.receipt_digest=digest;q.wallet_transaction=entry;q.credited_at=timezone.now();q.save()
+            return 'credited'
+    except (KeyError,TypeError,LumaQuote.DoesNotExist,IntegrityError):raise LumaError('Recibo no reconocido o ya asociado a otro cobro.') from None

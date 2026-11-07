@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IB-COMMISSION-TRIGGERS-02D — CPA Policy</title>
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1a1a;
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 2px 0; color: #0f172a; }
+  h2.subtitle { font-size: 12px; font-weight: 500; color: #475569; margin: 0 0 14px 0; }
+  .meta-box {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px;
+    padding: 10px 14px; margin-bottom: 18px; font-size: 9.5px; color: #334155;
+  }
+  .meta-box .row { display: flex; gap: 6px; }
+  .meta-box .label { font-weight: 600; min-width: 130px; }
+  .verdict-banner {
+    background: #fffbeb; border: 1.5px solid #f59e0b; color: #92400e;
+    border-radius: 6px; padding: 10px 14px; font-weight: 700; font-size: 13px;
+    margin-bottom: 20px; text-align: center;
+  }
+  h3 {
+    font-size: 12.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 4px; margin: 22px 0 8px 0; page-break-after: avoid;
+  }
+  h3 .letter {
+    display: inline-block; background: #0f172a; color: #fff; width: 18px; height: 18px;
+    border-radius: 4px; text-align: center; line-height: 18px; font-size: 10px; margin-right: 6px;
+  }
+  p { margin: 6px 0; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9.5px; background: #f8fafc; padding: 1px 4px; border-radius: 3px; border: 1px solid #e2e8f0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 9px; }
+  th, td { border: 1px solid #dbe2ea; padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #0f172a; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  ul, ol { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 8.5px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
+  .tag-rec { background: #dcfce7; color: #166534; }
+  .tag-alt { background: #e0f2fe; color: #075985; }
+  .tag-weak { background: #fee2e2; color: #991b1b; }
+  .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 8.5px; color: #94a3b8; text-align: center; }
+  .section-block { page-break-inside: avoid; }
+  .callout {
+    background: #fef2f2; border-left: 3px solid #ef4444; padding: 8px 12px;
+    border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 9.5px;
+  }
+  .callout b { color: #991b1b; }
+</style>
+</head>
+<body>
+
+<h1>IB-COMMISSION-TRIGGERS-02D</h1>
+<h2 class="subtitle">CPA_BONUS — Phase A Policy + Design Lock (Read-Only)</h2>
+
+<div class="meta-box">
+  <div class="row"><span class="label">Project</span><span>Money Broker / trx_sim</span></div>
+  <div class="row"><span class="label">Baseline HEAD</span><span class="mono">7dd6baa8a5adc2bef360d1cfeb1e8c050d71b22f</span></div>
+  <div class="row"><span class="label">Baseline tag</span><span class="mono">ib-commission-triggers-02c-v1</span></div>
+  <div class="row"><span class="label">Scope</span><span>Policy audit only — no code, migration, or DB change</span></div>
+  <div class="row"><span class="label">Closed so far</span><span>IB-ATTRIBUTION-FOUNDATION-01 · IB-PER-LOT-EXECUTION-EVENT-01 · IB-COMMISSION-ENGINE-01 · IB-COMMISSION-TRIGGERS-02A · IB-TRADING-REVENUE-SAVEPOINT-FIX-01 · IB-COMMISSION-TRIGGERS-02C</span></div>
+</div>
+
+<div class="verdict-banner">VERDICT: READY FOR OWNER CPA POLICY DECISION</div>
+
+<div class="section-block">
+<h3><span class="letter">B</span>Existing CPA infrastructure</h3>
+<p>Everything CPA-related was introduced once, in migration <code>0084_ib_commission_engine_01.py</code>, and has never been touched since: <code>RULE_CPA_BONUS</code> constant + choice entry, <code>cpa_trigger_event</code> field, one CheckConstraint requiring <code>fixed_amount</code>. <b>No admin exposure, no tests, no generator, no sweep/trigger, no code path can currently create a CPA obligation.</b></p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">C</span><code>cpa_trigger_event</code> audit</h3>
+<p>Plain free-text <code>CharField(max_length=64, blank=True, default="")</code> — <b>no choices=</b>, no validation anywhere (even <code>clean()</code> ignores it), no admin exposure, not read by <code>resolve_applicable_rule()</code> or any production code. <b>Choosing a new event value requires zero migration</b> — the field, constraint, and constants are already fully migrated and ready.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">D</span>Durable candidate events</h3>
+<table>
+<tr><th>Candidate</th><th>Durable source</th><th>Qualifying condition</th><th>Key gap/complexity</th></tr>
+<tr><td><b>A — First Deposit</b></td><td><code>Deposit</code></td><td><code>credited=True</code>, <code>challenge_product_id IS NULL</code> (same filter DEPOSIT_PERCENT already uses)</td><td>Reversal only via out-of-band admin correction; "first" needs referral-scoped guard, not event-pk uniqueness</td></tr>
+<tr><td><b>B — First Paid Challenge</b></td><td><code>ChallengeEnrollment</code></td><td><code>deposit_id IS NOT NULL</code> (same gate CHALLENGE_PERCENT already uses)</td><td>Narrower population; same "first" guard issue</td></tr>
+<tr><td><b>C — First Trade</b></td><td><code>LotExecutionEvent</code></td><td>any execution; needs extra join to <code>TradingAccount.account_type</code> to exclude DEMO</td><td>Weakest acquisition signal; heaviest overlap (PER_LOT + TRADING_COMMISSION_REVENUE_SHARE)</td></tr>
+</table>
+<p>No other durable, per-user, one-time acquisition event exists in the repository. No new event system is needed for any of the three.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">E</span>Business overlap analysis</h3>
+<p><b>First Deposit + DEPOSIT_PERCENT</b>: real, legitimate overlap (one-time bonus + ongoing %) — valid <i>only if intentional</i>.<br>
+<b>First Challenge + CHALLENGE_PERCENT</b>: same pattern, scoped to challenge purchases.<br>
+<b>First Trade + PER_LOT + TRADING_COMMISSION_REVENUE_SHARE</b>: the <i>most</i> overlap — the same trading relationship already gets paid continuously by two mechanisms, closest to the "CPA becomes another payment on every X" failure mode this block was explicitly asked to avoid.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">F</span>Viable CPA policy options</h3>
+<table>
+<tr><th></th><th>Option 1: First Deposit</th><th>Option 2: First Paid Challenge</th><th>Option 3: First Trade</th></tr>
+<tr><td>Authoritative model</td><td>Deposit</td><td>ChallengeEnrollment</td><td>LotExecutionEvent</td></tr>
+<tr><td>Timestamp field</td><td>credited_at / created_at</td><td>enrolled_at</td><td>created_at</td></tr>
+<tr><td>Overlap w/ existing</td><td>DEPOSIT_PERCENT (moderate)</td><td>CHALLENGE_PERCENT (moderate)</td><td>PER_LOT + TCRS (highest)</td></tr>
+<tr><td>Implementation complexity</td><td>Low</td><td>Low</td><td>Low-medium (account-type join)</td></tr>
+<tr><td>Engine risk</td><td>None</td><td>None</td><td>None</td></tr>
+<tr><td>Migration required</td><td>NO</td><td>NO</td><td>NO</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">G</span>Architectural recommendation</h3>
+<p><span class="tag tag-rec">RECOMMENDED</span> <b>Option 1 — First Eligible (non-challenge) Deposit.</b> Strongest genuine-acquisition signal (real money in, independent of whether the client ever trades), simplest qualifying condition, lowest join complexity, matches conventional industry meaning of "CPA" in retail forex/CFD affiliate programs. <span class="tag tag-alt">SOUND ALTERNATIVE</span> Option 2 is architecturally equally safe but narrower in population. <span class="tag tag-weak">LEAST RECOMMENDED</span> Option 3 has the weakest acquisition signal and heaviest overlap. <b>This is a recommendation only — remains an Owner business decision (§Q).</b></p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">H</span>One-time/idempotency design — key finding</h3>
+<div class="callout">
+<b>The existing UniqueConstraint alone is NOT sufficient for CPA.</b> If the generator naively keyed <code>source_event_id</code> off the triggering row's own pk (the pattern all three shipped generators use), nothing would stop a <i>second</i> qualifying deposit/enrollment/trade from generating a <i>second</i> CPA for the same client — the constraint only blocks a duplicate for the <i>same</i> triggering row, not across different ones.
+</div>
+<p><b>Fix requiring zero schema change</b>: key <code>source_event_id = attribution.pk</code> instead — <code>ReferralAttribution</code> is a <code>OneToOneField</code> on the referred user, permanently unique per client. This makes the existing, unmodified UniqueConstraint mechanically enforce "at most one CPA per referred client under this IB." (Using <code>referral.pk</code> instead would be wrong — that's per-IB, not per-client, and would wrongly cap an IB to one lifetime CPA across all referred clients.) This belongs in the future implementation phase, flagged here so it isn't missed.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">I / J</span>Attribution &amp; CPA amount</h3>
+<p><b>Attribution</b>: identical permanent path for all three candidates — <code>&lt;source&gt;.user</code> → <code>ReferralAttribution.objects.get(referred_user=user)</code> → <code>.referral</code>. No URL/cookie/session data anywhere.<br>
+<b>Amount</b>: <code>IBCommissionRule.fixed_amount</code> (Decimal 12,2) — already DB-enforced non-null for CPA_BONUS rows. <code>percentage</code> is irrelevant. Snapshot fits existing <code>IBCommissionObligation.applied_fixed_rate</code>/<code>calculated_amount</code> with zero schema change: <code>calculated_amount = rule.fixed_amount</code> directly.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">K</span>Reversal / fraud boundary</h3>
+<p>Explicitly deferred to <b>IB-REVERSALS-FRAUD-05</b>: chargebacks, deposit reversal, challenge refunds, multi-account abuse, wash trading, self-referral, clawback. 02D's future implementation generates PENDING obligations from currently-defined durable facts only — no independent fraud logic of its own.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">L / M / N</span>Money-safety, engine-protection, SPREAD hold</h3>
+<p>Future implementation may create only <code>IBCommissionObligation(status=PENDING)</code> — no wallet/ledger/treasury movement, deferred to IB-TREASURY-CREDIT-03. Zero protected-engine coupling for any of the three candidates — all read already-durable, already-produced rows via the existing sweep pattern. <code>SPREAD_REVENUE_SHARE</code> remains untouched and out of scope.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">O</span>Proposed implementation scope (any option)</h3>
+<table>
+<tr><th>Action</th><th>File</th></tr>
+<tr><td>MODIFY</td><td><code>simulator/ib_commission.py</code> — one new generator</td></tr>
+<tr><td>MODIFY</td><td><code>simulator/ib_commission_triggers.py</code> — one new sweep</td></tr>
+<tr><td>MODIFY</td><td><code>simulator/tasks.py</code> — extend existing sweep task</td></tr>
+<tr><td>NEW</td><td>one dedicated 02D test file</td></tr>
+<tr><td>NO CHANGE (any option)</td><td><code>settings.py</code>, <code>consumers.py</code>, <code>population_engine.py</code>, <code>models.py</code></td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">Q</span>Exact Owner decision required</h3>
+<p><b>B — the Owner must choose.</b> Three legitimate, fully schema-ready candidates exist, each targeting a different population with a different deliberate overlap:</p>
+<ol>
+<li><b>First Deposit CPA</b> (recommended) — broadest population, intentional overlap with DEPOSIT_PERCENT.</li>
+<li><b>First Paid Challenge CPA</b> — narrower, intentional overlap with CHALLENGE_PERCENT.</li>
+<li><b>First Trade CPA</b> — narrowest genuine signal, heaviest overlap, least recommended.</li>
+</ol>
+<p>Regardless of choice, the Owner should also explicitly confirm whether stacking with the corresponding percentage/per-lot mechanism is intended — this is a feature only if intended, not something architecture decides.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">R</span>Risks / unknowns</h3>
+<ul>
+<li><b>Confirmed</b>: naive event-pk idempotency pattern is insufficient for CPA — must key off <code>attribution.pk</code> instead (§H). Single most important finding of this audit.</li>
+<li><b>Confirmed</b>: no fraud/reversal handling exists or is implied — correctly deferred to IB-REVERSALS-FRAUD-05.</li>
+<li><b>Unknown</b>: whether stacking with the percentage mechanism is intended — needs explicit Owner confirmation.</li>
+</ul>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">S</span>Final worktree verification</h3>
+<p><code>git status --short</code> / <code>git diff --stat</code> / <code>git diff --name-only</code> all confirm zero modifications — only pre-existing untracked files remain, unchanged.</p>
+</div>
+
+<div class="footer">
+  Money Broker / trx_sim — IB-COMMISSION-TRIGGERS-02D Phase A Policy + Design Lock — Read-Only Audit — No code, migration, or Git mutation performed.
+</div>
+
+</body>
+</html>

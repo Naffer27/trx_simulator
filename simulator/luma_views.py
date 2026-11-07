@@ -1,0 +1,56 @@
+import json
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse,JsonResponse,Http404
+from django.shortcuts import render,redirect,get_object_or_404
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+from .luma_models import LumaQuote
+from .luma_payments import enabled,create_quote,activate_quote,authenticate,settle_receipt,LumaError,number
+
+@login_required
+def checkout(request,quote_id=None):
+    from .luma_pilot import deposit_allowed as allowed
+    if not enabled() or not allowed(request.user):raise Http404
+    from .views import _is_email_verified,_has_accepted_terms
+    if not _is_email_verified(request.user) or not _has_accepted_terms(request.user):
+        return HttpResponse('Verifica tu correo y acepta las condiciones antes de depositar.',status=403)
+    q=get_object_or_404(LumaQuote,pk=quote_id,user=request.user) if quote_id else None
+    error=None
+    from .luma_pilot import deposit_allowed as allowed
+    if not allowed(request.user):return HttpResponse('Tu cuenta no está habilitada para depósitos.',status=403)
+    if request.method=='POST':
+        try:
+            if q:
+                if request.POST.get('accept')!='yes':raise LumaError('Confirma la cotización antes de continuar.')
+                q=activate_quote(q.pk,request.user)
+                return redirect('simulator:luma_quote',quote_id=q.pk)
+            existing=LumaQuote.objects.filter(user=request.user,status='WAITING',expires_at__isnull=True).order_by('-created_at').first()
+            if existing:
+                if existing.gross_usdt!=number(request.POST.get('gross_usdt')):raise LumaError('Abre tus instrucciones de depósito existentes antes de cambiar el importe.')
+                return redirect('simulator:luma_quote',quote_id=existing.pk)
+            q=create_quote(request.user,request.POST.get('gross_usdt'))
+            return redirect('simulator:luma_quote',quote_id=q.pk)
+        except LumaError as exc:error=str(exc)
+    elif request.method!='GET':return HttpResponse(status=405)
+    from .luma_checkout_status import payment_display
+    from django.utils import timezone
+    display=payment_display(q) if q else None
+    recent=LumaQuote.objects.filter(user=request.user).filter(status='CREDITED').order_by('-credited_at')[:5] if not q else []
+    instructions=LumaQuote.objects.filter(user=request.user,status='WAITING',expires_at__isnull=True).order_by('-created_at').first() if not q else None
+    return render(request,'simulator/luma_status.html' if display else 'simulator/luma_checkout.html',{'quote':q,'error':error,'payment':display,'recent':recent,'instructions':instructions,'quote_expired':bool(q and q.expires_at and q.expires_at<=timezone.now()),'active_section':'deposit'})
+
+@csrf_exempt
+@require_POST
+def callback(request):
+    if not enabled():return JsonResponse({'error':'disabled'},status=503)
+    try: size=int(request.META.get('CONTENT_LENGTH') or 0)
+    except ValueError:return JsonResponse({'error':'invalid size'},status=400)
+    if size>65536:return JsonResponse({'error':'body too large'},status=413)
+    body=request.body
+    if not authenticate(body,request.headers.get('X-Treasury-Signature','')):return JsonResponse({'error':'invalid signature'},status=401)
+    try:
+        payload=json.loads(body)
+        if not isinstance(payload,dict):raise LumaError('invalid payload')
+        result=settle_receipt(payload)
+    except (ValueError,TypeError):return JsonResponse({'error':'receipt requires review'},status=422)
+    return JsonResponse({'result':result})

@@ -335,7 +335,7 @@ def submit_payout_verification(attempt_id, code, *, actor=None, request=None):
 # ─────────────────────────────────────────────
 
 def _apply_result_without_refund(attempt_id, new_status, *, reason="", raw_provider_status="",
-                                  confirmed_amount=None, tx_hash="", actor=None, request=None):
+                                  confirmed_amount=None, tx_hash="", actor=None, request=None, cost_receipt=None):
     """
     Lock order: WithdrawalRequest -> PayoutAttempt. No Wallet.
 
@@ -387,6 +387,9 @@ def _apply_result_without_refund(attempt_id, new_status, *, reason="", raw_provi
         # attempt; the writer's own DB constraint is an independent,
         # second layer of protection — see withdrawal_economics.py).
         if new_status == PayoutAttempt.STATUS_COMPLETED:
+            if attempt.provider == 'luma_manual':
+                from .luma_withdrawals import record_luma_cost
+                record_luma_cost(attempt, cost_receipt)
             from .withdrawal_economics import (
                 DuplicateWithdrawalFeeRevenue, record_withdrawal_fee_revenue,
             )
@@ -1111,6 +1114,7 @@ def _apply_lookup_outcome(attempt_id, lookup_result, *, from_label: str, actor=N
             attempt_id, PayoutAttempt.STATUS_COMPLETED,
             raw_provider_status=lookup_result.raw_provider_status,
             confirmed_amount=confirmed_amount, tx_hash=tx_hash, actor=actor, request=request,
+            cost_receipt=lookup_result.raw_metadata,
         )
         log_audit(
             request, EV_WITHDRAW_RECONCILIATION_RESOLVED,

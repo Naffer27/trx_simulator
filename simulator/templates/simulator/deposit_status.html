@@ -1,5 +1,5 @@
 {% extends "simulator/base_app.html" %}
-{% load ui_language %}
+{% load ui_language static %}
 {% block title %}{% ui "Pago en progreso — Money Broker" %}{% endblock %}
 {% block page_title %}{% ui "Depósito" %}{% endblock %}
 
@@ -303,7 +303,7 @@
       {% if deposit.pay_address %}
       <!-- QR Code -->
       <div style="text-align:center;padding:8px 0 4px;">
-        <canvas id="qrCanvas" width="190" height="190"></canvas>
+        <canvas id="qrCanvas" hidden style="width:220px;height:220px;max-width:100%;" aria-label="Dirección de pago en QR"></canvas>
       </div>
 
       <!-- Address -->
@@ -402,11 +402,12 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script src="{% static 'simulator/vendor/qrcode-generator-1.4.4.js' %}"></script>
+<script src="{% static 'simulator/vendor/payment-qr.js' %}"></script>
 <script>
 const DEPOSIT_ID    = {{ deposit.id }};
 const IS_FINAL      = {{ is_final|lower }};
-const PAY_ADDRESS   = "{{ deposit.pay_address|default:'' }}";
+const PAY_ADDRESS   = "{{ deposit.pay_address|default:''|escapejs }}";
 const PAY_AMOUNT    = "{{ deposit.pay_amount|default:'' }}";
 const CRYPTO        = "{{ deposit.crypto_currency|upper }}";
 const EXPIRES_AT    = {% if deposit.expires_at %}"{{ deposit.expires_at|date:'c' }}"{% else %}null{% endif %};
@@ -431,12 +432,7 @@ function buildCryptoURI(crypto, address, amount) {
 }
 if (PAY_ADDRESS) {
   const qrData = buildCryptoURI(CRYPTO, PAY_ADDRESS, PAY_AMOUNT);
-  QRCode.toCanvas(
-    document.getElementById('qrCanvas'),
-    qrData,
-    { width: 190, margin: 1, color: { dark: '#000000', light: '#ffffff' } },
-    err => { if (err) document.getElementById('qrCanvas').style.display = 'none'; }
-  );
+  if (typeof renderPaymentQR === 'function') renderPaymentQR(document.getElementById('qrCanvas'), qrData);
 }
 
 /* ── Copy address ── */

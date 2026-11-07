@@ -27,3 +27,9 @@ dump.rdb
 # dev emails (filebased backend — local only, never commit)
 dev_emails/*.log
 media/
+
+# Local backups and test output (never publish)
+.env.*
+!.env.example
+*.sqlite3.backup*
+/test_*.txt

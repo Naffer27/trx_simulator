@@ -547,6 +547,9 @@ _PROVIDER_REGISTRY = {
 
 
 def get_adapter_for_provider(provider_name: str):
+    if provider_name == 'luma_manual':
+        from .luma_withdrawals import LumaManualAdapter
+        return LumaManualAdapter()
     try:
         return _PROVIDER_REGISTRY[provider_name]()
     except KeyError:

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IB-REVERSALS-FRAUD-05A Audit</title>
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1a1a;
+    font-size: 10px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 2px 0; color: #0f172a; }
+  h2.subtitle { font-size: 12px; font-weight: 500; color: #475569; margin: 0 0 14px 0; }
+  .meta-box {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px;
+    padding: 10px 14px; margin-bottom: 18px; font-size: 9.5px; color: #334155;
+  }
+  .meta-box .row { display: flex; gap: 6px; }
+  .meta-box .label { font-weight: 600; min-width: 130px; }
+  .verdict-banner {
+    background: #fffbeb; border: 1.5px solid #f59e0b; color: #92400e;
+    border-radius: 6px; padding: 10px 14px; font-weight: 700; font-size: 12.5px;
+    margin-bottom: 20px; text-align: center;
+  }
+  h3 {
+    font-size: 12.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 4px; margin: 22px 0 8px 0; page-break-after: avoid;
+  }
+  h3 .letter {
+    display: inline-block; background: #0f172a; color: #fff; width: 20px; height: 18px;
+    border-radius: 4px; text-align: center; line-height: 18px; font-size: 9px; margin-right: 6px;
+  }
+  p { margin: 6px 0; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9px; background: #f8fafc; padding: 1px 4px; border-radius: 3px; border: 1px solid #e2e8f0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 8.2px; }
+  th, td { border: 1px solid #dbe2ea; padding: 4px 5px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #0f172a; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  ul, ol { margin: 6px 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 8px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
+  .tag-exists { background: #dcfce7; color: #166534; }
+  .tag-partial { background: #fef9c3; color: #854d0e; }
+  .tag-gap { background: #fee2e2; color: #991b1b; }
+  .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 8.5px; color: #94a3b8; text-align: center; }
+  .section-block { page-break-inside: avoid; }
+  .callout {
+    background: #fef2f2; border-left: 3px solid #ef4444; padding: 8px 12px;
+    border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 9.5px;
+  }
+  .callout b { color: #991b1b; }
+  .callout2 {
+    background: #eff6ff; border-left: 3px solid #3b82f6; padding: 8px 12px;
+    border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 9.5px;
+  }
+  .callout2 b { color: #1e40af; }
+</style>
+</head>
+<body>
+
+<h1>IB-REVERSALS-FRAUD-05A</h1>
+<h2 class="subtitle">Audit &amp; Design Lock — Read-Only</h2>
+
+<div class="meta-box">
+  <div class="row"><span class="label">Project</span><span>Money Broker / trx_sim</span></div>
+  <div class="row"><span class="label">Baseline HEAD</span><span class="mono">38c28ef8256ceb8d996591c1f71c986fa508c118</span></div>
+  <div class="row"><span class="label">Baseline tag</span><span class="mono">ib-admin-ops-04b-v1</span></div>
+  <div class="row"><span class="label">Scope</span><span>Audit / design-lock only — zero code, migration, or DB change</span></div>
+</div>
+
+<div class="verdict-banner">VERDICT: READY FOR OWNER POLICY DECISIONS</div>
+
+<div class="callout">
+<b>Core gap confirmed</b>: once an <code>IBCommissionObligation</code> reaches CREDITED, or its linked Treasury request is REJECTED/CANCELLED/FAILED, no mechanism exists anywhere to reverse, adjust, or even formally close the case — the obligation is permanently stuck (APPROVED+linked) or the money is permanently moved with no compensating record possible today.
+</div>
+
+<div class="section-block">
+<h3><span class="letter">B</span>Current IB lifecycle</h3>
+<p><code>ST_CANCELLED</code>/<code>ST_REVERSED</code> exist in the schema's choices list only — <b>zero code anywhere writes either value</b>. <code>sync_obligation_from_treasury()</code> leaves an obligation APPROVED+linked forever when the linked Treasury request reaches a terminal non-success state — this is a display-only gap (<code>ib_needs_attention()</code>), never acted on.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">C</span>Treasury/wallet reversal capability</h3>
+<table>
+<tr><th>Capability</th><th>Status</th><th>Mechanism</th></tr>
+<tr><td>Credit</td><td><span class="tag tag-exists">EXISTS</span></td><td>credit_wallet()</td></tr>
+<tr><td>Debit</td><td><span class="tag tag-exists">EXISTS</span></td><td>debit_wallet() — hard-rejects on insufficient funds, never partial/negative</td></tr>
+<tr><td>Adjustment</td><td><span class="tag tag-exists">EXISTS</span></td><td>OP_MANUAL_CREDIT/DEBIT → TX_CORRECTION, both directions wired</td></tr>
+<tr><td>Refund</td><td><span class="tag tag-partial">PARTIAL</span></td><td>OP_REFUND exists, no obligation linkage</td></tr>
+<tr><td>Compensating transaction</td><td><span class="tag tag-partial">PARTIAL</span></td><td>Primitives exist; no auto-generation service — this is 05B's job</td></tr>
+</table>
+<div class="callout2"><b>Key finding</b>: an IB reversal should go through Treasury (a new TreasuryOperationRequest with a debit-capable type) — never a direct Wallet mutation. 100% existing, tested infrastructure; no new wallet mechanism needed.</div>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">D</span>Obligation-state reversal — key cases</h3>
+<table>
+<tr><th>Case</th><th>Can cancel?</th><th>Compensating record?</th><th>Manual review?</th></tr>
+<tr><td>PENDING / APPROVED (unlinked)</td><td>Yes</td><td>No</td><td>Optional</td></tr>
+<tr><td>Treasury EXECUTING</td><td><b>No</b></td><td>N/A</td><td><b>Required</b></td></tr>
+<tr><td>CREDITED</td><td><b>Never mutate</b></td><td><b>Yes, always</b></td><td><b>Always</b></td></tr>
+<tr><td>Treasury Rejected/Cancelled/Failed</td><td>Stays APPROVED+linked, no replacement mechanism</td><td>Only if replaced</td><td><b>Required</b></td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">E / F</span>PER_LOT fraud surface &amp; anomaly metrics</h3>
+<p>No detection or prevention exists today for wash trading / commission farming (PER_LOT commission approaching or exceeding broker trading revenue). Most volume/concentration metrics are <b>RELIABLE</b> from existing data (LotExecutionEvent.qty, obligation totals, BrokerLedger). <span class="tag tag-gap">NOT CURRENTLY RELIABLE</span>: short-duration trade frequency and rapid open-close pairing — LotExecutionEvent has no close-side event or duration field.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">G / H</span>Self-referral &amp; multi-account audit</h3>
+<p>The only self-referral guard (<code>referral.user_id == user.pk</code>) is <b>structurally dead code</b> — a brand-new user's pk can never equal an existing IB's. Real gap: nothing stops an IB registering a second account and self-referring — completely unguarded. No device/IP fingerprinting exists at registration. Only KYC-stage identity cross-check is currently buildable, and only detects post-KYC.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">I / J / K</span>Deposit, challenge &amp; revenue-share reversal</h3>
+<p><span class="tag tag-gap">PRE-EXISTING GAP</span> <code>Deposit.credited</code>'s own docstring promises an "admin correction with reversal ledger entry" mechanism — <b>confirmed false as implemented</b>: any staff with standard permission can edit <code>credited</code> directly via raw admin, with zero cascading reversal. Challenge refunds have no authoritative signal at all. <code>BrokerLedger</code> confirmed genuinely immutable (zero production mutation found) — any correction must be a new compensating row, out of 05B's scope.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">M / N</span>Negative wallet &amp; future-offset analysis</h3>
+<p>Scenario: IB owes $200, has $50 available. <code>debit_wallet()</code> cannot partially recover — it's all-or-nothing. <b>Zero debt/receivable-tracking primitive exists anywhere.</b> Viable today with zero new primitives: <b>reject automatic debit, require manual recovery</b>. Receivable tracking and future-commission offset both require genuinely new accounting models — not currently supported.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">O / P</span>Fraud-hold &amp; false-positive safety</h3>
+<p>Adding a new obligation status (e.g. HELD) requires <b>no migration</b> — choices aren't DB-constrained. A hold belongs before APPROVED; CREDITED should never convert back (same immutability principle as BrokerLedger). Required separation — signal → case/review → financial action — mirrors Treasury's own PENDING→APPROVED→EXECUTING→EXECUTED pipeline exactly. High volume/rapid trading alone must never auto-trigger a debit.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">Q</span>Proposed minimum 05B architecture</h3>
+<p><b>IBCommissionAdjustment</b> (new model, needed) — OneToOneField to the original obligation (reusing the treasury_operation idempotency pattern), FK to a compensating TreasuryOperationRequest (reusing existing OP_MANUAL_DEBIT — no new operation type needed), same audit convention 04B established. One new table, additive. Do NOT invent a second wallet ledger, new execution engine, or automatic punitive action from a raw signal.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">V</span>Threat matrix (selected)</h3>
+<table>
+<tr><th>Threat</th><th>Protection</th><th>Severity</th><th>Detectable now?</th><th>Action</th></tr>
+<tr><td>Self-referral</td><td>Dead-code guard</td><td>High</td><td>Partial</td><td>Manual</td></tr>
+<tr><td>Wash trading</td><td>None</td><td>High</td><td>Partial (volume yes, pairing no)</td><td>Manual</td></tr>
+<tr><td>Duplicate source event / Celery replay</td><td>DB constraint</td><td>—</td><td>—</td><td>Already solved</td></tr>
+<tr><td>Post-credit invalidation</td><td>None</td><td>High</td><td>—</td><td>Manual (IBCommissionAdjustment)</td></tr>
+<tr><td>Deposit refund</td><td>Unwired flag, no cascade</td><td>High</td><td>Yes once wired</td><td>Manual</td></tr>
+<tr><td>Insufficient balance for recovery</td><td>Hard-reject, no debt tracking</td><td>Medium</td><td>—</td><td>Manual</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">X</span>Implementation sizing recommendation</h3>
+<p><b>Split into three blocks, not one</b>: <b>05B</b> — reversal/adjustment accounting foundation (comparable scope to IB-TREASURY-CREDIT-03 alone); <b>05C</b> — fraud/risk detection (genuinely separable — 05B works correctly with manual-only reversals); <b>05D</b> — admin review/recovery integration (only meaningful once both exist). Mirrors how the IB program itself was already built incrementally.</p>
+</div>
+
+<div class="section-block">
+<h3>Final worktree verification</h3>
+<p><code>git status --short</code> / <code>git diff --stat</code> / <code>git diff --name-only</code> all confirm zero modifications. <code>manage.py check</code> clean. <code>makemigrations --check --dry-run</code> → "No changes detected". <code>/Users/naffermoreno/Desktop/treasury_engine</code> never accessed. CPA_BONUS and SPREAD_REVENUE_SHARE remain HOLD, confirmed unimplemented.</p>
+</div>
+
+<div class="section-block">
+<h3>VERDICT: READY FOR OWNER POLICY DECISIONS</h3>
+<p>The architecture cleanly supports a safe, additive 05B — but four concrete Owner decisions block starting implementation:</p>
+<ol>
+<li>Whether fraud detection ships with or separately from the reversal/accounting foundation (recommended: separately — 05B/05C/05D).</li>
+<li>The negative-wallet/recovery policy when available balance is insufficient (manual recovery needs zero new primitives and doesn't block the foundation).</li>
+<li>Whether IB-scoped financial permissions are needed or Treasury's existing permissions continue to be reused.</li>
+<li>Whether the pre-existing, genuinely broken Deposit.credited/refund-reversal gap should be fixed as a prerequisite or explicitly deferred.</li>
+</ol>
+<p>None are architectural blockers — they are business/policy calls the audit surfaced but cannot make.</p>
+</div>
+
+<div class="footer">
+  Money Broker / trx_sim — IB-REVERSALS-FRAUD-05A Audit &amp; Design Lock — Read-Only — No code, migration, or Git mutation performed.
+</div>
+
+</body>
+</html>

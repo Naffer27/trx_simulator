@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IB-TREASURY-CREDIT-03A Audit</title>
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1a1a;
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 2px 0; color: #0f172a; }
+  h2.subtitle { font-size: 12px; font-weight: 500; color: #475569; margin: 0 0 14px 0; }
+  .meta-box {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px;
+    padding: 10px 14px; margin-bottom: 18px; font-size: 9.5px; color: #334155;
+  }
+  .meta-box .row { display: flex; gap: 6px; }
+  .meta-box .label { font-weight: 600; min-width: 130px; }
+  .verdict-banner {
+    background: #ecfdf5; border: 1.5px solid #10b981; color: #065f46;
+    border-radius: 6px; padding: 10px 14px; font-weight: 700; font-size: 13px;
+    margin-bottom: 20px; text-align: center;
+  }
+  h3 {
+    font-size: 12.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 4px; margin: 22px 0 8px 0; page-break-after: avoid;
+  }
+  h3 .letter {
+    display: inline-block; background: #0f172a; color: #fff; width: 18px; height: 18px;
+    border-radius: 4px; text-align: center; line-height: 18px; font-size: 10px; margin-right: 6px;
+  }
+  p { margin: 6px 0; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9.5px; background: #f8fafc; padding: 1px 4px; border-radius: 3px; border: 1px solid #e2e8f0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 8.8px; }
+  th, td { border: 1px solid #dbe2ea; padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #0f172a; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  ul, ol { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 8.5px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
+  .tag-ok { background: #dcfce7; color: #166534; }
+  .tag-open { background: #fee2e2; color: #991b1b; }
+  .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 8.5px; color: #94a3b8; text-align: center; }
+  .section-block { page-break-inside: avoid; }
+  .callout {
+    background: #f0fdf4; border-left: 3px solid #22c55e; padding: 8px 12px;
+    border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 9.5px;
+  }
+  .callout b { color: #166534; }
+</style>
+</head>
+<body>
+
+<h1>IB-TREASURY-CREDIT-03A</h1>
+<h2 class="subtitle">Audit + Design Lock — Read-Only</h2>
+
+<div class="meta-box">
+  <div class="row"><span class="label">Project</span><span>Money Broker / trx_sim</span></div>
+  <div class="row"><span class="label">Baseline HEAD</span><span class="mono">7dd6baa8a5adc2bef360d1cfeb1e8c050d71b22f</span></div>
+  <div class="row"><span class="label">Baseline tag</span><span class="mono">ib-commission-triggers-02c-v1</span></div>
+  <div class="row"><span class="label">Scope</span><span>Audit only — no code, migration, or DB change</span></div>
+</div>
+
+<div class="verdict-banner">VERDICT: READY FOR IB-TREASURY-CREDIT-03 IMPLEMENTATION</div>
+
+<div class="callout">
+<b>Key finding</b>: far more required infrastructure already exists and is already tested than expected. <code>OP_IB_COMMISSION</code>, <code>TX_REBATE</code>, and a fully-built, tested, admin-exposed Treasury execution engine (approve → execute → wallet credit, with proven idempotency/concurrency discipline) already exist. IB-TREASURY-CREDIT-03's real job is narrow: an obligation↔Treasury-request linking service and a reverse-sync — not building Treasury from scratch.
+</div>
+
+<div class="section-block">
+<h3><span class="letter">B</span>IBCommissionObligation settlement audit</h3>
+<p>Model unchanged since migration 0084. Exact field names (correcting earlier guesses): <code>applied_fixed_rate</code> / <code>applied_percentage_rate</code> (not "applied_per_lot_rate"/"applied_fixed_amount"). <code>calculated_amount</code> (Decimal 12,2, NOT NULL) is the authoritative payout amount. <code>status</code> choices PENDING/APPROVED/CREDITED/CANCELLED/REVERSED — <b>APPROVED and CREDITED are currently unused enum values</b>, no code sets/reads/branches on them. <code>treasury_operation</code> is a <b>OneToOneField</b> to TreasuryOperationRequest, nullable, SET_NULL. The one UniqueConstraint prevents duplicate <i>generation</i>, not duplicate <i>settlement</i> — that guarantee must come from the service layer (§I).</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">C</span>TreasuryOperationRequest architecture</h3>
+<p>A mature, already-shipped engine at <code>simulator/treasury_requests.py</code> (927 lines) + <code>simulator/wallet_ledger.py</code> (383 lines) — not a stub. Status machine: PENDING → APPROVED/REJECTED/CANCELLED; APPROVED → EXECUTING → EXECUTED/FAILED. <b>Idempotency</b>: every mutating function locks the row (<code>select_for_update()</code>) inside <code>transaction.atomic()</code> and re-validates status. <code>execute_treasury_request()</code> uses a two-step atomic pattern — Step B re-checks <code>wallet_transaction_id is None</code> before crediting, refusing to move money twice. Reviewer/executor cannot be requester/approver. Four existing test files already cover <code>OP_IB_COMMISSION</code> end-to-end.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">D / E</span>Wallet/ledger SSOT &amp; IB-owner resolution</h3>
+<p><code>credit_wallet()</code> is the sole writer of <code>Wallet.available_balance</code> (locked, atomic, single UPDATE + WalletTransaction create). <code>get_or_create_wallet()</code> auto-creates a wallet if missing. Path: <code>IBCommissionObligation.referral → Referral.user → get_or_create_wallet(user) → Wallet</code>. No currency conversion exists anywhere — always USD.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">F / G</span>Approval authority &amp; operation type</h3>
+<p>All Treasury-mutating functions require a real, authenticated staff <code>request.user</code> holding the relevant permission — fundamentally human-staff actions, not Celery-callable. Maps to <b>Option A: explicit staff/admin action</b>, the only existing convention this repo supports. <span class="tag tag-ok">CONFIRMED</span> <code>OP_IB_COMMISSION</code> already exists, already wired to <code>TX_REBATE</code>, already tested — <b>zero schema change needed</b>. Binding to the obligation: reuse the existing <code>treasury_operation</code> OneToOneField (auditable, structurally idempotent).</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">H / N / O</span>Money-source, integrity &amp; configurability proof</h3>
+<p><code>calculated_amount</code> → <code>TreasuryOperationRequest.amount</code> → <code>WalletTransaction.amount</code> → <code>Wallet.available_balance</code>, copied once, never recalculated. Precision compatible (12,2 → 18,2). Rate fields are already snapshotted once at generation time and never re-read from the rule afterward — settlement never queries <code>IBCommissionRule</code> at all, so a later rate change (e.g. $10/lot → $7/lot) cannot affect an already-generated obligation's payout. Zero new risk introduced.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">I / J</span>Idempotency &amp; concurrency design</h3>
+<p><b>Existing DB-backed guarantees are sufficient</b> — no new mechanism needed. Approve: <code>select_for_update()</code> + <code>status==PENDING</code> check. Settle: <code>select_for_update()</code> + <code>treasury_operation_id is None</code> check before linking — backed by the real OneToOneField constraint (a race hits IntegrityError, caught and treated as "already linked"). Lock order: obligation row → Treasury request → wallet (only inside the already-existing execute function, which locks wallet last) — no new deadlock risk, since obligation-linking and wallet-crediting never overlap in lock scope.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">K</span>Failure matrix (selected)</h3>
+<table>
+<tr><th>Case</th><th>Obligation</th><th>Treasury</th><th>Retry safe?</th></tr>
+<tr><td>A. Request created, credit fails</td><td>APPROVED</td><td>FAILED</td><td>Yes</td></tr>
+<tr><td>C. Crash before credit</td><td>APPROVED, linked</td><td>not EXECUTED</td><td>Yes — reconciliation resumes</td></tr>
+<tr><td>D. Crash after credit, before CREDITED sync</td><td>APPROVED (stale)</td><td>EXECUTED</td><td>Yes — idempotent sync</td></tr>
+<tr><td>G. Already CREDITED</td><td>no-op</td><td>no-op</td><td>Yes</td></tr>
+<tr><td>K. Request rejected/cancelled</td><td>stays APPROVED</td><td>REJECTED/CANCELLED</td><td><span class="tag tag-open">OPEN QUESTION</span> — no existing convention</td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">L</span>State-machine proposal</h3>
+<p>Minimal legal transitions for 03: <code>PENDING → APPROVED</code> (staff action) and <code>APPROVED → CREDITED</code> (settlement service observing the linked request reach EXECUTED). <b>REJECTED/FAILED/REVERSED are NOT added in 03</b> — deferred to IB-REVERSALS-FRAUD-05, even though CANCELLED/REVERSED already exist on the schema.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">M</span>Celery/reconciliation recommendation</h3>
+<p>Appropriate, matching the established sweep pattern. Query: <code>status=APPROVED, treasury_operation__isnull=False</code>, linked request not yet EXECUTED. Unbounded lookback is safe here (small, self-limiting set) — unlike the fast-growing source tables in 02A/02C. Design only, not built in this audit.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">P / Q</span>Protected-engine &amp; HOLD confirmation</h3>
+<p>Zero coupling to <code>consumers.py</code>/<code>population_engine.py</code> — settlement operates entirely downstream, reading only <code>calculated_amount</code>. Settlement is rule-type-agnostic (never branches on rule_type), so CPA_BONUS and SPREAD_REVENUE_SHARE remain fully untouched and irrelevant to this design. This audit made zero file modifications.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">R</span>Minimum implementation scope</h3>
+<table>
+<tr><th>Action</th><th>File</th></tr>
+<tr><td>NEW</td><td><code>simulator/ib_treasury_settlement.py</code> — approve/settle/sync service functions</td></tr>
+<tr><td>NEW</td><td>dedicated 03 test file</td></tr>
+<tr><td>MODIFY (optional)</td><td><code>simulator/tasks.py</code> — one new reconciliation task, if bundled into 03</td></tr>
+<tr><td>NO CHANGE</td><td><code>models.py</code>, <code>treasury_requests.py</code>, <code>wallet_ledger.py</code>, <code>consumers.py</code>, <code>population_engine.py</code>, <code>payout_orchestrator.py</code>, <code>admin.py</code></td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">T</span>PostgreSQL certification boundary</h3>
+<p><b>Validated locally (SQLite)</b>: sequential-call idempotency (lock + status-recheck guards). <b>NOT locally provable</b>: true multi-connection concurrent-worker races — SQLite's coarser locking cannot certify PostgreSQL's row-level MVCC semantics. No PostgreSQL guarantee is claimed from SQLite alone — same disclosed limitation as every prior IB block this session.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">U</span>Risks / blockers</h3>
+<ul>
+<li><span class="tag tag-ok">FAVORABLE</span> Required Treasury infrastructure already exists and is already tested — 03's scope is narrower than assumed.</li>
+<li><span class="tag tag-open">OPEN</span> No convention for a rejected/cancelled/repeatedly-failed linked request — genuine design question for the implementation-phase lock, arguably touches IB-REVERSALS-FRAUD-05.</li>
+<li><span class="tag tag-open">MINOR</span> WalletTransaction has no direct FK to the obligation — two-hop traceability via the Treasury request, sufficient but not a single join.</li>
+<li><span class="tag tag-open">INHERITED</span> No genuine multi-worker concurrency test exists yet even for the already-shipped Treasury engine — pre-existing gap, not introduced by 03.</li>
+</ul>
+</div>
+
+<div class="footer">
+  Money Broker / trx_sim — IB-TREASURY-CREDIT-03A Audit + Design Lock — Read-Only — No code, migration, or Git mutation performed.
+</div>
+
+</body>
+</html>

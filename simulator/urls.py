@@ -313,3 +313,11 @@ urlpatterns = [
         template_name="simulator/password_reset_complete.html",
     ), name="password_reset_complete"),
 ]
+
+# Independent routes; existing deposit/withdrawal paths are unchanged.
+from . import luma_views
+urlpatterns += [
+    path('payments/luma/', luma_views.checkout, name='luma_checkout'),
+    path('payments/luma/<uuid:quote_id>/', luma_views.checkout, name='luma_quote'),
+    path('payments/luma/notification/', luma_views.callback, name='luma_callback'),
+]

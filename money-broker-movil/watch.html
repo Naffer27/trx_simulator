@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es" data-theme="noche">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Watchlist — Money Broker</title>
+<link rel="stylesheet" href="tema.css">
+<script src="app.js"></script>
+</head>
+<body>
+<div class="app">
+
+  <header class="page-head">
+    <h1>Watchlist</h1>
+    <button class="icon-btn" aria-label="Ordenar y filtrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+  </header>
+
+  <label class="search">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--muted)"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input type="search" aria-label="Buscar instrumento" placeholder="Buscar BTC, EUR/USD, oro…">
+  </label>
+
+  <div class="chips" id="cats">
+    <button class="chip" aria-pressed="true">Favoritos</button>
+    <button class="chip" aria-pressed="false">Cripto</button>
+    <button class="chip" aria-pressed="false">Forex</button>
+    <button class="chip" aria-pressed="false">Índices</button>
+    <button class="chip" aria-pressed="false">Materias primas</button>
+  </div>
+
+  <div class="list-head">
+    <span style="flex:1">INSTRUMENTO</span>
+    <span style="width:84px;text-align:right">BID / ASK</span>
+    <span style="width:68px;text-align:center">24H</span>
+  </div>
+
+  <!-- Cada fila: en Django, un {% for %} sobre los símbolos del motor -->
+  <div class="list" id="list"></div>
+
+  <nav class="tabbar" aria-label="Navegación principal">
+    <a href="watch.html" class="active" aria-current="page"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" class="fill-brand"/></svg>Watch</a>
+    <a href="grafico.html"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18"/><rect x="5" y="7" width="4" height="8" rx="1" class="fill-brand"/><rect x="15" y="9" width="4" height="7" rx="1" class="fill-brand"/></svg>Gráfico</a>
+    <a href="posiciones.html"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Posiciones</a>
+    <a href="historial.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historial</a>
+    <a href="#cuenta"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Cuenta</a>
+  </nav>
+</div>
+
+<script>
+/* DATOS DEMO — reemplazar por los símbolos y precios del motor */
+var SYMBOLS = [
+  { badge: 'BTC', cls: 'b-btc', sym: 'BTC/USD', name: 'Bitcoin', bid: '84,568.91', ask: '84,591.95', chg: 1.49 },
+  { badge: 'ETH', cls: 'b-eth', sym: 'ETH/USD', name: 'Ethereum', bid: '2,314.50', ask: '2,315.80', chg: 0.82 },
+  { badge: 'EU', cls: 'b-fx', sym: 'EUR/USD', name: 'Euro / Dólar', bid: '1.12730', ask: '1.12738', chg: -0.12 },
+  { badge: 'GB', cls: 'b-fx', sym: 'GBP/USD', name: 'Libra / Dólar', bid: '1.34120', ask: '1.34131', chg: 0.21 },
+  { badge: 'JP', cls: 'b-fx', sym: 'USD/JPY', name: 'Dólar / Yen', bid: '149.210', ask: '149.224', chg: -0.08 },
+  { badge: 'AU', cls: 'b-gold', sym: 'XAU/USD', name: 'Oro', bid: '2,652.30', ask: '2,652.65', chg: 0.38 },
+  { badge: 'DJ', cls: 'b-idx', sym: 'US30', name: 'Dow Jones', bid: '38,420.0', ask: '38,422.5', chg: 0.15 },
+  { badge: 'SP', cls: 'b-idx', sym: 'SPX500', name: 'S&P 500', bid: '5,732.4', ask: '5,733.0', chg: 0.27 }
+];
+document.getElementById('list').innerHTML = SYMBOLS.map(function (s) {
+  var up = s.chg >= 0;
+  return '<a class="row-link" href="grafico.html">' +
+    '<span class="badge ' + s.cls + '">' + s.badge + '</span>' +
+    '<span class="name"><b>' + s.sym + '</b><small>' + s.name + '</small></span>' +
+    '<span class="prices num"><b>' + s.bid + '</b><small>' + s.ask + '</small></span>' +
+    '<span class="chg num ' + (up ? 'up' : 'down') + '">' + (up ? '+' : '') + s.chg.toFixed(2) + '%</span>' +
+    '</a>';
+}).join('');
+MB.group(document.getElementById('cats'), 'aria-pressed');
+</script>
+</body>
+</html>

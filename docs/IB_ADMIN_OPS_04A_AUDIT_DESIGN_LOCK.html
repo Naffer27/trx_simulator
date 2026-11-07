@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IB-ADMIN-OPS-04A Audit</title>
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1a1a1a;
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 2px 0; color: #0f172a; }
+  h2.subtitle { font-size: 12px; font-weight: 500; color: #475569; margin: 0 0 14px 0; }
+  .meta-box {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px;
+    padding: 10px 14px; margin-bottom: 18px; font-size: 9.5px; color: #334155;
+  }
+  .meta-box .row { display: flex; gap: 6px; }
+  .meta-box .label { font-weight: 600; min-width: 130px; }
+  .verdict-banner {
+    background: #ecfdf5; border: 1.5px solid #10b981; color: #065f46;
+    border-radius: 6px; padding: 10px 14px; font-weight: 700; font-size: 13px;
+    margin-bottom: 20px; text-align: center;
+  }
+  h3 {
+    font-size: 12.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 4px; margin: 22px 0 8px 0; page-break-after: avoid;
+  }
+  h3 .letter {
+    display: inline-block; background: #0f172a; color: #fff; width: 18px; height: 18px;
+    border-radius: 4px; text-align: center; line-height: 18px; font-size: 10px; margin-right: 6px;
+  }
+  p { margin: 6px 0; }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9.5px; background: #f8fafc; padding: 1px 4px; border-radius: 3px; border: 1px solid #e2e8f0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 8.8px; }
+  th, td { border: 1px solid #dbe2ea; padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #0f172a; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  ul, ol { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 8.5px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
+  .tag-ok { background: #dcfce7; color: #166534; }
+  .tag-risk { background: #fee2e2; color: #991b1b; }
+  .footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 8.5px; color: #94a3b8; text-align: center; }
+  .section-block { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>IB-ADMIN-OPS-04A</h1>
+<h2 class="subtitle">Admin Operations Audit / Design Lock — Read-Only</h2>
+
+<div class="meta-box">
+  <div class="row"><span class="label">Project</span><span>Money Broker / trx_sim</span></div>
+  <div class="row"><span class="label">Baseline HEAD</span><span class="mono">b7c000f501485279aeb4f1cee734f620f8d3d09b</span></div>
+  <div class="row"><span class="label">Baseline tag</span><span class="mono">ib-treasury-credit-03b-v1</span></div>
+  <div class="row"><span class="label">Scope</span><span>Audit / design only — no code, migration, or DB change</span></div>
+</div>
+
+<div class="verdict-banner">VERDICT: READY FOR IB-ADMIN-OPS-04B IMPLEMENTATION</div>
+
+<div class="section-block">
+<h3><span class="letter">B</span>Existing admin/ops architecture</h3>
+<p><code>simulator/admin.py</code> is a single 6477-line file registering ~55 models. <b>Confirmed</b>: <code>Referral</code>/<code>ReferralAttribution</code> ARE registered. <code>IBCommissionRule</code>, <code>IBCommissionObligation</code>, <code>LotExecutionEvent</code> have <b>zero admin registration</b>. Mature, repeated pattern: <code>ModelAdmin</code> subclasses overriding <code>get_urls()</code> for custom action views calling authoritative service functions — used at least 4× already (<code>TreasuryOperationRequestAdmin</code> is the literal template). <code>WalletAdmin</code>/<code>WalletTransactionAdmin</code> are fully read-only precedent. <b>Answer: A — Django admin extensions</b>, not a preference, the only proven pattern for staff-operated financial state machines.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">C</span>Authoritative IB identity</h3>
+<p><code>Referral</code> IS the IB identity (its own <code>verbose_name = 'Referral / IB Link'</code>). <code>user</code> is <code>OneToOneField</code> — one user owns at most one Referral. No <code>IBProfile</code> model exists and none should be invented. <b>No active/inactive field exists on Referral</b> — no IB-level enable/disable concept today. Key: <code>Referral.pk</code>.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">D</span>Rate configuration architecture</h3>
+<p>Fully supports per-IB configurable rates with zero gaps: <code>referral=None</code>=global, <code>referral=&lt;IB&gt;</code>=override, resolved via the unmodified <code>resolve_applicable_rule()</code>. A rate change must be a NEW row (close old + create new), never an in-place edit — documented in the model itself. <b>Snapshot guarantee already fully proven</b> by IB-TREASURY-CREDIT-03's own shipped test — 04B needs zero new code for this, only admin UI discipline matching the existing "new row" convention.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">E / F</span>Referrals/clients &amp; lot/volume authority</h3>
+<p>All referred-client and lot-volume queries reuse existing FKs (<code>referral.attributions</code>, <code>LotExecutionEvent.qty</code> summed) — pure aggregation over durable stored rows, never re-derived economics. Only index on <code>LotExecutionEvent</code> is <code>(account, created_at)</code> — no direct index on the IB→execution two-hop join; acceptable at current volumes, flagged as a future performance item, not a 04B blocker.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">G / H / I / J</span>Obligation, approval, Treasury &amp; wallet design</h3>
+<p>All required <code>IBCommissionObligation</code> fields and indexes already support V1 filters with zero new schema. Admin must call the existing <code>approve_obligation()</code>/<code>link_treasury_request()</code> directly, never reimplement — <b>separate buttons</b> for approve vs. link (different permissions, different idempotency postures). Bulk approve NOT recommended for V1 (raise-on-repeat risk); bulk reconciliation is safe. Treasury: IB Ops should <b>link out</b> to the existing, already read-only-after-creation Treasury admin, never reproduce its controls. Wallet: display only, via the existing fully read-only <code>WalletAdmin</code> precedent.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">M</span>Permission matrix</h3>
+<table>
+<tr><th>Operation</th><th>Permission</th></tr>
+<tr><td>Approve IB obligations</td><td><code>can_review_treasury_request</code> (reused)</td></tr>
+<tr><td>Create/link Treasury requests</td><td><code>can_submit_treasury_request</code> (reused)</td></tr>
+<tr><td>Execute Treasury payment</td><td><code>can_execute_treasury_request</code> — untouched by IB Ops</td></tr>
+</table>
+<p><span class="tag tag-ok">CONFIRMED</span> IB admin access never accidentally grants Treasury execution authority. <span class="tag tag-risk">FINDING</span> Reusing Treasury's review/submit permissions means an IB Ops operator also holds real Treasury authority over ALL request types, not just IB ones — an accepted consequence of the locked 03 design, worth the Owner explicitly acknowledging.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">N</span>Auditability findings</h3>
+<p><span class="tag tag-risk">GAP</span> <code>ib_treasury_settlement.py</code>'s services only call plain <code>logger.info()</code> — none write to <code>AuditLog</code>/<code>BrokerAuditEvent</code>, unlike every Treasury service. Obligation-level approve/sync transitions are not captured in the project's queryable audit systems today. Recommendation for 04B: close this at the view layer (additive) or defer explicitly.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">O</span>Read-only / immutable economic fields</h3>
+<p>Mirroring <code>WalletTransactionAdmin</code>: <code>IBCommissionObligation</code> should have zero editable fields, <code>has_add_permission</code>/<code>has_change_permission</code> hard-False, all actions via dedicated custom views. <code>IBCommissionRule</code>: only <code>effective_until</code> and <code>enabled</code> should ever be writable on an existing row — a real rate change is always a new row.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">P / Q</span>Reversals boundary &amp; portal boundary</h3>
+<p>Nothing in the design implies deletion, amount editing, auto-reversal, wallet debit, or fraud logic — strictly additive display + calls into shipped services. Terminal Treasury failures may be <i>shown</i>, never acted on beyond display (deferred to IB-REVERSALS-FRAUD-05). <b>No IB-facing dashboard exists today</b> — only <code>/ref/&lt;code&gt;/</code> attribution capture. 04B stays internal-staff-facing; query logic is reusable by a future separate portal layer.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">R</span>Source-of-truth matrix</h3>
+<table>
+<tr><th>Metric</th><th>Authoritative source</th></tr>
+<tr><td>IB identity</td><td>Referral (1:1 owner)</td></tr>
+<tr><td>Attribution</td><td>ReferralAttribution</td></tr>
+<tr><td>Lots</td><td>LotExecutionEvent.qty, summed</td></tr>
+<tr><td>Commission rate</td><td>IBCommissionRule via resolve_applicable_rule()</td></tr>
+<tr><td>Commission owed</td><td>IBCommissionObligation.calculated_amount (snapshot)</td></tr>
+<tr><td>Treasury status</td><td>TreasuryOperationRequest.status</td></tr>
+<tr><td>Wallet balance</td><td>Wallet.available_balance</td></tr>
+<tr><td>Wallet credit history</td><td>WalletTransaction (TX_REBATE)</td></tr>
+</table>
+<p>Every metric has exactly one authoritative source — 04B is a pure read/aggregate/link-out layer, never a second computation.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">L / S</span>List page &amp; performance risk</h3>
+<p><span class="tag tag-risk">DESIGN CONSTRAINT</span> A naive per-row IB directory implementation (per-row rate resolution + multiple Sum queries) risks N+1 across a paginated list — 200+ queries for 50 IBs. Correct 04B approach: batch via grouped <code>.annotate()</code> computed once per page. A real implementation requirement, not an optimization nice-to-have.</p>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">U</span>Proposed 04B file scope</h3>
+<table>
+<tr><th>Action</th><th>File</th></tr>
+<tr><td>CREATE</td><td><code>simulator/ib_admin_ops.py</code> — new ModelAdmins + custom views + dashboard queries</td></tr>
+<tr><td>CREATE</td><td><code>simulator/templates/admin/ib_*.html</code></td></tr>
+<tr><td>CREATE</td><td>dedicated 04B test file</td></tr>
+<tr><td>MODIFY (minimal)</td><td><code>simulator/admin.py</code> — only if a one-line import is needed for Django to load the new module's registrations</td></tr>
+<tr><td>NO CHANGE</td><td><code>models.py</code>, <code>ib_commission.py</code>, <code>ib_commission_triggers.py</code>, <code>ib_treasury_settlement.py</code>, <code>treasury_requests.py</code>, <code>wallet_ledger.py</code>, <code>consumers.py</code>, <code>population_engine.py</code>, <code>payout_orchestrator.py</code>, <code>settings.py</code></td></tr>
+</table>
+</div>
+
+<div class="section-block">
+<h3><span class="letter">W</span>Risks / unresolved decisions</h3>
+<ol>
+<li>Auditability gap (§N) — 04B must decide view-layer fix vs. defer.</li>
+<li>Permission-scope overlap (§M) — accepted consequence of 03's design, Owner should acknowledge.</li>
+<li>No IB-level active/inactive field (§C) — flag for 04B to explicitly decide.</li>
+<li>Admin app-loading mechanism for a separate module (§U) — small, resolvable, must be locked in 04B.</li>
+<li>List-page N+1 risk (§L/§S) — real implementation constraint, not a blocker to starting.</li>
+</ol>
+<p>None are genuine architectural blockers.</p>
+</div>
+
+<div class="footer">
+  Money Broker / trx_sim — IB-ADMIN-OPS-04A Audit / Design Lock — Read-Only — No code, migration, or Git mutation performed.
+</div>
+
+</body>
+</html>

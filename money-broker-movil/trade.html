@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es" data-theme="noche">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trade — Money Broker</title>
+<link rel="stylesheet" href="tema.css">
+<script src="app.js"></script>
+</head>
+<body>
+<div class="app">
+
+  <header class="page-head">
+    <h1 style="font-size:22px">Trade</h1>
+    <a class="icon-btn" href="grafico.html" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+  </header>
+
+  <div class="content" style="gap:10px">
+
+    <button class="instrument" aria-label="Cambiar instrumento">
+      <span class="badge b-btc">BTC</span>
+      <span style="flex:1;display:flex;flex-direction:column;gap:2px"><b style="font-size:16px;font-weight:600">BTC/USD</b><small class="muted" style="font-size:12px">Spread 23.04 · Apalancamiento 1:20</small></span>
+      <span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><b class="num" style="font-size:15px;font-weight:600" data-v="price">84,591.95</b><small class="num buy-text" style="font-size:12px">+1.49%</small></span>
+    </button>
+
+    <div class="seg side-toggle" role="tablist" aria-label="Dirección" id="side">
+      <button role="tab" data-side="sell" aria-selected="false">Vender</button>
+      <button role="tab" data-side="buy" aria-selected="true">Comprar</button>
+    </div>
+
+    <div class="type-tabs" role="tablist" aria-label="Tipo de orden" id="type">
+      <button role="tab" aria-selected="true">Mercado</button>
+      <button role="tab" aria-selected="false">Límite</button>
+      <button role="tab" aria-selected="false">Stop</button>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--text-2)">Volumen (lotes)</span><span class="num muted">≈ <span data-v="nominal">$845.92</span> nominal</span></div>
+      <div class="stepper">
+        <button aria-label="Restar volumen">−</button>
+        <output class="num">0.01</output>
+        <button aria-label="Sumar volumen">+</button>
+      </div>
+      <div class="presets" id="presets">
+        <button class="num" aria-pressed="true">0.01</button>
+        <button class="num" aria-pressed="false">0.05</button>
+        <button class="num" aria-pressed="false">0.10</button>
+        <button class="num" aria-pressed="false">0.50</button>
+        <button class="num" aria-pressed="false">1.00</button>
+      </div>
+    </div>
+
+    <div class="risk-box">
+      <div class="risk-row">
+        <span class="lbl">Stop Loss<small class="num sell-text">Riesgo −<span data-v="risk">$10.92</span></small></span>
+        <button aria-label="Bajar stop loss">−</button>
+        <output class="num" data-v="sl">83,500.02</output>
+        <button aria-label="Subir stop loss">+</button>
+      </div>
+      <div class="risk-row">
+        <span class="lbl">Take Profit<small class="num buy-text">Objetivo +<span data-v="reward">$14.08</span></small></span>
+        <button aria-label="Bajar take profit">−</button>
+        <output class="num" data-v="tp">86,000.00</output>
+        <button aria-label="Subir take profit">+</button>
+      </div>
+      <div class="rr"><span class="muted">Riesgo : beneficio</span><b class="num" data-v="rr">1 : 1.29</b></div>
+    </div>
+
+    <div class="kv">
+      <div><span>Margen requerido</span><span class="num" data-v="margin">$42.30</span></div>
+      <div><span>Comisión estimada</span><span class="num">$0.30</span></div>
+      <div><span>Margen libre después</span><span class="num" data-v="freeAfter">$9,780.46</span></div>
+    </div>
+
+    <span class="spacer"></span>
+
+    <a class="cta buy" id="cta" href="posiciones.html"><span data-v="ctaLabel">Comprar 0.01 BTC</span> <span class="num">@ <span data-v="price">84,591.95</span></span></a>
+  </div>
+
+  <nav class="tabbar" aria-label="Navegación principal">
+    <a href="watch.html"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" class="fill-brand"/></svg>Watch</a>
+    <a href="grafico.html"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18"/><rect x="5" y="7" width="4" height="8" rx="1" class="fill-brand"/><rect x="15" y="9" width="4" height="7" rx="1" class="fill-brand"/></svg>Gráfico</a>
+    <a href="posiciones.html"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Posiciones</a>
+    <a href="historial.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historial</a>
+    <a href="#cuenta"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Cuenta</a>
+  </nav>
+</div>
+
+<script>
+/* DATOS DEMO — en la app real estos valores los calcula el motor */
+var QUOTES = {
+  buy:  { price: '84,591.95', nominal: '$845.92', sl: '83,500.02', tp: '86,000.00', risk: '$10.92', reward: '$14.08', rr: '1 : 1.29', margin: '$42.30', freeAfter: '$9,780.46', ctaLabel: 'Comprar 0.01 BTC' },
+  sell: { price: '84,568.91', nominal: '$845.69', sl: '85,600.00', tp: '83,200.00', risk: '$10.31', reward: '$13.69', rr: '1 : 1.33', margin: '$42.28', freeAfter: '$9,780.48', ctaLabel: 'Vender 0.01 BTC' }
+};
+function show(side) {
+  var q = QUOTES[side];
+  document.querySelectorAll('[data-v]').forEach(function (el) { el.textContent = q[el.dataset.v]; });
+  var cta = document.getElementById('cta');
+  cta.className = 'cta ' + side;
+}
+MB.group(document.getElementById('side'), 'aria-selected', function (b) { show(b.dataset.side); });
+MB.group(document.getElementById('type'), 'aria-selected');
+MB.group(document.getElementById('presets'), 'aria-pressed');
+</script>
+</body>
+</html>

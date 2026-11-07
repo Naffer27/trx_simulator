@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from market_data.feeds import get_feed_manager, _validate_quote_values, _closed_only, _MASSIVE_ENABLED_SYMBOLS, _MASSIVE_CRYPTO_ENABLED_SYMBOLS
+from market_data.feeds import fetch_massive_history_before  # CHART-HISTORY-PAGING-01
 from market_data.symbol_specs import get_spec, allowed_symbols, kline_symbols
 from .gold_demo_policy import gold_trading_allowed, gold_trading_for_account
 from .models import TradingAccount, Position, Trade, LedgerEntry, BrokerLedger, PendingOrder
@@ -75,6 +76,25 @@ def tf_seconds(tf) -> "int | None":
     primary validation point). None for anything not in _TF_SECONDS —
     same fail-closed contract as normalize_tf(), never a default."""
     return _TF_SECONDS.get(str(tf).strip().lower())
+
+# CHART-HISTORY-PAGING-01 — interruptor (apagado por defecto) y tope en días.
+def _chart_paging_enabled() -> bool:
+    from django.conf import settings as _s
+    value = getattr(_s, "CHART_HISTORY_PAGING", None)
+    if value is None:
+        import sys as _sys
+        if len(_sys.argv) > 1 and _sys.argv[1] == "test":
+            return False
+        value = os.getenv("CHART_HISTORY_PAGING", "false").strip().lower() == "true"
+    return bool(value)
+
+
+def _chart_history_max_days() -> int:
+    from django.conf import settings as _s
+    try:
+        return max(1, int(getattr(_s, "CHART_HISTORY_MAX_DAYS", None) or os.getenv("CHART_HISTORY_MAX_DAYS", "365")))
+    except (TypeError, ValueError):
+        return 365
 
 # ---------------- Símbolos / formatos ----------------
 # Thin wrappers — all instrument parameters come from the symbol registry.
@@ -1324,6 +1344,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
         depth_task = getattr(self, "_history_depth_task", None)
         if depth_task and not depth_task.done():
             depth_task.cancel()
+        # CHART-HISTORY-PAGING-01 — igual para la carga de velas viejas.
+        older_task = getattr(self, "_older_task", None)
+        if older_task and not older_task.done():
+            older_task.cancel()
         # Leave daemon notification group
         if getattr(self, "_db_account_id", None) and self.channel_layer:
             await self.channel_layer.group_discard(
@@ -1418,6 +1442,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
             hist, cursor = await self.generate_history_first_page(sym, tf, bars=240)
             await self._send_history_or_unavailable(sym, tf, hist, phase=("initial" if cursor is not None else "complete"))
             self._start_history_depth(sym, tf, cursor)
+
+        elif act == "history:before":
+            # CHART-HISTORY-PAGING-01 (autorizado por el Owner) — velas más
+            # viejas al arrastrar el gráfico. Bloque aislado: solo LEE
+            # historial del proveedor; no toca precio, órdenes, posiciones,
+            # P&L ni la vela en formación. Apagado salvo CHART_HISTORY_PAGING.
+            await self._history_before(data)
 
         elif act == "account:get":
             await self._recalc_account_and_push()
@@ -2104,6 +2135,69 @@ class TradingConsumer(AsyncWebsocketConsumer):
             raise
         except Exception:
             log.debug("[consumer] history depth fetch failed for %s %s", symbol, timeframe, exc_info=True)
+
+    # ---------------- CHART-HISTORY-PAGING-01 ----------------
+    _OLDER_PAGE_BARS = 300
+    _OLDER_RATE_PER_MIN = 30
+
+    async def _history_before(self, data: dict) -> None:
+        symbol = data.get("symbol")
+        raw_tf = data.get("timeframe")
+        raw_before = data.get("before")
+
+        async def _no(code):
+            await self.send_json({"type": "history:older_unavailable", "symbol": symbol,
+                                  "timeframe": raw_tf, "before": raw_before, "code": code})
+
+        if not _chart_paging_enabled():
+            await _no("disabled"); return
+        if not symbol or not self._symbol_allowed_for_account(symbol):
+            await _no("invalid_symbol"); return
+        tf = normalize_tf(raw_tf)
+        if tf is None or tf == "1s":
+            await _no("invalid_timeframe"); return
+        try:
+            before = int(float(raw_before))
+        except (TypeError, ValueError):
+            await _no("invalid_before"); return
+        now = int(time.time())
+        cutoff = now - _chart_history_max_days() * 86400
+        if before > now + 60 or before <= cutoff:
+            await self.send_json({"type": "history:older", "symbol": symbol, "timeframe": tf,
+                                  "before": before, "data": [], "done": True})
+            return
+        task = getattr(self, "_older_task", None)
+        if task and not task.done():
+            await _no("busy"); return
+        stamps = getattr(self, "_older_stamps", None)
+        if stamps is None:
+            stamps = self._older_stamps = []
+        stamps[:] = [t for t in stamps if t > time.time() - 60]
+        if len(stamps) >= self._OLDER_RATE_PER_MIN:
+            await _no("rate_limited"); return
+        stamps.append(time.time())
+        self._older_task = asyncio.create_task(self._history_before_send(symbol, tf, before, cutoff))
+
+    async def _history_before_send(self, symbol: str, tf: str, before: int, cutoff: int) -> None:
+        try:
+            bars = await fetch_massive_history_before(symbol, tf, before, self._OLDER_PAGE_BARS)
+            if bars is None:
+                await self.send_json({"type": "history:older_unavailable", "symbol": symbol,
+                                      "timeframe": tf, "before": before, "code": "provider_unavailable"})
+                return
+            bars = [b for b in bars if cutoff < b["time"] < before]
+            done = (not bars) or bars[0]["time"] - tf_seconds(tf) <= cutoff
+            await self.send_json({"type": "history:older", "symbol": symbol, "timeframe": tf,
+                                  "before": before, "data": bars, "done": bool(done)})
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("[consumer] history:before failed %s %s: %r", symbol, tf, exc)
+            try:
+                await self.send_json({"type": "history:older_unavailable", "symbol": symbol,
+                                      "timeframe": tf, "before": before, "code": "error"})
+            except Exception:
+                pass
 
     def _start_history_depth(self, symbol, timeframe, cursor) -> None:
         """CHART-HISTORY-INSTANT-LOAD-01 — cancels any previous in-flight
