@@ -92,7 +92,7 @@
   <div>
     <div style="font-size:.9rem;font-weight:700;color:var(--text);">Broker Revenue Dashboard</div>
     <div style="font-size:.68rem;color:var(--muted);margin-top:2px;">
-      Aggregated revenue from spreads, commissions, and fees
+      Ingresos registrados · {{ scope_label }} · importes USD
       {% if f_type or f_symbol or f_from or f_to %}
       — <span style="color:var(--warn);">filtered view</span>
       {% endif %}
@@ -106,7 +106,14 @@
   </div>
 </div>
 
-<!-- Period snapshot (always global) -->
+<p>Este panel no representa beneficio neto. La contrapartida se muestra por separado;
+los costes, las obligaciones con clientes y los fondos de XT requieren conciliación.
+Los movimientos sin cuenta asociada se consultan en su propia categoría.</p>
+<p>Resumen diario y de 7/30 días: respeta el tipo de cuenta seleccionado; no los demás filtros.</p>
+<div class="rd-card"><div class="clabel">Resultado de contrapartida registrado</div>
+<div class="cval">${{ counterparty_total|floatformat:2 }}</div>
+<div class="csub">Respeta cuenta, símbolo y fechas; independiente del filtro de cargos. No es beneficio neto.</div></div>
+<!-- Period snapshot -->
 <div class="rd-period">
   <div class="rd-pcard">
     <div class="plabel">Today</div>
@@ -134,7 +141,7 @@
     <div class="cval" style="color:var(--bull);">${{ t_commission|floatformat:2 }}</div>
     <div class="csub">
       {% if grand_total %}
-      {{ t_commission|floatformat:1 }}% of total
+      {% widthratio t_commission grand_total 100 %}% of total
       {% endif %}
     </div>
   </div>
@@ -163,6 +170,13 @@
 <!-- Filters -->
 <form method="get" action="">
   <div class="rd-filters">
+    <label>Tipo de cuenta
+      <select name="account_scope">
+        {% for val, label in account_scopes %}
+        <option value="{{ val }}" {% if val == f_scope %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <label>Revenue Type
       <select name="revenue_type">
         <option value="">All Types</option>

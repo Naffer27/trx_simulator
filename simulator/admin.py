@@ -4578,6 +4578,15 @@ class BrokerLedgerAdmin(admin.ModelAdmin):
         from django.db.models.functions import TruncDay
         from django.utils import timezone
 
+        from .reporting_scope import scope_ledger, ACCOUNT_SCOPES
+        from django.core.exceptions import PermissionDenied
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        f_scope = request.GET.get("account_scope", "real")
+        if f_scope not in ACCOUNT_SCOPES:
+            f_scope = "real"
+        scoped = scope_ledger(BrokerLedger.objects.all(), f_scope)
+
         # ── GET filters ───────────────────────────────────────────────
         f_type   = request.GET.get("revenue_type", "").strip()
         f_symbol = request.GET.get("symbol", "").strip()
@@ -4589,21 +4598,26 @@ class BrokerLedgerAdmin(admin.ModelAdmin):
         # negative), not revenue, so it's excluded here to keep existing
         # totals unchanged (it is NOT selectable via f_type on this view
         # either — a dedicated counterparty PnL view is BOOK-03's job).
-        qs = BrokerLedger.objects.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
-        if f_type:
-            qs = qs.filter(revenue_type=f_type)
+        qs = scoped
         if f_symbol:
             qs = qs.filter(symbol=f_symbol)
         if f_from:
             try:
+                f_from = datetime.date.fromisoformat(f_from).isoformat()
                 qs = qs.filter(created_at__date__gte=f_from)
             except Exception:
                 f_from = ""
         if f_to:
             try:
+                f_to = datetime.date.fromisoformat(f_to).isoformat()
                 qs = qs.filter(created_at__date__lte=f_to)
             except Exception:
                 f_to = ""
+
+        counterparty_total = qs.filter(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL).aggregate(t=Sum("amount"))["t"] or 0
+        qs = qs.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
+        if f_type:
+            qs = qs.filter(revenue_type=f_type)
 
         def _f(v):
             return float(v or 0)
@@ -4619,12 +4633,12 @@ class BrokerLedgerAdmin(admin.ModelAdmin):
             row_count     = Count("id"),
         )
 
-        # ── Period snapshots (always global — unaffected by user filters) ─
+        # Period snapshots follow account scope, independently of other filters.
         now_dt    = timezone.now()
         today_s   = now_dt.date().isoformat()
         week_ago  = (now_dt - datetime.timedelta(days=7)).date().isoformat()
         month_ago = (now_dt - datetime.timedelta(days=30)).date().isoformat()
-        _base     = BrokerLedger.objects.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
+        _base     = scoped.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
         period    = {
             "today": _f(_base.filter(created_at__date=today_s).aggregate(t=Sum("amount"))["t"]),
             "week":  _f(_base.filter(created_at__date__gte=week_ago).aggregate(t=Sum("amount"))["t"]),
@@ -4692,6 +4706,10 @@ class BrokerLedgerAdmin(admin.ModelAdmin):
         context = dict(
             self.admin_site.each_context(request),
             title           = "Broker Revenue Dashboard",
+            f_scope         = f_scope,
+            account_scopes  = ACCOUNT_SCOPES.items(),
+            scope_label     = ACCOUNT_SCOPES[f_scope],
+            counterparty_total = counterparty_total,
             grand_total     = _f(totals["grand_total"]),
             t_commission    = _f(totals["commission"]),
             t_spread        = _f(totals["spread"]),

@@ -396,7 +396,18 @@ def _capital_flows_summary(*, period, start, end, now) -> CapitalFlowsSummary:
         deposits = deposits.filter(created_at__gte=p_start)
     if p_end is not None:
         deposits = deposits.filter(created_at__lte=p_end)
-    deposits_total = deposits.aggregate(t=Sum("amount_usd"))["t"] or _ZERO
+    # Legacy deposits and Luma use distinct writers. Count a Luma receipt only
+    # once, and exclude any quote linked to an already represented legacy deposit.
+    from .luma_models import LumaQuote
+    luma = LumaQuote.objects.filter(status="CREDITED", wallet_transaction__isnull=False)
+    luma = luma.filter(wallet_transaction__deposit__isnull=True)
+    if p_start is not None:
+        luma = luma.filter(credited_at__gte=p_start)
+    if p_end is not None:
+        luma = luma.filter(credited_at__lte=p_end)
+    deposits_total = (deposits.aggregate(t=Sum("amount_usd"))["t"] or _ZERO) + (
+        luma.aggregate(t=Sum("credit_usd"))["t"] or _ZERO)
+
 
     withdrawals = WithdrawalRequest.objects.filter(status=WithdrawalRequest.STATUS_COMPLETED)
     if p_start is not None:
@@ -408,7 +419,10 @@ def _capital_flows_summary(*, period, start, end, now) -> CapitalFlowsSummary:
     return CapitalFlowsSummary(
         deposits_total=deposits_total, withdrawals_total=withdrawals_total,
         coverage=CategoryCoverage(
-            COVERAGE_COMPLETE,
+            COVERAGE_PARTIAL,
+            "Legacy credited deposits plus Luma credited receipts linked to wallet entries; "
+            "Luma uses credit date, legacy flows use creation date. External treasury "
+            "and client liabilities have not been reconciled. "
             "Confirmed deposits and completed withdrawals, principal amount only — "
             "capital movement, never revenue. Kept structurally separate from every "
             "revenue/economics field in this module.",
