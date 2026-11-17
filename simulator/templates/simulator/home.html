@@ -448,7 +448,7 @@
        class="hx-acc {% if acc.id == account.id %}active{% endif %}">
       {% if acc.id == account.id %}<span class="hx-dot"></span>{% endif %}
       <span class="acc-pill-type type-{{ acc.account_type }}">{{ acc.account_type }}</span>
-      #{{ acc.id }} · {% if acc.tier %}{{ acc.tier }} — {% endif %}${{ acc.initial_balance|floatformat:0 }}
+      #{{ acc.id }} · {% if acc.tier %}{{ acc.tier }} — {% endif %}${{ acc.balance|floatformat:2 }}
     </a>
     {% endfor %}
     <a href="{% url 'simulator:create_account' %}" class="hx-acc hx-acc-new">+ {% ui "Abrir cuenta" %}</a>
