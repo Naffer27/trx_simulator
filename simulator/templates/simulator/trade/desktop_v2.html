@@ -152,7 +152,8 @@ window.MB_V2_BOOT = {
 };
 </script>
 <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
-<script>const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
+<script>window.MB_CRYPTO_ORDER_SPECS = {{ crypto_order_specs_json|default:"{}"|safe }};
+const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
 <script src="{% static 'simulator/trade/trading_core.js' %}"></script>
 <script src="{% static 'simulator/desktop_v2/adapter_ws.js' %}"></script>
 <script src="{% static 'simulator/desktop_v2/desktop-v2.js' %}"></script>

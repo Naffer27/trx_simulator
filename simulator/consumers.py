@@ -16,6 +16,7 @@ from .gold_demo_policy import gold_trading_allowed, gold_trading_for_account
 from .models import TradingAccount, Position, Trade, LedgerEntry, BrokerLedger, PendingOrder
 from .spread_engine import broker_price, calculate_spread_revenue, _get_config as _get_spread_config
 from .observability import security_log
+from . import crypto_runtime as crypto_terms
 from . import pricing_context as pricing_ctx
 from . import dynamic_spread
 from . import pnl_engine
@@ -193,6 +194,7 @@ def _compute_pretrade_margin_guard(
 
     required_margin, _margin_error_code = pnl_engine.calculate_required_margin(
         symbol, entry_px, qty, effective_lev, account_currency,
+        contract_size=spec_contract_size,
     )
     if required_margin is None:
         # Case C (Design Lock §H) — account currency matches neither
@@ -610,7 +612,7 @@ def _compute_atomic_open_guard(
 
 
 # ── ORDER-MANAGEMENT-V2A — pending-order trigger executor ───────────────────
-def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -> dict:
+def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *, execution_quote=None) -> dict:
     """
     The single authoritative pending-order trigger executor. Called from
     BOTH the live WS path (TradingConsumer._db_trigger_pending_order_atomic
@@ -749,10 +751,17 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
             return _reject("account_not_found", "Cuenta no encontrada")
 
         from django.conf import settings
-        _pending_fee_enabled = getattr(settings, 'PENDING_ORDER_SPREAD_FEE_ENABLED', False)
+        _pending_fee_enabled = getattr(settings, 'PENDING_ORDER_SPREAD_FEE_ENABLED', False) or bool(crypto_terms.opening_terms(account, symbol))
         _spread_fee_d = Decimal('0')
         _pending_pricing_context = None
-        if _pending_fee_enabled:
+        new_crypto_terms = crypto_terms.opening_terms(account, symbol)
+        if new_crypto_terms:
+            from .crypto_spread import opening_context
+            _pending_pricing_context = opening_context(account, symbol, execution_quote, side, execution_price)
+            _spread_fee_d = Decimal(str(calculate_spread_revenue(symbol,
+                qty * float(new_crypto_terms.contract_size) / get_spec(symbol).contract_size,
+                _pending_pricing_context['effective_spread_pips'])))
+        elif _pending_fee_enabled:
             from .opening_charges import pending_static_spread_charge
             _spread_fee_d, _pending_pricing_context = pending_static_spread_charge(
                 account, symbol, qty,
@@ -775,10 +784,11 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
         # daemon-triggered fill for the same account could theoretically
         # net differently if that in-memory override is active. DB is the
         # only truthful source available here.
+        incoming_terms = crypto_terms.opening_terms(account, symbol)
         existing = None
         if account.netting_mode:
             existing = next(
-                (p for p in open_positions if p.symbol == symbol and p.side == side.upper()),
+                (p for p in open_positions if p.symbol == symbol and p.side == side.upper() and crypto_terms.compatible(p, incoming_terms)),
                 None,
             )
         is_new_position = existing is None
@@ -795,6 +805,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
             _plev = max(1, min(account_lev, _pspec.max_leverage))
             _pmargin, _pmargin_error = pnl_engine.calculate_required_margin(
                 _p.symbol, float(_p.avg_price), float(_p.qty), _plev, account.currency,
+                contract_size=crypto_terms.contract(_p),
             )
             if _pmargin is None:
                 log.critical(
@@ -839,12 +850,13 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
             fresh_floating_pnl += pnl_engine.position_pnl_float(
                 _p.side.lower(), float(_p.avg_price), _close_px, float(_p.qty), _p.symbol,
                 account_currency=account.currency,
+                contract_size=crypto_terms.contract(_p),
             )
         fresh_equity = float(account.balance) + fresh_floating_pnl
 
         # 6 — the ONE authoritative validation, reused verbatim (see
         # docstring above).
-        _spec = get_spec(symbol)
+        _spec = crypto_terms.order_spec(account, symbol)
         from .risk_engine import get_or_create_risk_rule
         _rule = get_or_create_risk_rule(account)
         _account_snap = {
@@ -896,6 +908,8 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
         else:
             pos = Position.objects.create(
                 account_id=po.account_id, symbol=symbol, side=side.upper(),
+                execution_terms=incoming_terms.snapshot() if incoming_terms else None,
+                pricing_context=_pending_pricing_context,
                 qty=Decimal(str(qty)), avg_price=Decimal(str(execution_price)),
                 sl=Decimal(str(sl)) if sl is not None else None,
                 tp=Decimal(str(tp)) if tp is not None else None,
@@ -928,7 +942,9 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
         # 9 — opening commission and opt-in static spread fee.
         _cp_fields = _cp.resolve_commercial_pricing_fields(account)
         _profile = _cp.build_commercial_pricing_profile(_cp_fields, symbol)
-        if _profile.commission_per_lot > 0:
+        if incoming_terms:
+            _commission = incoming_terms.commission(qty, execution_price)
+        elif _profile.commission_per_lot > 0:
             _commission = round(qty * _profile.commission_per_lot, 2)
         elif _profile.commission_pct > 0:
             _notional = qty * execution_price * _spec.contract_size
@@ -971,6 +987,8 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float) -
                         meta={"side": side, "db_pos_id": position_id, "pending_order_id": po.id},
                     )
             except Exception as _bl_exc:
+                if incoming_terms:
+                    raise
                 log.warning("[pending_trigger] broker_ledger commission insert failed pos=%s: %s", position_id, _bl_exc)
 
         if _spread_fee_d > 0:
@@ -1719,6 +1737,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
             min_spread_override=profile.min_spread_pips, max_spread_override=profile.max_spread_pips,
             dynamic_inputs=dynamic_inputs,
         )
+        crypto_context = None
+        if crypto_terms.opening_terms(self.account, symbol) and source and source != 'sim':
+            from .crypto_spread import quote_context
+            crypto_context = quote_context(symbol,
+                {'bid': raw_bid, 'ask': raw_ask, 'time': ts, 'source': source},
+                self.account.get('commercial_pricing_fields') or {}, _get_spread_config(symbol))
+            bid, ask = crypto_context['executable_bid'], crypto_context['executable_ask']
         self.set_state(symbol, bid, ask, mid)
         # SPREAD-02 — retain the raw (pre-markup) tick for pricing-context
         # capture at the next open/close. Does not affect broker_price(),
@@ -1734,6 +1759,12 @@ class TradingConsumer(AsyncWebsocketConsumer):
         self._pricing_snapshot_state[symbol] = pricing_ctx.tick_pricing_snapshot(
             symbol, profile, dynamic_inputs=dynamic_inputs,
         )
+        if crypto_context is not None:
+            self._pricing_snapshot_state[symbol] = {
+                **crypto_context,
+                'effective_before_bounds': crypto_context['effective_spread_pips_pre_clamp'],
+                'effective_after_bounds': crypto_context['effective_spread_pips'],
+            }
         await self.send_json({"type": "tick", "symbol": symbol, "bid": bid, "ask": ask, "time": ts, "source": source})
         # MASSIVE-CRYPTO-TRADE-CANDLES-01 — crypto candles are built
         # exclusively from Massive trades now (price_trade(), fed by the
@@ -2420,7 +2451,15 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # _order_close() (O.6c-1w): reject before the rate limiter,
         # margin guard, risk engine, or DB. Zero Position, zero Trade,
         # zero LedgerEntry, zero balance/margin change.
+        execution_quote = None
         raw_exec_px = self._raw_exec_price(sym, side)
+        if crypto_terms.opening_terms(self.account, sym):
+            q = self._feed.get_validated_quote(sym)
+            if q is not None and q.source != 'sim':
+                execution_quote = {'bid': q.bid, 'ask': q.ask, 'time': q.timestamp, 'source': q.source}
+                raw_exec_px = q.ask if side == 'buy' else q.bid
+            else:
+                raw_exec_px = None
         if raw_exec_px is None:
             await self.send_json({
                 "type": "error", "code": "price_unavailable",
@@ -2452,7 +2491,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # Phase 6B.1 — per-product margin guard (snapshot-based, pure, no DB)
         eq_now = self.account["balance"] + self._unrealized_pnl_total()
         mg_now = self._margin_used_total()
-        _spec  = get_spec(sym)
+        _spec  = crypto_terms.order_spec(self.account, sym)
         _guard_ok, _guard_code, _guard_msg, _guard_details = _compute_pretrade_margin_guard(
             sym, qty, raw_exec_px, eq_now, mg_now,
             self.account, _spec.max_leverage, _spec.contract_size,
@@ -2539,7 +2578,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         try:
             result = await self._db_open_position_atomic(
                 sym, side, qty, px_exec, sl, tp, commission, new_balance,
-                pricing_context=pricing_context,
+                pricing_context=pricing_context, execution_quote=execution_quote,
             )
         except Exception as exc:
             log.error("[order_new] DB open failed for %s %s: %s", side, sym, exc, exc_info=True)
@@ -3279,7 +3318,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             await self.send_json({"type": "error_pending", "code": "close_only", "message": "solo_se_permiten_cierres_en_este_momento"})
             return
 
-        _spec = get_spec(sym)
+        _spec = crypto_terms.order_spec(self.account, sym)
         _lot_ok, _lot_code = _check_lot_size(qty, _spec)
         if not _lot_ok:
             await self.send_json({"type": "error_pending", "code": _lot_code, "message": _lot_code})
@@ -3520,7 +3559,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             side = p["side"].lower()
             execution_price = raw_ask if side == "buy" else raw_bid
             try:
-                result = await self._db_trigger_pending_order_atomic(p["id"], execution_price)
+                result = await self._db_trigger_pending_order_atomic(p["id"], execution_price, execution_quote={"bid": raw_bid, "ask": raw_ask, "time": time.time(), "source": "validated_live"})
             except Exception as exc:
                 log.error("[pending_trigger] live trigger FAILED pending_order_id=%s: %s",
                           p["id"], exc, exc_info=True)
@@ -3541,8 +3580,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
         await self._refresh_and_send_pending_orders()
 
     @database_sync_to_async
-    def _db_trigger_pending_order_atomic(self, pending_order_id: int, execution_price: float) -> dict:
-        return _trigger_pending_order_core(pending_order_id, execution_price)
+    def _db_trigger_pending_order_atomic(self, pending_order_id: int, execution_price: float, execution_quote=None) -> dict:
+        return _trigger_pending_order_core(pending_order_id, execution_price, execution_quote=execution_quote)
 
     async def _refresh_and_send_pending_orders(self):
         if not self._db_account_id:
@@ -3612,6 +3651,9 @@ class TradingConsumer(AsyncWebsocketConsumer):
         spec.commission_pct, matching the original pre-SPREAD-04 behavior
         for accounts with no resolvable commercial policy at all."""
         from . import commercial_pricing
+        terms = crypto_terms.opening_terms(self.account, symbol)
+        if terms:
+            return float(terms.commission(qty, price))
         profile = self._resolve_commercial_pricing_profile(symbol)
         if profile.commission_per_lot > 0:
             return round(qty * profile.commission_per_lot, 2)
@@ -3626,10 +3668,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
         return 0.0
 
     def min_qty_for(self, symbol: str) -> float:
-        return get_spec(symbol).min_lot
+        return crypto_terms.order_spec(self.account, symbol).min_lot
 
     def _pretrade_check(self, symbol, side, qty):
-        spec = get_spec(symbol)
+        spec = crypto_terms.order_spec(self.account, symbol)
         ok, code = _check_lot_size(qty, spec)
         if not ok:
             return False, code
@@ -3649,6 +3691,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # symbol is Case A or B.
         est_margin, _margin_error_code = pnl_engine.calculate_required_margin(
             symbol, entry_px, qty, lev, self.account.get("currency", "USD"),
+            contract_size=spec.contract_size,
         )
         if est_margin is None:
             log.error(
@@ -3665,7 +3708,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
     def _open_or_update_position(self, symbol, side, qty, fill_px, sl=None, tp=None, position_id=None):
         dec = step_decimals_for(symbol)[1]
         for pos in self._positions:
-            if pos["symbol"]==symbol and pos["side"]==side:
+            if pos["symbol"]==symbol and pos["side"]==side and crypto_terms.compatible(pos, crypto_terms.opening_terms(self.account, symbol)):
                 new_qty = pos["qty"] + qty
                 pos["avg"] = round(((pos["avg"]*pos["qty"])+(fill_px*qty))/new_qty, dec)
                 pos["qty"] = new_qty
@@ -3674,13 +3717,17 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 return
         self._positions.append({"id":position_id or self._order_seq, "symbol":symbol,"side":side,
                                 "qty":qty,"avg":round(fill_px,dec),"sl":sl,"tp":tp,
-                                "opened_at":int(time.time())})
+                                "opened_at":int(time.time()),
+                                "execution_terms": (crypto_terms.opening_terms(self.account, symbol).snapshot()
+                                    if crypto_terms.opening_terms(self.account, symbol) else None)})
 
     def _create_position(self, symbol, side, qty, fill_px, sl=None, tp=None, position_id=None):
         dec = step_decimals_for(symbol)[1]
         self._positions.append({"id":position_id or self._order_seq, "symbol":symbol,"side":side,
                                 "qty":qty,"avg":round(fill_px,dec),"sl":sl,"tp":tp,
-                                "opened_at":int(time.time())})
+                                "opened_at":int(time.time()),
+                                "execution_terms": (crypto_terms.opening_terms(self.account, symbol).snapshot()
+                                    if crypto_terms.opening_terms(self.account, symbol) else None)})
 
     def _positions_snapshot(self):
         """MARGIN-02 — includes backend-authoritative pnl (account currency,
@@ -3700,6 +3747,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         out = []
         for p in self._positions:
             d = dict(p)
+            d["contract_size"] = crypto_terms.contract(p)
             try:
                 px = self._feed_close_price(p["symbol"], p["side"])
                 d["pnl"] = round(self._unrealized_pnl_for(p, px), 2) if px is not None else None
@@ -3776,6 +3824,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         return pnl_engine.position_pnl_float(
             pos["side"], pos["avg"], close_px, pos["qty"], pos["symbol"],
             account_currency=self.account.get("currency", "USD"),
+            contract_size=crypto_terms.contract(pos),
         )
 
     def _realized_pnl_for(self, pos, close_price): return self._unrealized_pnl_for(pos, close_price)
@@ -3799,6 +3848,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             lev = max(1, min(account_lev, spec.max_leverage))
             margin, error_code = pnl_engine.calculate_required_margin(
                 p["symbol"], p["avg"], p["qty"], lev, account_currency,
+                contract_size=crypto_terms.contract(p),
             )
             if margin is None:
                 # Unreachable today (no open position can exist for a
@@ -4563,6 +4613,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 "qty":float(it["qty"]), "avg":float(it["avg_price"]),
                 "sl":it.get("sl"), "tp":it.get("tp"),
                 "opened_at":it.get("opened_ts", int(time.time())),
+                "execution_terms": it.get("execution_terms"),
             })
         if self._positions:
             self._order_seq = max(int(p["id"]) for p in self._positions) + 1
@@ -4715,6 +4766,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 "sl": float(p.sl) if p.sl is not None else None,
                 "tp": float(p.tp) if p.tp is not None else None,
                 "opened_ts": int(p.opened_at.timestamp()),
+                "execution_terms": p.execution_terms,
             })
         return out
 
@@ -4866,7 +4918,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _db_open_position_atomic(self, symbol: str, side: str, qty: float, price: float,
                                   sl, tp, commission: float, new_balance: float,
-                                  pricing_context: dict | None = None) -> dict:
+                                  pricing_context: dict | None = None, execution_quote=None) -> dict:
         """DB-first order open (Phase 1A / PANEL-02).
 
         Atomically: lock every open Position for this account + the account
@@ -5031,10 +5083,14 @@ class TradingConsumer(AsyncWebsocketConsumer):
             # "projected merged margin" formula is needed — the plain
             # additive required_margin/fresh_margin_used sum below is
             # already exact for both the merge and the new-position case.
+            incoming_terms = crypto_terms.opening_terms(account, symbol)
+            if incoming_terms:
+                from .crypto_spread import opening_context
+                pricing_context = opening_context(account, symbol, execution_quote, side, price)
             existing = None
             if self.account.get("netting_mode"):
                 existing = next(
-                    (p for p in open_positions if p.symbol == symbol and p.side == side.upper()),
+                    (p for p in open_positions if p.symbol == symbol and p.side == side.upper() and crypto_terms.compatible(p, incoming_terms)),
                     None,
                 )
             is_new_position = existing is None
@@ -5054,6 +5110,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 _plev = max(1, min(account_lev, _pspec.max_leverage))
                 _pmargin, _pmargin_error = pnl_engine.calculate_required_margin(
                     _p.symbol, float(_p.avg_price), float(_p.qty), _plev, account.currency,
+                    contract_size=crypto_terms.contract(_p),
                 )
                 if _pmargin is None:
                     # Unreachable today — see _margin_used_total()'s
@@ -5165,13 +5222,14 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 fresh_floating_pnl += pnl_engine.position_pnl_float(
                     _p.side.lower(), float(_p.avg_price), _close_px, float(_p.qty), _p.symbol,
                     account_currency=account.currency,
+                    contract_size=crypto_terms.contract(_p),
                 )
             fresh_equity = float(account.balance) + fresh_floating_pnl
 
             # 8. Authoritative validation — the ONE place this order can be
             # accepted or rejected. See _compute_atomic_open_guard's
             # docstring for the full rationale.
-            _spec = get_spec(symbol)
+            _spec = crypto_terms.order_spec(account, symbol)
             _account_snap = {
                 "leverage":          self.account.get("leverage", 50),
                 "allowed_symbols":   self.account.get("allowed_symbols"),
@@ -5289,6 +5347,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     avg_price=Decimal(str(price)),
                     sl=Decimal(str(sl)) if sl is not None else None,
                     tp=Decimal(str(tp)) if tp is not None else None,
+                    execution_terms=incoming_terms.snapshot() if incoming_terms else None,
                     pricing_context=pricing_context,
                 )
                 position_id = pos.id
@@ -5387,6 +5446,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
                         position_id, merged, _routing_exc,
                     )
 
+            if incoming_terms:
+                commission = incoming_terms.commission(qty, price)
             _commission_d = Decimal(str(commission)) if commission and commission > 0 else Decimal("0")
 
             # O.6c-1aa — EXPLICIT SPREAD FEE. Computed BEFORE any balance
@@ -5456,7 +5517,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     _effective_pips = 0.0
                 _base_pips   = pricing_context.get("base_spread_pips") or 0.0
                 _markup_pips = pricing_context.get("account_markup_pips") or 0.0
-            _spread_rev     = calculate_spread_revenue(symbol, float(qty), _effective_pips) if _effective_pips > 0 else 0.0
+            _spread_rev     = calculate_spread_revenue(symbol, float(qty) * _spec.contract_size / get_spec(symbol).contract_size, _effective_pips) if _effective_pips > 0 else 0.0
             _spread_fee_d   = Decimal(str(_spread_rev)) if _spread_rev > 0 else Decimal("0")
 
             # Authoritative balance: deduct commission AND the explicit
@@ -5547,6 +5608,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
                             meta={"side": side, "db_pos_id": position_id},
                         )
                 except Exception as _bl_exc:
+                    if incoming_terms:
+                        raise
                     log.warning("[broker_ledger] commission insert failed pos=%s: %s", position_id, _bl_exc)
 
             if _spread_fee_d > 0:
@@ -5627,6 +5690,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
                                   "(base=%.4f markup=%.4f) rev=%.6f",
                                   position_id, symbol, _effective_pips, _base_pips, _markup_pips, _spread_rev)
                 except Exception as _sp_exc:
+                    if incoming_terms:
+                        raise
                     log.warning("[broker_ledger] spread insert failed pos=%s: %s", position_id, _sp_exc)
 
             if _commission_d > 0 or _spread_fee_d > 0:
@@ -5854,6 +5919,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _authoritative_pnl_result = pnl_engine.calculate_position_pnl(
                 pos_mem["side"], pos.avg_price, close_px, close_qty_d, pos_mem["symbol"],
                 account_currency=self.account.get("currency", "USD"),
+                contract_size=crypto_terms.contract(pos),
             )
             if _authoritative_pnl_result.pnl_account is None:
                 # Fail-closed — same contract pnl_engine already requires
@@ -5870,6 +5936,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 return {"ok": False, "code": _authoritative_pnl_result.error_code or "pnl_conversion_unsupported",
                         "message": "No se pudo calcular el PnL de forma segura."}
             realized_pnl = float(_authoritative_pnl_result.pnl_account)
+            _closing_fee = crypto_terms.close_fee(pos, close_qty_d, close_px)
 
             # ACCOUNT-02 — derive balance_after from the FRESH, locked
             # _acct_row read + realized_pnl — never from new_balance/
@@ -5891,7 +5958,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _remaining_floating = _ne - _nb
 
             _fresh_balance_after = (
-                _acct_row.balance + Decimal(str(realized_pnl)) if _acct_row is not None else _nb
+                _acct_row.balance + Decimal(str(realized_pnl)) - _closing_fee if _acct_row is not None else _nb - _closing_fee
             )
 
             trade_type = str(pos_mem.get("side", "")).upper()
@@ -5935,6 +6002,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 profit_loss=Decimal(str(realized_pnl)),
                 opened_at=datetime.fromtimestamp(int(pos_mem.get("opened_at", time.time())), tz=dt_timezone.utc),
                 closed_at=_closed_at,
+                execution_terms=pos.execution_terms,
                 pricing_context_open=pos.pricing_context,
                 pricing_context_close=pricing_context_close,
                 pnl_conversion=_pnl_conversion,
@@ -5950,10 +6018,12 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 account_id=self._db_account_id,
                 event_type=LedgerEntry.EV_REALIZED,
                 amount=Decimal(str(realized_pnl)),
-                balance_after=_safe_balance,
+                balance_after=_safe_balance + _closing_fee,
                 meta={"symbol": pos_mem["symbol"], "side": pos_mem["side"],
                       "reason": reason, "trade_id": trade.id},
             )
+
+            crypto_terms.record_close_fee(trade.account_id, trade, _closing_fee, _safe_balance)
 
             # BOOK-02 — broker's B-Book counterparty result for this same
             # Trade, same transaction. See simulator/broker_ledger.py.

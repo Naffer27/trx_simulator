@@ -1695,7 +1695,8 @@
      contract_size_json que desktop_v2.html, de la misma vista. Solo para
      la estimación INFORMATIVA de riesgo/ganancia en TP/SL; el P&L real de
      las posiciones sigue viniendo del motor (pos.pnl). -->
-<script>const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
+<script>window.MB_CRYPTO_ORDER_SPECS = {{ crypto_order_specs_json|default:"{}"|safe }};
+const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
 <script src="{% static 'simulator/trade/trading_core.js' %}"></script>
 
 <!-- PRE-VPS-POLISH-03C.2.1 — same boot-config bridge pattern as

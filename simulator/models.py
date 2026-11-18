@@ -301,6 +301,7 @@ class Position(models.Model):
     # doesn't cover — see docs). Copied verbatim into Trade.pricing_context_open
     # at close time; never recomputed.
     pricing_context = models.JSONField(null=True, blank=True)
+    execution_terms = models.JSONField(null=True, blank=True, editable=False)
 
     # BOOK-04b — the PRINCIPAL routing decision: the one taken when this
     # Position was created for the very first time. Never overwritten by
@@ -546,6 +547,7 @@ class Trade(models.Model):
     # alter it); close is captured fresh with the tick used for exit_price.
     # null on both = this Trade was created by a path SPREAD-02 doesn't
     # cover (see docs/PRICING_CONTEXT.md) or is a historical row.
+    execution_terms = models.JSONField(null=True, blank=True, editable=False)
     pricing_context_open  = models.JSONField(null=True, blank=True)
     pricing_context_close = models.JSONField(null=True, blank=True)
 

@@ -105,6 +105,7 @@ exact formula (entry avg_price, per-position leverage cap) — read-only
 here, the real margin calculation in consumers.py is not touched.
 """
 
+from . import crypto_runtime as crypto_terms
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -423,7 +424,7 @@ def calculate_broker_exposure(
     for pos in positions:
         sym = pos.symbol
         spec = specs.get(sym)
-        contract_size = _d(spec.contract_size) if spec is not None else Decimal("1")
+        contract_size = _d(crypto_terms.contract(pos)) if spec is not None else Decimal("1")
         qty = _d(pos.qty)
         avg_price = _d(pos.avg_price)
         side = pos.side
@@ -504,6 +505,7 @@ def calculate_broker_exposure(
         account_currency = getattr(acc, "currency", "USD") or "USD"
         pnl_result = pnl_engine.calculate_position_pnl(
             side, avg_price, price, qty, sym, account_currency=account_currency,
+            contract_size=crypto_terms.contract(pos),
         )
         upnl = pnl_result.pnl_account if pnl_result.pnl_account is not None else _ZERO
         sb.trader_unrealized_pnl += upnl

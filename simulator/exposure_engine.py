@@ -9,6 +9,7 @@ This module analyzes the BROKER's aggregated book.
 All functions are synchronous — safe to call from Django views/admin.
 """
 
+from . import crypto_runtime as crypto_terms
 import json
 import logging
 import urllib.request
@@ -174,11 +175,12 @@ def compute_live_analytics() -> dict:
         price     = prices.get(sym, 1.0)
         qty       = float(pos.qty)
         entry     = float(pos.avg_price)
-        cs        = _contract_size(sym)
+        cs        = crypto_terms.contract(pos)
         notional  = qty * price * cs
         account_currency = getattr(pos.account, "currency", "USD") or "USD"
         upnl = pnl_engine.position_pnl_float(
             pos.side, entry, price, qty, sym, account_currency=account_currency,
+            contract_size=crypto_terms.contract(pos),
         )
 
         # Trader intelligence

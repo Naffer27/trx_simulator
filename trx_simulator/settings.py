@@ -1235,3 +1235,6 @@ LUMA_WEBHOOK_SECRET = os.getenv('LUMA_WEBHOOK_SECRET', '')
 LUMA_PROJECT_SLUG = os.getenv('LUMA_PROJECT_SLUG', '')
 LUMA_USD_PER_USDT = os.getenv('LUMA_USD_PER_USDT', '0')
 LUMA_FEE_PERCENT = os.getenv('LUMA_FEE_PERCENT', '-1')
+
+# New crypto positions opt in explicitly; historical snapshots are never changed.
+CRYPTO_SPOT_TERMS_V2_ENABLED = os.getenv("CRYPTO_SPOT_TERMS_V2_ENABLED", "false").lower() == "true"

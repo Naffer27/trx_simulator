@@ -7,6 +7,7 @@ Layers:
   Phase 2A price helpers (_read_cached_price, test_price_cache_read) — read-only Redis.
   Phase 2A execution daemon (scan_positions) — added in Step 3, writes Trades/Ledger.
 """
+from . import crypto_runtime as crypto_terms
 import logging
 from celery import shared_task
 from django.conf import settings
@@ -650,6 +651,7 @@ def _close_position_sync(
         _authoritative_pnl_result = _pnl_engine_authoritative.calculate_position_pnl(
             pos_mem["side"], pos.avg_price, close_px, close_qty_d, pos_mem["symbol"],
             account_currency=account_currency,
+            contract_size=crypto_terms.contract(pos),
         )
         if _authoritative_pnl_result.pnl_account is None:
             logger.critical(
@@ -660,6 +662,7 @@ def _close_position_sync(
             return {"ok": False, "code": _authoritative_pnl_result.error_code or "pnl_conversion_unsupported",
                     "message": "No se pudo calcular el PnL de forma segura."}
         realized_pnl = float(_authoritative_pnl_result.pnl_account)
+        _closing_fee = crypto_terms.close_fee(pos, close_qty_d, close_px)
 
         # ACCOUNT-02 — derive balance_after from the FRESH, locked
         # _acct_row read + realized_pnl — never from new_balance (a
@@ -678,7 +681,7 @@ def _close_position_sync(
         _remaining_floating = _ne - _nb
 
         _fresh_balance_after = (
-            _acct_row.balance + Decimal(str(realized_pnl)) if _acct_row is not None else _nb
+            _acct_row.balance + Decimal(str(realized_pnl)) - _closing_fee if _acct_row is not None else _nb - _closing_fee
         )
 
         trade_type = str(pos_mem.get("side", "")).upper()
@@ -719,6 +722,7 @@ def _close_position_sync(
             profit_loss   = Decimal(str(realized_pnl)),
             opened_at     = _dt.fromtimestamp(int(pos_mem.get("opened_at", _time.time())), tz=_dt_tz.utc),
             closed_at     = _closed_at,
+            execution_terms = pos.execution_terms,
             pricing_context_open  = pos.pricing_context,
             pricing_context_close = pricing_context,
             pnl_conversion         = _pnl_conversion,
@@ -732,10 +736,12 @@ def _close_position_sync(
             account_id    = account_id,
             event_type    = LedgerEntry.EV_REALIZED,
             amount        = Decimal(str(realized_pnl)),
-            balance_after = _safe_balance,
+            balance_after = _safe_balance + _closing_fee,
             meta          = {"symbol": pos_mem["symbol"], "side": pos_mem["side"],
                              "reason": reason, "trade_id": trade.id},
         )
+
+        crypto_terms.record_close_fee(trade.account_id, trade, _closing_fee, _safe_balance)
 
         # BOOK-02 — broker's B-Book counterparty result for this same
         # Trade, same transaction. See simulator/broker_ledger.py.
@@ -1022,6 +1028,7 @@ def _compute_offline_equity_margin(pos_list: list, prices: dict, account) -> tup
         # never converted to account_currency before this block).
         fp = pnl_engine.position_pnl_float(
             pos.side, avg, close_px, qty, pos.symbol, account_currency=account_currency,
+            contract_size=crypto_terms.contract(pos),
         )
 
         total_floating     += fp
@@ -1035,6 +1042,7 @@ def _compute_offline_equity_margin(pos_list: list, prices: dict, account) -> tup
         lev = max(1, min(account_lev, spec.max_leverage))
         pos_margin, pos_margin_error = pnl_engine.calculate_required_margin(
             pos.symbol, avg, qty, lev, account_currency,
+            contract_size=crypto_terms.contract(pos),
         )
         if pos_margin is None:
             # Unreachable today (every enabled symbol is Case A or B) —
@@ -1124,6 +1132,7 @@ def _daemon_close_all(
         # WS path, so the daemon's realized PnL can never diverge from it.
         realized = pnl_engine.position_pnl_float(
             pos.side, avg, close_px_r, qty, pos.symbol, account_currency=account_currency,
+            contract_size=crypto_terms.contract(pos),
         )
         realized = round(realized, 8)
 
@@ -1408,6 +1417,7 @@ def scan_positions_task(self) -> dict:
             realized = _pnl_engine.position_pnl_float(
                 side, float(pos.avg_price), close_px_r, float(pos.qty), pos.symbol,
                 account_currency=getattr(account, "currency", "USD") or "USD",
+                contract_size=crypto_terms.contract(pos),
             )
             realized = round(realized, 8)
 
@@ -1603,7 +1613,7 @@ def scan_pending_orders_task(self) -> dict:
 
         execution_price = ask if po.side == "BUY" else bid
         try:
-            result = _trigger_pending_order_core(po.id, execution_price)
+            result = _trigger_pending_order_core(po.id, execution_price, execution_quote={"bid": bid, "ask": ask, "time": __import__("time").time(), "source": "validated_cache"})
         except Exception as exc:
             logger.error("[pending_daemon] trigger failed pending_order_id=%s: %s",
                          po.id, exc, exc_info=True)

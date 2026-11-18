@@ -254,6 +254,7 @@ def calculate_position_pnl(
     quantity,
     symbol: str,
     account_currency: str = "USD",
+    *, contract_size=None,
 ) -> PositionPnLResult:
     """
     The single entry point every real PnL path should call. Pure, DB-free:
@@ -278,7 +279,7 @@ def calculate_position_pnl(
         spec = get_spec(canonical)
         profile = profile_from_symbol_spec(spec)
 
-        pnl_quote = calculate_quote_pnl(side, entry_price, close_price, quantity, spec.contract_size)
+        pnl_quote = calculate_quote_pnl(side, entry_price, close_price, quantity, spec.contract_size if contract_size is None else contract_size)
 
         return convert_pnl_to_account_currency(
             pnl_quote, profile.base_currency, profile.quote_currency, account_currency,
@@ -303,6 +304,7 @@ def position_pnl_float(
     quantity,
     symbol: str,
     account_currency: str = "USD",
+    *, contract_size=None,
 ) -> float:
     """
     Thin convenience wrapper around calculate_position_pnl() returning a
@@ -320,7 +322,7 @@ def position_pnl_float(
     (reject the position, halt the account, etc.); this block's scope is
     the currently-live USD/JPY bug, which this branch never reaches.
     """
-    result = calculate_position_pnl(side, entry_price, close_price, quantity, symbol, account_currency)
+    result = calculate_position_pnl(side, entry_price, close_price, quantity, symbol, account_currency, contract_size=contract_size)
     if not result.converted or result.pnl_account is None:
         logger.critical(
             "[pnl_engine] event=pnl_conversion_unsupported symbol=%s account_currency=%s "
@@ -398,6 +400,7 @@ def calculate_margin_notional_account_currency(
     price,
     quantity,
     account_currency: str = "USD",
+    *, contract_size=None,
 ) -> MarginNotionalResult:
     """
     FIX-USDJPY-MARGIN-01-B — the single entry point every real margin
@@ -427,7 +430,9 @@ def calculate_margin_notional_account_currency(
 
         price_d = _to_decimal(price)
         qty_d = _to_decimal(quantity)
-        cs_d = _to_decimal(spec.contract_size)
+        cs_d = _to_decimal(spec.contract_size if contract_size is None else contract_size)
+        if not cs_d.is_finite() or cs_d <= 0:
+            raise ValueError("Invalid contract size")
         notional_quote = abs(price_d * qty_d * cs_d)
 
         result = convert_pnl_to_account_currency(
@@ -466,6 +471,7 @@ def calculate_required_margin(
     quantity,
     effective_leverage,
     account_currency: str = "USD",
+    *, contract_size=None,
 ):
     """
     FIX-USDJPY-MARGIN-01-B — thin convenience wrapper around
@@ -484,7 +490,7 @@ def calculate_required_margin(
     never assume 1:1, never fall back to the un-converted quote-currency
     notional.
     """
-    result = calculate_margin_notional_account_currency(symbol, price, quantity, account_currency)
+    result = calculate_margin_notional_account_currency(symbol, price, quantity, account_currency, contract_size=contract_size)
     if not result.converted or result.notional_account is None:
         return None, (result.error_code or ERROR_NO_CONVERSION_RATE)
     lev = max(1, int(effective_leverage))

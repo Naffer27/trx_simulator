@@ -1,4 +1,5 @@
 # simulator/views.py
+from . import crypto_runtime as crypto_terms
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 from django.shortcuts import render, redirect, get_object_or_404
@@ -404,7 +405,7 @@ def trading_dashboard(request, account_id=None):
     # frontend table carried, and no future symbol addition needs this
     # file touched again.
     contract_size_json = json.dumps(
-        {sp.symbol: sp.contract_size for sp in _get_all_specs()}
+        {sp.symbol: crypto_terms.order_spec(account, sp.symbol).contract_size for sp in _get_all_specs()}
     )
 
     # PRE-VPS-POLISH-03C.2.3 — Mobile's symbol watchlist/selector needs a
@@ -629,6 +630,8 @@ def trading_dashboard(request, account_id=None):
         'equity_curve':          equity_curve,
         'equity_curve_json':     equity_curve_json,
         'contract_size_json':    contract_size_json,
+        'crypto_order_specs_json': json.dumps({symbol: {'min': 0.01, 'step': 0.01, 'dec': 2}
+            for symbol in ('BTCUSD', 'ETHUSD') if crypto_terms.opening_terms(account, symbol)}),
         'mobile_allowed_symbols_json': mobile_allowed_symbols_json,
         'gold_demo_enabled': gold_demo_enabled,
         'trader_score':          trader_score,
@@ -772,6 +775,7 @@ def _home_total_margin(account, positions):
         effective_lev = max(1, min(account_lev, spec.max_leverage))
         margin, _err = pnl_engine.calculate_required_margin(
             p.symbol, p.avg_price, p.qty, effective_lev, account.currency,
+            contract_size=crypto_terms.contract(p),
         )
         if margin is not None:
             total += margin

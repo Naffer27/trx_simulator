@@ -184,7 +184,8 @@ def evaluate_position_risk(account, symbol: str, lot_size: float,
         except KeyError:
             price = 1.0
     try:
-        sym_spec = _get_sym_spec(symbol)
+        from .crypto_runtime import order_spec
+        sym_spec = order_spec(account, symbol)
         if price <= 0:
             price = sym_spec.base_price
     except KeyError:
@@ -209,6 +210,7 @@ def evaluate_position_risk(account, symbol: str, lot_size: float,
     account_currency = getattr(account, "currency", None) or "USD"
     new_margin, _margin_error_code = _pnl_engine.calculate_required_margin(
         symbol, price, lot_size, effective_leverage, account_currency,
+        contract_size=contract_size,
     )
     if new_margin is None:
         # Unreachable today (every enabled symbol is Case A or B) — see

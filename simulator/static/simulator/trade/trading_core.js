@@ -77,11 +77,16 @@ const LOT_SPECS = {
   "XAG/USD": {step:0.01,  min:0.01,  dec:2},
   "XAU/USD": {step:0.01,  min:0.01,  dec:2},
 };
-function getLotStep(sym)    { return (LOT_SPECS[sym]||{step:0.01}).step; }
-function getLotMin(sym)     { return (LOT_SPECS[sym]||{min:0.01}).min; }
-function getLotDecimals(sym){ return (LOT_SPECS[sym]||{dec:2}).dec; }
+function cryptoLotSpec(sym){
+  return typeof window !== 'undefined' && window.MB_CRYPTO_ORDER_SPECS
+    ? window.MB_CRYPTO_ORDER_SPECS[sym] : null;
+}
+function getLotStep(sym)    { return (cryptoLotSpec(sym)||LOT_SPECS[sym]||{step:0.01}).step; }
+function getLotMin(sym)     { return (cryptoLotSpec(sym)||LOT_SPECS[sym]||{min:0.01}).min; }
+function getLotDecimals(sym){ return (cryptoLotSpec(sym)||LOT_SPECS[sym]||{dec:2}).dec; }
 /* PANEL-04 — per-symbol qty label text only; does not touch backend units/formulas */
 function getQtyLabel(sym){
+  if(cryptoLotSpec(sym)) return 'Volume (Lots)';
   if(sym==='BTCUSD') return 'Volume (BTC)';
   if(sym==='ETHUSD') return 'Volume (ETH)';
   return 'Volume (Lots)';
@@ -114,8 +119,8 @@ const ACCOUNT_CURRENCY_FALLBACK = "USD"; // every TradingAccount in this system 
 /* Conversion-aware raw calc — used only when no backend pos.pnl is
    available (e.g. chart-line labels, which aren't backed by a positions
    snapshot entry). Mirrors pnl_engine.py's two supported modes. */
-function computeRawPnL(symbol, side, entry, qty, px){
-  const cs=getContractSize(symbol||'');
+function computeRawPnL(symbol, side, entry, qty, px, contractSize){
+  const cs=contractSize ?? getContractSize(symbol||'');
   const raw=String(side||'buy').toLowerCase()==='buy'?(px-entry)*qty*cs:(entry-px)*qty*cs;
   const quoteCcy=QUOTE_CURRENCY[symbol||'']||'USD';
   if(quoteCcy===ACCOUNT_CURRENCY_FALLBACK) return raw;
@@ -124,7 +129,7 @@ function computeRawPnL(symbol, side, entry, qty, px){
 }
 function computePositionPnL(pos, px){
   if(pos.pnl!=null && isFinite(Number(pos.pnl))) return Number(pos.pnl);
-  return computeRawPnL(pos.symbol, pos.side, Number(pos.avg??0), Number(pos.qty??1), px);
+  return computeRawPnL(pos.symbol, pos.side, Number(pos.avg??0), Number(pos.qty??1), px, pos.contract_size);
 }
 
 function normalizeLot(sym, v){

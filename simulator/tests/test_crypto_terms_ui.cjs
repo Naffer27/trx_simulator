@@ -1,0 +1,16 @@
+const {readFileSync}=require('node:fs');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const source=readFileSync('simulator/static/simulator/trade/trading_core.js','utf8');
+const c=vm.createContext({window:{MB_CRYPTO_ORDER_SPECS:{BTCUSD:{min:.01,step:.01,dec:2},ETHUSD:{min:.01,step:.01,dec:2}}}});
+vm.runInContext('const CONTRACT_SIZE={BTCUSD:1,ETHUSD:20};\n'+source,c);
+assert.equal(vm.runInContext("getLotMin('BTCUSD')",c),.01);
+assert.equal(vm.runInContext("getLotStep('BTCUSD')",c),.01);
+assert.equal(vm.runInContext("getQtyLabel('ETHUSD')",c),'Volume (Lots)');
+assert.equal(vm.runInContext("computePositionPnL({symbol:'ETHUSD',side:'buy',avg:1800,qty:.01,contract_size:1},1900)",c),1);
+assert.equal(vm.runInContext("computePositionPnL({symbol:'ETHUSD',side:'buy',avg:1800,qty:.01,contract_size:20},1900)",c),20);
+assert.equal(vm.runInContext("computePositionPnL({symbol:'ETHUSD',side:'buy',avg:1800,qty:.01,contract_size:20,pnl:9.25},1900)",c),9.25);
+c.window.MB_CRYPTO_ORDER_SPECS={};
+assert.equal(vm.runInContext("getLotMin('BTCUSD')",c),.001);
+assert.equal(vm.runInContext("getQtyLabel('ETHUSD')",c),'Volume (ETH)');
+console.log('8 UI contract/lot/legacy assertions passed');

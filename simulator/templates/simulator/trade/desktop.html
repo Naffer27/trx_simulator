@@ -2604,6 +2604,7 @@ const isMobile=()=>matchMedia('(max-width:900px)').matches;
    (with contract_size) from the backend via msg.upnl. XAU/USD is listed
    as metadata only — gold stays disabled, not selectable anywhere in the
    UI (see SYMS / ALL_SYMBOLS / mhdrSymSel / rcWatchlist). */
+window.MB_CRYPTO_ORDER_SPECS = {{ crypto_order_specs_json|default:"{}"|safe }};
 const CONTRACT_SIZE = {{ contract_size_json|safe }};
 
 /* O.6c-1x — the ONLY safe path to a position's displayed P&L across the

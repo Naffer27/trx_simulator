@@ -1,0 +1,75 @@
+"""Versioned crypto terms: opening opts in; closing only reads stored terms.
+
+No global symbol registry changes and no backfill of historical positions.
+The feature is off by default, including after installing the schema migration.
+"""
+from dataclasses import replace
+from decimal import Decimal
+from django.conf import settings
+from market_data.symbol_specs import get_spec
+from .crypto_execution_terms import CryptoExecutionTerms, proposed_spot_terms
+
+
+def value(obj, key, default=None):
+    return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
+
+
+def opening_terms(account, symbol):
+    if (not getattr(settings, 'CRYPTO_SPOT_TERMS_V2_ENABLED', False)
+            or symbol not in ('BTCUSD', 'ETHUSD')
+            or value(account, 'currency', 'USD') != 'USD'
+            or value(account, 'account_type') not in ('ECN', 'RETAIL', 'STANDARD', 'CRYPTO')):
+        return None
+    return proposed_spot_terms(symbol)
+
+
+def order_spec(account, symbol):
+    spec = get_spec(symbol)
+    terms = opening_terms(account, symbol)
+    if terms is None:
+        return spec
+    return replace(spec, contract_size=float(terms.contract_size), min_lot=0.01, lot_step=0.01)
+
+
+def stored_terms(position):
+    snapshot = value(position, 'execution_terms')
+    if snapshot is None:
+        return None
+    terms = CryptoExecutionTerms(**snapshot)
+    if terms.symbol != value(position, 'symbol'):
+        raise ValueError('Position execution terms symbol mismatch')
+    return terms
+
+
+def contract(position):
+    terms = stored_terms(position)
+    return float(terms.contract_size) if terms else get_spec(value(position, 'symbol')).contract_size
+
+
+def compatible(position, incoming):
+    return value(position, 'execution_terms') == (incoming.snapshot() if incoming else None)
+
+
+def close_fee(position, quantity, price):
+    terms = stored_terms(position)
+    return terms.commission(quantity, price, closing=True) if terms else Decimal('0')
+
+
+def record_close_fee(account_id, trade, amount, balance_after):
+    """Mandatory entries inside the caller's position/account transaction.
+
+    The caller holds both locks and checks the fresh remaining quantity first;
+    repeated full closes never reach here. A ledger failure rolls back the close.
+    """
+    if not amount:
+        return
+    from .models import LedgerEntry, BrokerLedger
+    meta = {'fee_type': 'closing_commission', 'trade_id': trade.pk,
+            'execution_terms': trade.execution_terms}
+    entry = LedgerEntry.objects.create(account_id=account_id,
+        event_type=LedgerEntry.EV_COMMISSION, amount=-amount,
+        balance_after=balance_after, meta=meta)
+    BrokerLedger.objects.create(revenue_type=BrokerLedger.REV_COMMISSION,
+        amount=amount, source_account_id=account_id, source_ledger=entry,
+        source_trade=trade, symbol=trade.symbol,
+        economic_date=trade.closed_at.date(), meta=meta)

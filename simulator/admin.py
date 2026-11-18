@@ -1,4 +1,5 @@
 # simulator/admin.py
+from . import crypto_runtime as crypto_terms
 from decimal import Decimal
 
 from django import forms
@@ -425,6 +426,7 @@ def _retail_total_margin(account, positions):
         effective_lev = max(1, min(account_lev, spec.max_leverage))
         margin, _err = pnl_engine.calculate_required_margin(
             p.symbol, p.avg_price, p.qty, effective_lev, account.currency,
+            contract_size=crypto_terms.contract(p),
         )
         if margin is not None:
             total += margin
@@ -797,9 +799,12 @@ class TradingAccountAdmin(admin.ModelAdmin):
                         pnl = position_pnl_float(
                             pos.side, float(pos.avg_price), exit_px, float(pos.qty), pos.symbol,
                             account_currency=account_currency,
+                            contract_size=crypto_terms.contract(pos),
                         )
                         force_close_trade = Trade.objects.create(
                             account=locked_account or account, symbol=pos.symbol,
+                            execution_terms=pos.execution_terms,
+                            pricing_context_open=pos.pricing_context,
                             trade_type=pos.side,          # record original side, consistent with WS consumer
                             lot_size=pos.qty, entry_price=pos.avg_price,
                             exit_price=Decimal(str(exit_px)), stop_loss=pos.sl,
@@ -817,6 +822,9 @@ class TradingAccountAdmin(admin.ModelAdmin):
                             amount=Decimal(str(pnl)), balance_after=Decimal(str(running_balance)),
                             meta={"reason": "admin_force_close", "symbol": pos.symbol},
                         )
+                        fee = crypto_terms.close_fee(pos, pos.qty, exit_px)
+                        running_balance -= float(fee)
+                        crypto_terms.record_close_fee(account.id, force_close_trade, fee, Decimal(str(running_balance)))
                         # BOOK-02 — broker's B-Book counterparty result for
                         # this same Trade, same transaction. This writes
                         # exactly one canonical FINANCIAL audit event

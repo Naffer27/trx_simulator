@@ -836,7 +836,7 @@ class MobileTradingChart {
   _sltpEstimate(pos, price) {
     if (price == null || pos == null || pos.avg == null || pos.qty == null) return null;
     if (typeof computeRawPnL !== 'function' || typeof CONTRACT_SIZE === 'undefined') return null;
-    const v = computeRawPnL(pos.symbol, pos.side, Number(pos.avg), Number(pos.qty), Number(price));
+    const v = computeRawPnL(pos.symbol, pos.side, Number(pos.avg), Number(pos.qty), Number(price), pos.contract_size);
     return isFinite(v) ? v : null;
   }
 
