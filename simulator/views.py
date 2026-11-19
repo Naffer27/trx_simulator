@@ -772,7 +772,7 @@ def _home_total_margin(account, positions):
             spec = _get_sym_spec(p.symbol)
         except Exception:
             continue
-        effective_lev = max(1, min(account_lev, spec.max_leverage))
+        effective_lev = crypto_terms.position_leverage(p, account_lev)
         margin, _err = pnl_engine.calculate_required_margin(
             p.symbol, p.avg_price, p.qty, effective_lev, account.currency,
             contract_size=crypto_terms.contract(p),

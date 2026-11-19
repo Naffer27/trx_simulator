@@ -1238,3 +1238,5 @@ LUMA_FEE_PERCENT = os.getenv('LUMA_FEE_PERCENT', '-1')
 
 # New crypto positions opt in explicitly; historical snapshots are never changed.
 CRYPTO_SPOT_TERMS_V2_ENABLED = os.getenv("CRYPTO_SPOT_TERMS_V2_ENABLED", "false").lower() == "true"
+
+ETH_AVAILABLE_MARGIN_V3_ENABLED = os.environ.get("ETH_AVAILABLE_MARGIN_V3_ENABLED", "false").lower() == "true"

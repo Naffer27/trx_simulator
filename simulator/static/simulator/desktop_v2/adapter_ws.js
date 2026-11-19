@@ -502,6 +502,7 @@ window.MB_API = (function () {
     });
   }
   function cerrar(id, sinConfirmar) {
+    if (bulkClosing && !sinConfirmar) return Promise.reject(new Error("Ya hay un cierre en curso"));
     if (modificacion) return Promise.reject(new Error("Espera la confirmación de SL/TP."));
     if (!conectado()) return Promise.reject(new Error('Sin conexión con el servidor'));
     if (!sinConfirmar && !window.confirm('¿Confirmas el cierre de esta posición?')) return Promise.reject(new Error('Cierre cancelado'));
@@ -512,13 +513,12 @@ window.MB_API = (function () {
       enviar({ action: 'order:close', id: String(id) });
     });
   }
-  function closeAll() {
-    if (!positions.length) return Promise.resolve({ pnl: 0, count: 0 });
-    if (!window.confirm('¿Confirmas el cierre de TODAS las posiciones abiertas (' + positions.length + ')?')) return Promise.reject(new Error('Cierre cancelado'));
-    var ids = positions.map(function (p) { return p.id; }), total = 0, n = 0;
-    return Promise.all(ids.map(function (id) {
-      return cerrar(id, true).then(function (r) { n++; if (typeof r.pnl === 'number') total += r.pnl; }, function () {});
-    })).then(function () { return { pnl: total, count: n }; });
+  var bulkRunner = MoneyBulkClose.createRunner(), bulkClosing = false;
+  function closeAll(side) {
+    if (bulkClosing || cierres.length || enCurso || modificacion) return Promise.reject(new Error('Espera a que termine la operación anterior.'));
+    bulkClosing = true;
+    return bulkRunner.run(positions, side || 'all', window.confirm.bind(window), function(id) { return cerrar(id, true); })
+      .finally(function() { bulkClosing = false; });
   }
   function modifyPosition(id, sl, tp) {
     if (!conectado()) return Promise.reject(new Error('Sin conexión con el servidor'));

@@ -188,6 +188,9 @@ def _compute_pretrade_margin_guard(
     working unchanged; minimal-diff choice over a signature change that
     would ripple into call sites unrelated to this fix.
     """
+    if crypto_terms.available_margin_enabled(account_snap, symbol):
+        max_margin_per_trade_pct = 100.0
+        max_total_margin_pct = 100.0
     account_lev = max(1, int(account_snap.get("leverage", 50)))
     effective_lev = max(1, min(account_lev, spec_max_leverage))
     equity_safe = max(float(equity), 0.01)
@@ -802,7 +805,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
         fresh_margin_used = 0.0
         for _p in open_positions:
             _pspec = get_spec(_p.symbol)
-            _plev = max(1, min(account_lev, _pspec.max_leverage))
+            _plev = crypto_terms.position_leverage(_p, account_lev)
             _pmargin, _pmargin_error = pnl_engine.calculate_required_margin(
                 _p.symbol, float(_p.avg_price), float(_p.qty), _plev, account.currency,
                 contract_size=crypto_terms.contract(_p),
@@ -860,6 +863,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
         from .risk_engine import get_or_create_risk_rule
         _rule = get_or_create_risk_rule(account)
         _account_snap = {
+            "account_type": account.account_type, "currency": account.currency,
             "leverage": account_lev,
             "allowed_symbols": account.allowed_symbols_snapshot,
             "max_lot_size": float(account.max_lot_size_snapshot) if account.max_lot_size_snapshot is not None else None,
@@ -867,6 +871,10 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             "max_margin_per_trade_pct": float(account.max_margin_per_trade_pct_snapshot) if account.max_margin_per_trade_pct_snapshot is not None else _DEFAULT_MAX_MARGIN_PER_TRADE_PCT,
             "max_total_margin_pct": float(account.max_total_margin_pct_snapshot) if account.max_total_margin_pct_snapshot is not None else _DEFAULT_MAX_TOTAL_MARGIN_PCT,
         }
+        if incoming_terms and incoming_terms.version == 3:
+            _q = execution_quote
+            _raw_loss = abs(float(_q['ask']) - float(_q['bid'])) * qty * float(incoming_terms.contract_size)
+            fresh_equity -= float(incoming_terms.commission(qty, execution_price)) + float(_spread_fee_d) + _raw_loss
         guard = _compute_atomic_open_guard(
             symbol, qty, execution_price, account.status, _account_snap, _spec,
             fresh_equity, fresh_margin_used, is_new_position, fresh_open_count,
@@ -3845,7 +3853,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         total = 0.0
         for p in self._positions:
             spec = get_spec(p["symbol"])
-            lev = max(1, min(account_lev, spec.max_leverage))
+            lev = crypto_terms.position_leverage(p, account_lev)
             margin, error_code = pnl_engine.calculate_required_margin(
                 p["symbol"], p["avg"], p["qty"], lev, account_currency,
                 contract_size=crypto_terms.contract(p),
@@ -5107,7 +5115,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             fresh_margin_used = 0.0
             for _p in open_positions:
                 _pspec = get_spec(_p.symbol)
-                _plev = max(1, min(account_lev, _pspec.max_leverage))
+                _plev = crypto_terms.position_leverage(_p, account_lev)
                 _pmargin, _pmargin_error = pnl_engine.calculate_required_margin(
                     _p.symbol, float(_p.avg_price), float(_p.qty), _plev, account.currency,
                     contract_size=crypto_terms.contract(_p),
@@ -5231,7 +5239,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
             # docstring for the full rationale.
             _spec = crypto_terms.order_spec(account, symbol)
             _account_snap = {
-                "leverage":          self.account.get("leverage", 50),
+                "account_type": account.account_type, "currency": account.currency,
+                "leverage":          account.leverage if incoming_terms and incoming_terms.version == 3 else self.account.get("leverage", 50),
                 "allowed_symbols":   self.account.get("allowed_symbols"),
                 "max_lot_size":      self.account.get("max_lot_size"),
                 "margin_call_level": self.account.get("margin_call_level"),
@@ -5239,6 +5248,12 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 "max_margin_per_trade_pct": self.account.get("max_margin_per_trade_pct", _DEFAULT_MAX_MARGIN_PER_TRADE_PCT),
                 "max_total_margin_pct":     self.account.get("max_total_margin_pct", _DEFAULT_MAX_TOTAL_MARGIN_PCT),
             }
+            if incoming_terms and incoming_terms.version == 3:
+                _opening_markup = calculate_spread_revenue(symbol,
+                    qty * float(incoming_terms.contract_size) / get_spec(symbol).contract_size,
+                    pricing_context['effective_spread_pips'])
+                _raw_loss = abs(float(execution_quote['ask']) - float(execution_quote['bid'])) * qty * float(incoming_terms.contract_size)
+                fresh_equity -= float(incoming_terms.commission(qty, price)) + float(_opening_markup) + _raw_loss
             guard = _compute_atomic_open_guard(
                 symbol, qty, price, account.status, _account_snap, _spec,
                 fresh_equity, fresh_margin_used, is_new_position, fresh_open_count,

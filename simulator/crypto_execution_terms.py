@@ -32,12 +32,18 @@ class CryptoExecutionTerms:
     closing_rate: str
     opening_per_lot: str
     funding_policy: str = 'existing'
+    effective_leverage: int | None = None
 
     def __post_init__(self):
-        if type(self.version) is not int or self.version not in (1, 2):
+        if type(self.version) is not int or self.version not in (1, 2, 3):
             raise InvalidExecutionTerms('Unsupported terms version')
         if self.symbol not in ('BTCUSD', 'ETHUSD'):
             raise InvalidExecutionTerms('Only BTCUSD and ETHUSD spot supported')
+        if self.version == 3:
+            if self.symbol != 'ETHUSD' or type(self.effective_leverage) is not int or not 1 <= self.effective_leverage <= 100:
+                raise InvalidExecutionTerms('Invalid frozen ETH leverage')
+        elif self.effective_leverage is not None:
+            raise InvalidExecutionTerms('Legacy leverage must remain unchanged')
         positive(self.contract_size)
         for value in (self.opening_rate, self.closing_rate, self.opening_per_lot):
             try:
@@ -50,7 +56,10 @@ class CryptoExecutionTerms:
             raise InvalidExecutionTerms('Funding changes are outside this proposal')
 
     def snapshot(self):
-        return asdict(self)
+        result = asdict(self)
+        if self.effective_leverage is None:
+            result.pop('effective_leverage')
+        return result
 
     def commission(self, lots, execution_price, *, closing=False):
         lots, price = positive(lots), positive(execution_price)

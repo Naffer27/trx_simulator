@@ -20,7 +20,10 @@ def opening_terms(account, symbol):
             or value(account, 'currency', 'USD') != 'USD'
             or value(account, 'account_type') not in ('ECN', 'RETAIL', 'STANDARD', 'CRYPTO')):
         return None
-    return proposed_spot_terms(symbol)
+    terms = proposed_spot_terms(symbol)
+    if symbol == 'ETHUSD' and getattr(settings, 'ETH_AVAILABLE_MARGIN_V3_ENABLED', False):
+        return replace(terms, version=3, effective_leverage=max(1, min(int(value(account, 'leverage', 50)), 100)))
+    return terms
 
 
 def order_spec(account, symbol):
@@ -28,7 +31,8 @@ def order_spec(account, symbol):
     terms = opening_terms(account, symbol)
     if terms is None:
         return spec
-    return replace(spec, contract_size=float(terms.contract_size), min_lot=0.01, lot_step=0.01)
+    return replace(spec, contract_size=float(terms.contract_size), min_lot=0.01, lot_step=0.01,
+                   max_leverage=100 if terms.version == 3 else spec.max_leverage)
 
 
 def stored_terms(position):
@@ -73,3 +77,15 @@ def record_close_fee(account_id, trade, amount, balance_after):
         amount=amount, source_account_id=account_id, source_ledger=entry,
         source_trade=trade, symbol=trade.symbol,
         economic_date=trade.closed_at.date(), meta=meta)
+
+
+def position_leverage(position, account_leverage):
+    terms = stored_terms(position)
+    if terms and terms.version == 3:
+        return terms.effective_leverage
+    return max(1, min(int(account_leverage), get_spec(value(position, 'symbol')).max_leverage))
+
+
+def available_margin_enabled(account, symbol):
+    terms = opening_terms(account, symbol)
+    return bool(terms and terms.version == 3)
