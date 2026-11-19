@@ -14,7 +14,7 @@ from market_data.feeds import fetch_massive_history_before  # CHART-HISTORY-PAGI
 from market_data.symbol_specs import get_spec, allowed_symbols, kline_symbols
 from .gold_demo_policy import gold_trading_allowed, gold_trading_for_account
 from .models import TradingAccount, Position, Trade, LedgerEntry, BrokerLedger, PendingOrder
-from .spread_engine import broker_price, calculate_spread_revenue, _get_config as _get_spread_config
+from .spread_engine import broker_price, calculate_spread_revenue, opening_spread_revenue, _get_config as _get_spread_config
 from .observability import security_log
 from . import crypto_runtime as crypto_terms
 from . import pricing_context as pricing_ctx
@@ -754,20 +754,21 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             return _reject("account_not_found", "Cuenta no encontrada")
 
         from django.conf import settings
-        _pending_fee_enabled = getattr(settings, 'PENDING_ORDER_SPREAD_FEE_ENABLED', False) or bool(crypto_terms.opening_terms(account, symbol))
+        from market_data.symbol_specs import WATCHLIST_EXPANSION_ENABLED, EXPANSION_SYMBOLS
+        _pending_fee_enabled = getattr(settings, 'PENDING_ORDER_SPREAD_FEE_ENABLED', False) or bool(crypto_terms.opening_terms(account, symbol)) or (WATCHLIST_EXPANSION_ENABLED and symbol in EXPANSION_SYMBOLS)
         _spread_fee_d = Decimal('0')
         _pending_pricing_context = None
         new_crypto_terms = crypto_terms.opening_terms(account, symbol)
         if new_crypto_terms:
             from .crypto_spread import opening_context
             _pending_pricing_context = opening_context(account, symbol, execution_quote, side, execution_price)
-            _spread_fee_d = Decimal(str(calculate_spread_revenue(symbol,
+            _spread_fee_d = Decimal(str(opening_spread_revenue(symbol,
                 qty * float(new_crypto_terms.contract_size) / get_spec(symbol).contract_size,
-                _pending_pricing_context['effective_spread_pips'])))
+                _pending_pricing_context['effective_spread_pips'], execution_price, account.currency)))
         elif _pending_fee_enabled:
             from .opening_charges import pending_static_spread_charge
             _spread_fee_d, _pending_pricing_context = pending_static_spread_charge(
-                account, symbol, qty,
+                account, symbol, qty, execution_price=execution_price,
             )
 
         # 2 — every open Position for this account, locked.
@@ -871,9 +872,11 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             "max_margin_per_trade_pct": float(account.max_margin_per_trade_pct_snapshot) if account.max_margin_per_trade_pct_snapshot is not None else _DEFAULT_MAX_MARGIN_PER_TRADE_PCT,
             "max_total_margin_pct": float(account.max_total_margin_pct_snapshot) if account.max_total_margin_pct_snapshot is not None else _DEFAULT_MAX_TOTAL_MARGIN_PCT,
         }
-        if incoming_terms and incoming_terms.version == 3:
+        if incoming_terms and incoming_terms.version in (3, 4, 5):
             _q = execution_quote
             _raw_loss = abs(float(_q['ask']) - float(_q['bid'])) * qty * float(incoming_terms.contract_size)
+            if incoming_terms.version == 5 and symbol in ('USD/CAD', 'USD/CHF'):
+                _raw_loss /= float(_q['bid' if side.lower() == 'buy' else 'ask'])
             fresh_equity -= float(incoming_terms.commission(qty, execution_price)) + float(_spread_fee_d) + _raw_loss
         guard = _compute_atomic_open_guard(
             symbol, qty, execution_price, account.status, _account_snap, _spec,
@@ -5240,7 +5243,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _spec = crypto_terms.order_spec(account, symbol)
             _account_snap = {
                 "account_type": account.account_type, "currency": account.currency,
-                "leverage":          account.leverage if incoming_terms and incoming_terms.version == 3 else self.account.get("leverage", 50),
+                "leverage":          account.leverage if incoming_terms and incoming_terms.version in (3, 4, 5) else self.account.get("leverage", 50),
                 "allowed_symbols":   self.account.get("allowed_symbols"),
                 "max_lot_size":      self.account.get("max_lot_size"),
                 "margin_call_level": self.account.get("margin_call_level"),
@@ -5248,11 +5251,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 "max_margin_per_trade_pct": self.account.get("max_margin_per_trade_pct", _DEFAULT_MAX_MARGIN_PER_TRADE_PCT),
                 "max_total_margin_pct":     self.account.get("max_total_margin_pct", _DEFAULT_MAX_TOTAL_MARGIN_PCT),
             }
-            if incoming_terms and incoming_terms.version == 3:
-                _opening_markup = calculate_spread_revenue(symbol,
+            if incoming_terms and incoming_terms.version in (3, 4, 5):
+                _opening_markup = opening_spread_revenue(symbol,
                     qty * float(incoming_terms.contract_size) / get_spec(symbol).contract_size,
-                    pricing_context['effective_spread_pips'])
+                    pricing_context['effective_spread_pips'], price, account.currency)
                 _raw_loss = abs(float(execution_quote['ask']) - float(execution_quote['bid'])) * qty * float(incoming_terms.contract_size)
+                if incoming_terms.version == 5 and symbol in ('USD/CAD', 'USD/CHF'):
+                    _raw_loss /= float(execution_quote['bid' if side.lower() == 'buy' else 'ask'])
                 fresh_equity -= float(incoming_terms.commission(qty, price)) + float(_opening_markup) + _raw_loss
             guard = _compute_atomic_open_guard(
                 symbol, qty, price, account.status, _account_snap, _spec,
@@ -5532,7 +5537,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     _effective_pips = 0.0
                 _base_pips   = pricing_context.get("base_spread_pips") or 0.0
                 _markup_pips = pricing_context.get("account_markup_pips") or 0.0
-            _spread_rev     = calculate_spread_revenue(symbol, float(qty) * _spec.contract_size / get_spec(symbol).contract_size, _effective_pips) if _effective_pips > 0 else 0.0
+            _spread_rev = opening_spread_revenue(symbol, float(qty) * _spec.contract_size / get_spec(symbol).contract_size, _effective_pips, price, account.currency) if _effective_pips > 0 else 0.0
             _spread_fee_d   = Decimal(str(_spread_rev)) if _spread_rev > 0 else Decimal("0")
 
             # Authoritative balance: deduct commission AND the explicit

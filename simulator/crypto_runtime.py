@@ -15,6 +15,34 @@ def value(obj, key, default=None):
 
 
 def opening_terms(account, symbol):
+    if (getattr(settings, 'WATCHLIST_EXPANSION_TERMS_V5_ENABLED', False)
+            and symbol in ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD')
+            and value(account, 'currency', 'USD') == 'USD'
+            and value(account, 'account_type') in ('ECN', 'RETAIL', 'STANDARD', 'CRYPTO')):
+        from .commercial_pricing import resolve_commercial_pricing_fields
+        fields = (account.get('commercial_pricing_fields', {}) if isinstance(account, dict)
+                  else resolve_commercial_pricing_fields(account))
+        cap = 200 if symbol == 'XAG/USD' else 500
+        leverage = max(1, min(int(value(account, 'leverage', 50)), cap))
+        return CryptoExecutionTerms(5, symbol, str(get_spec(symbol).contract_size),
+            str(fields.get('commission_pct') or 0), '0',
+            str(fields.get('commission_per_lot') or 0), effective_leverage=leverage)
+
+    # Local phase-one candidate. Existing snapshots are never rewritten.
+    if (getattr(settings, 'WATCHLIST_TERMS_V4_ENABLED', False)
+            and symbol in ('EUR/USD', 'BTCUSD', 'XAU/USD')
+            and value(account, 'currency', 'USD') == 'USD'
+            and value(account, 'account_type') in ('ECN', 'RETAIL', 'STANDARD', 'CRYPTO')):
+        cap = {'EUR/USD': 500, 'BTCUSD': 100, 'XAU/USD': 200}[symbol]
+        leverage = max(1, min(int(value(account, 'leverage', 50)), cap))
+        if symbol == 'BTCUSD':
+            return replace(proposed_spot_terms(symbol), version=4, effective_leverage=leverage)
+        from .commercial_pricing import resolve_commercial_pricing_fields
+        fields = (account.get('commercial_pricing_fields', {}) if isinstance(account, dict)
+                  else resolve_commercial_pricing_fields(account))
+        return CryptoExecutionTerms(4, symbol, str(get_spec(symbol).contract_size),
+            str(fields.get('commission_pct') or 0), '0',
+            str(fields.get('commission_per_lot') or 0), effective_leverage=leverage)
     if (not getattr(settings, 'CRYPTO_SPOT_TERMS_V2_ENABLED', False)
             or symbol not in ('BTCUSD', 'ETHUSD')
             or value(account, 'currency', 'USD') != 'USD'
@@ -32,7 +60,8 @@ def order_spec(account, symbol):
     if terms is None:
         return spec
     return replace(spec, contract_size=float(terms.contract_size), min_lot=0.01, lot_step=0.01,
-                   max_leverage=100 if terms.version == 3 else spec.max_leverage)
+                   max_lot=250 if terms.version in (4, 5) else spec.max_lot,
+                   max_leverage=terms.effective_leverage if terms.version in (3, 4, 5) else spec.max_leverage)
 
 
 def stored_terms(position):
@@ -81,11 +110,11 @@ def record_close_fee(account_id, trade, amount, balance_after):
 
 def position_leverage(position, account_leverage):
     terms = stored_terms(position)
-    if terms and terms.version == 3:
+    if terms and terms.version in (3, 4, 5):
         return terms.effective_leverage
     return max(1, min(int(account_leverage), get_spec(value(position, 'symbol')).max_leverage))
 
 
 def available_margin_enabled(account, symbol):
     terms = opening_terms(account, symbol)
-    return bool(terms and terms.version == 3)
+    return bool(terms and terms.version in (3, 4, 5))

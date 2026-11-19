@@ -11,6 +11,10 @@ Import pattern:
 
 from __future__ import annotations
 from dataclasses import dataclass
+import os
+
+WATCHLIST_EXPANSION_ENABLED = os.getenv("MONEY_WATCHLIST_EXPANSION_ENABLED", "") == "1"
+EXPANSION_SYMBOLS = frozenset({"USD/CAD", "USD/CHF", "NZD/USD", "XAG/USD"})
 from typing import Optional
 
 
@@ -141,7 +145,7 @@ _reg(SymbolSpec(
     spread=0.00020, commission_pct=0.0, max_leverage=500,
     # O.6c-1ae — verified live: OANDA:USD_CAD returns a real Finnhub WS
     # trade message; "FX:USDCAD" is the same wrong-prefix bug as EUR/USD.
-    finnhub_symbol="OANDA:USD_CAD", enabled=False,
+    finnhub_symbol="OANDA:USD_CAD", enabled=WATCHLIST_EXPANSION_ENABLED,
     quote_currency="CAD",   # was left at the "USD" default (FOUNDATION-06b)
 ))
 
@@ -153,7 +157,7 @@ _reg(SymbolSpec(
     spread=0.00018, commission_pct=0.0, max_leverage=500,
     # O.6c-1ae — verified live: OANDA:USD_CHF returns a real Finnhub WS
     # trade message; "FX:USDCHF" is the same wrong-prefix bug as EUR/USD.
-    finnhub_symbol="OANDA:USD_CHF", enabled=False,
+    finnhub_symbol="OANDA:USD_CHF", enabled=WATCHLIST_EXPANSION_ENABLED,
     quote_currency="CHF",   # was left at the "USD" default (FOUNDATION-06b)
 ))
 
@@ -165,7 +169,7 @@ _reg(SymbolSpec(
     spread=0.00020, commission_pct=0.0, max_leverage=500,
     # O.6c-1ae — verified live: OANDA:NZD_USD returns a real Finnhub WS
     # trade message; "FX:NZDUSD" is the same wrong-prefix bug as EUR/USD.
-    finnhub_symbol="OANDA:NZD_USD", enabled=False,
+    finnhub_symbol="OANDA:NZD_USD", enabled=WATCHLIST_EXPANSION_ENABLED,
 ))
 
 # ─── Crypto ───────────────────────────────────────────────────────────────────
@@ -225,7 +229,7 @@ _reg(SymbolSpec(
     tick_size=0.001, pip_size=0.001, price_decimals=3,
     base_price=30.0, sim_drift=0.02,
     spread=0.03, commission_pct=0.0, max_leverage=100,
-    enabled=False,
+    enabled=WATCHLIST_EXPANSION_ENABLED,
 ))
 
 # ─── Indices ──────────────────────────────────────────────────────────────────

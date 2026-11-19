@@ -23,7 +23,10 @@ def quote_context(symbol, quote, fields, cfg):
             or quote.get('source') in (None, '', 'sim')
             or abs(time.time() - ts) > 15):
         raise PendingSpreadUnavailable('Invalid or stale execution quote')
-    dynamic = bool(cfg and cfg.is_dynamic)
+    from django.conf import settings
+    expansion_dynamic = (getattr(settings, 'WATCHLIST_EXPANSION_TERMS_V5_ENABLED', False)
+                         and symbol in ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD'))
+    dynamic = bool(expansion_dynamic or (cfg and cfg.is_dynamic))
     base = float(cfg.spread_pips) if cfg and cfg.enabled else 0.0
     markup = float(fields.get('spread_markup_pips') or 0)
     floor, ceiling = fields.get('min_spread_pips'), fields.get('max_spread_pips')

@@ -126,8 +126,11 @@ def _finnhub_sym(symbol: str) -> str:
 # allowlist), never merged into one provider-selection framework.
 # Gold data can be certified independently of trading permission. This
 # opt-in never changes SymbolSpec.enabled or an account's allowed symbols.
+from market_data.symbol_specs import WATCHLIST_EXPANSION_ENABLED, EXPANSION_SYMBOLS
 _MASSIVE_GOLD_DATA_ENABLED = os.getenv("MASSIVE_GOLD_DATA_ENABLED", "").strip() == "1"
 _MASSIVE_ENABLED_SYMBOLS = frozenset({"EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"}) | (
+    EXPANSION_SYMBOLS if WATCHLIST_EXPANSION_ENABLED else frozenset()
+) | (
     frozenset({"XAU/USD"}) if _MASSIVE_GOLD_DATA_ENABLED else frozenset()
 )
 

@@ -35,13 +35,21 @@ class CryptoExecutionTerms:
     effective_leverage: int | None = None
 
     def __post_init__(self):
-        if type(self.version) is not int or self.version not in (1, 2, 3):
+        if type(self.version) is not int or self.version not in (1, 2, 3, 4, 5):
             raise InvalidExecutionTerms('Unsupported terms version')
-        if self.symbol not in ('BTCUSD', 'ETHUSD'):
+        if self.symbol not in (('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD') if self.version == 5 else (('BTCUSD', 'ETHUSD', 'EUR/USD', 'XAU/USD') if self.version == 4 else ('BTCUSD', 'ETHUSD'))):
             raise InvalidExecutionTerms('Only BTCUSD and ETHUSD spot supported')
-        if self.version == 3:
+        if self.version == 5:
+            cap = 200 if self.symbol == 'XAG/USD' else 500
+            if type(self.effective_leverage) is not int or not 1 <= self.effective_leverage <= cap:
+                raise InvalidExecutionTerms('Invalid frozen expansion leverage')
+        elif self.version == 3:
             if self.symbol != 'ETHUSD' or type(self.effective_leverage) is not int or not 1 <= self.effective_leverage <= 100:
                 raise InvalidExecutionTerms('Invalid frozen ETH leverage')
+        elif self.version == 4:
+            cap = {'BTCUSD': 100, 'ETHUSD': 100, 'EUR/USD': 500, 'XAU/USD': 200}[self.symbol]
+            if type(self.effective_leverage) is not int or not 1 <= self.effective_leverage <= cap:
+                raise InvalidExecutionTerms('Invalid frozen instrument leverage')
         elif self.effective_leverage is not None:
             raise InvalidExecutionTerms('Legacy leverage must remain unchanged')
         positive(self.contract_size)
@@ -67,6 +75,8 @@ class CryptoExecutionTerms:
         per_lot = Decimal('0') if closing else Decimal(self.opening_per_lot)
         # Legacy resolver gives per-lot commission precedence over percentage.
         fee = lots * per_lot if per_lot else lots * positive(self.contract_size) * price * rate
+        if self.version == 5 and not per_lot and self.symbol in ('USD/CAD', 'USD/CHF'):
+            fee /= price
         return fee.quantize(Decimal('0.01'), rounding=ROUND_HALF_EVEN)
 
     def quote_pnl(self, side, lots, entry_price, exit_price):

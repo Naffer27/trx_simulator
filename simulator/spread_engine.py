@@ -168,3 +168,18 @@ def calculate_spread_revenue(symbol: str, qty: float, spread_pips: float) -> flo
     except Exception as exc:
         logger.warning("[spread] calculate_spread_revenue failed for %s: %s", symbol, exc)
         return 0.0
+
+
+def opening_spread_revenue(symbol, qty, spread_pips, price, account_currency='USD'):
+    """New inverse-FX openings: convert the quote-currency markup to USD.
+
+    Historical entries and all other symbols retain the existing formula.
+    """
+    result = calculate_spread_revenue(symbol, qty, spread_pips)
+    if normalize_symbol(symbol) in ('USD/CAD', 'USD/CHF') and account_currency == 'USD':
+        import math
+        rate = float(price)
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError('A positive execution price is required for spread conversion')
+        return round(result / rate, 8)
+    return result

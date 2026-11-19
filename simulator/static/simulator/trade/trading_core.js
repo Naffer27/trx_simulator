@@ -8,7 +8,7 @@ const RGX_HEX=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i;
 const hexToRgba=(hex,a=1)=>{const m=RGX_HEX.exec(hex);if(!m)return hex;return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${a})`;};
 
 /* ── Shared utils ── */
-const priceFormatFor=sym=>(sym.includes('BTC')||sym.includes('ETH')||sym==='XAU/USD')?{precision:2,minMove:0.01}:sym.endsWith('/JPY')?{precision:3,minMove:0.001}:{precision:5,minMove:0.00001};
+const priceFormatFor=sym=>(sym.includes('BTC')||sym.includes('ETH')||sym==='XAU/USD')?{precision:2,minMove:0.01}:sym==='XAG/USD'?{precision:3,minMove:0.001}:sym.endsWith('/JPY')?{precision:3,minMove:0.001}:{precision:5,minMove:0.00001};
 // LIVE-CHART-MAGNITUDE-FILTER-01 — the REAL pip size, hand-verified,
 // deliberately NEVER derived from priceFormatFor().minMove: minMove is
 // the order-pricing tick/pipette granularity (0.00001 for most forex
@@ -114,6 +114,7 @@ function getContractSize(sym){ return CONTRACT_SIZE[sym] ?? 1; }
 const QUOTE_CURRENCY = {
   "EUR/USD": "USD", "GBP/USD": "USD", "USD/JPY": "JPY", "AUD/USD": "USD",
   "BTCUSD": "USD", "ETHUSD": "USD", "XAU/USD": "USD",
+  "USD/CAD": "CAD", "USD/CHF": "CHF", "NZD/USD": "USD", "XAG/USD": "USD",
 };
 const ACCOUNT_CURRENCY_FALLBACK = "USD"; // every TradingAccount in this system is USD today
 /* Conversion-aware raw calc — used only when no backend pos.pnl is

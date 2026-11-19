@@ -40,7 +40,7 @@ def allocate_opening_charges(balance, commission, spread):
     return posted_balance, commission_posted, spread_posted
 
 
-def pending_static_spread_charge(account, symbol, qty):
+def pending_static_spread_charge(account, symbol, qty, execution_price=None):
     """Read authoritative static config once, reuse manual-path formulas.
 
     Bounds are opt-in exactly as in spread_config_cache. Do not use that
@@ -49,7 +49,7 @@ def pending_static_spread_charge(account, symbol, qty):
     from market_data.symbol_specs import normalize_symbol
     from .models import BrokerSpreadConfig
     from .commercial_pricing import resolve_commercial_pricing_fields
-    from .spread_engine import compute_effective_spread_pips, calculate_spread_revenue
+    from .spread_engine import compute_effective_spread_pips, opening_spread_revenue
     from .pricing_context import build_pricing_context
 
     symbol = normalize_symbol(symbol)
@@ -73,7 +73,7 @@ def pending_static_spread_charge(account, symbol, qty):
     if floor is not None and ceiling is not None and floor > ceiling:
         raise PendingSpreadUnavailable('Spread floor exceeds ceiling')
     before, effective = compute_effective_spread_pips(base, markup, floor, ceiling)
-    charge = Decimal(str(calculate_spread_revenue(symbol, qty, effective)))
+    charge = Decimal(str(opening_spread_revenue(symbol, qty, effective, execution_price, account.currency)))
     if not charge.is_finite() or charge < 0:
         raise PendingSpreadUnavailable('Invalid spread charge')
     context = build_pricing_context(

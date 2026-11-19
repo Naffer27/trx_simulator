@@ -30,7 +30,7 @@ window.MB_API = (function () {
   /* --------------------------- Símbolos --------------------------- */
   var NOMBRES = { 'BTC/USD': ['Bitcoin', '₿'], 'ETH/USD': ['Ethereum', 'Ξ'], 'EUR/USD': ['Euro / Dólar', '€'],
     'GBP/USD': ['Libra / Dólar', '£'], 'USD/JPY': ['Dólar / Yen', '¥'], 'AUD/USD': ['Aussie / Dólar', 'A$'],
-    'XAU/USD': ['Oro', 'Au'], 'USD/CAD': ['Dólar / CAD', 'C$'], 'USD/CHF': ['Dólar / Franco', 'Fr'],
+    'XAU/USD': ['Oro', 'Au'], 'XAG/USD': ['Plata', 'Ag'], 'USD/CAD': ['Dólar / CAD', 'C$'], 'USD/CHF': ['Dólar / Franco', 'Fr'],
     'NZD/USD': ['Kiwi / Dólar', 'NZ$'] };
   var simbolos = (BOOT.symbols || []).map(function (s) { return s.symbol; });
   if (!simbolos.length) simbolos = ['BTC/USD'];

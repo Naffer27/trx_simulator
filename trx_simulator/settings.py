@@ -1240,3 +1240,9 @@ LUMA_FEE_PERCENT = os.getenv('LUMA_FEE_PERCENT', '-1')
 CRYPTO_SPOT_TERMS_V2_ENABLED = os.getenv("CRYPTO_SPOT_TERMS_V2_ENABLED", "false").lower() == "true"
 
 ETH_AVAILABLE_MARGIN_V3_ENABLED = os.environ.get("ETH_AVAILABLE_MARGIN_V3_ENABLED", "false").lower() == "true"
+
+# Phase-one watchlist terms: opt-in for new fills only, no historical backfill.
+WATCHLIST_TERMS_V4_ENABLED = os.getenv('WATCHLIST_TERMS_V4_ENABLED', 'false').lower() == 'true'
+
+# Local opt-in; existing positions keep their recorded terms.
+WATCHLIST_EXPANSION_TERMS_V5_ENABLED = os.getenv('MONEY_WATCHLIST_EXPANSION_TERMS_V5_ENABLED', '') == '1'
