@@ -1,0 +1,8 @@
+{% load static %}
+<section class="money-observer" hidden data-observer-url="{% url 'simulator:observer_quotes' %}" aria-label="Criptomonedas, solo consulta">
+  <div class="money-observer-heading"><b>Cripto</b><span>Solo consulta</span></div>
+  <p class="money-observer-note">Precios de referencia · Operativa no habilitada</p>
+  <div class="money-observer-list"></div>
+</section>
+<link rel="stylesheet" href="{% static 'simulator/shared/observer_watchlist.css' %}">
+<script defer src="{% static 'simulator/shared/observer_watchlist.js' %}"></script>

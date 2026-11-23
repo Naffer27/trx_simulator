@@ -266,6 +266,27 @@ _reg(SymbolSpec(
 ))
 
 
+# New symbols stay invisible until the explicit local/deployment opt-in.
+from .expansion_catalog import SIXTEEN_ENABLED, CRYPTO_SIX_ENABLED, FX_CROSSES, CRYPTO_ADDITIONS
+for _symbol in FX_CROSSES:
+    _jpy = _symbol.endswith('/JPY')
+    _reg(SymbolSpec(symbol=_symbol, asset_class='forex', contract_size=100000,
+        min_lot=.01, max_lot=250, lot_step=.01,
+        tick_size=.001 if _jpy else .00001, pip_size=.01 if _jpy else .0001,
+        price_decimals=3 if _jpy else 5, base_price=130 if _jpy else 1,
+        sim_drift=.001, spread=0, commission_pct=0, max_leverage=500,
+        quote_currency=_symbol.split('/')[1], enabled=SIXTEEN_ENABLED))
+for _symbol, (_contract, _lev, _tick, _pip, _dec, _base) in CRYPTO_ADDITIONS.items():
+    if _symbol == 'SOLUSD':
+        # Preserve legacy economics for any previously existing SOL positions.
+        from dataclasses import replace
+        _REGISTRY[_symbol] = replace(_REGISTRY[_symbol], enabled=CRYPTO_SIX_ENABLED)
+    else:
+        _reg(SymbolSpec(symbol=_symbol, asset_class='crypto', contract_size=_contract,
+            min_lot=.01, max_lot=250, lot_step=.01, tick_size=_tick, pip_size=_pip,
+            price_decimals=_dec, base_price=_base, sim_drift=.001, spread=0,
+            commission_pct=.00035, max_leverage=_lev, enabled=CRYPTO_SIX_ENABLED))
+
 # ─── Public API ───────────────────────────────────────────────────────────────
 
 def get_spec(symbol: str) -> SymbolSpec:

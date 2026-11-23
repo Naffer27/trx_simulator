@@ -363,7 +363,11 @@ def _parse_massive_events(raw) -> list:
 # connection with Forex, hence the fully parallel shared-connection state
 # below (mirrors _massive_* 1:1, never merged with it).
 _MASSIVE_WS_CRYPTO_URL = "wss://socket.massive.com/crypto"
-_MASSIVE_CRYPTO_ENABLED_SYMBOLS = frozenset({"BTCUSD", "ETHUSD"})
+from .expansion_catalog import SIXTEEN_ENABLED, CRYPTO_SIX_ENABLED, ACTIVE_ADDITIONS, FX_CROSSES, CRYPTO_ADDITIONS, conversion_dependency
+if SIXTEEN_ENABLED:
+    _MASSIVE_ENABLED_SYMBOLS |= frozenset(FX_CROSSES) | {'USD/CAD', 'USD/CHF'}
+    _MASSIVE_WS_ENABLED_SYMBOLS = _MASSIVE_ENABLED_SYMBOLS
+_MASSIVE_CRYPTO_ENABLED_SYMBOLS = frozenset({"BTCUSD", "ETHUSD"}) | (CRYPTO_ADDITIONS.keys() if CRYPTO_SIX_ENABLED else set())
 # BTC source consistency: Massive exchange 1 is Coinbase. Never switch
 # execution quotes between venues on a per-message basis. ETH is unchanged.
 _MASSIVE_BTC_EXCHANGE = 1
@@ -395,6 +399,8 @@ _MASSIVE_CRYPTO_MAX_PAGES = 20
 # above. REST ticker format instead has NO separator to insert (Polygon-
 # style crypto prefix "X:" + the canonical symbol as-is: "X:BTCUSD").
 _MASSIVE_CRYPTO_WS_PAIR = {"BTCUSD": "BTC-USD", "ETHUSD": "ETH-USD"}
+if CRYPTO_SIX_ENABLED:
+    _MASSIVE_CRYPTO_WS_PAIR.update({s: s[:-3] + '-USD' for s in CRYPTO_ADDITIONS})
 _MASSIVE_CRYPTO_WS_PAIR_REVERSE = {v: k for k, v in _MASSIVE_CRYPTO_WS_PAIR.items()}
 
 
@@ -577,6 +583,9 @@ def _write_price_cache_sync(symbol: str, bid: float, ask: float, source: str) ->
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:bid:{symbol}", _PRICE_CACHE_TTL, str(bid))
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:ask:{symbol}", _PRICE_CACHE_TTL, str(ask))
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:source:{symbol}", _PRICE_CACHE_TTL, str(source))
+        if SIXTEEN_ENABLED:
+            pipe.setex(f"trx:conversion:{symbol}", 15, json.dumps({
+                'bid': bid, 'ask': ask, 'source': source, 'time': time.time()}))
         pipe.execute()
     except Exception as exc:
         # Intentionally swallowed — Redis down must not crash the feed loop.
@@ -1247,13 +1256,17 @@ class FeedManager:
                 pass
         self._position_reconcile_task = None
 
-    async def subscribe(self, symbol: str, channel_layer, channel_name: str) -> None:
-        await channel_layer.group_add(self.group_for(symbol), channel_name)
+    async def subscribe(self, symbol: str, channel_layer, channel_name: str, *, receive_events: bool = True) -> None:
+        # Display-only watchers retain the feed without queuing every market
+        # event. Trading consumers keep the original full event delivery.
+        if receive_events:
+            await channel_layer.group_add(self.group_for(symbol), channel_name)
         self._counts[symbol] = self._counts.get(symbol, 0) + 1
         self._ensure_running(symbol, channel_layer)
 
-    async def unsubscribe(self, symbol: str, channel_layer, channel_name: str) -> None:
-        await channel_layer.group_discard(self.group_for(symbol), channel_name)
+    async def unsubscribe(self, symbol: str, channel_layer, channel_name: str, *, receive_events: bool = True) -> None:
+        if receive_events:
+            await channel_layer.group_discard(self.group_for(symbol), channel_name)
         count = max(0, self._counts.get(symbol, 1) - 1)
         self._counts[symbol] = count
         # O.6c-1v — a symbol with an open Position keeps its feed task
@@ -1287,6 +1300,9 @@ class FeedManager:
     # ── internal ──
 
     def _ensure_running(self, symbol: str, channel_layer) -> None:
+        dependency = conversion_dependency(symbol)
+        if dependency:
+            self._ensure_running(dependency, channel_layer)
         task = self._tasks.get(symbol)
         if task is None or task.done():
             self._maybe_run_shadow_evaluation(symbol)
@@ -1323,6 +1339,10 @@ class FeedManager:
             log.debug("[shadow] evaluation failed for %s (non-fatal, legacy unaffected): %r", symbol, exc)
 
     def _stop(self, symbol: str) -> None:
+        # Do not drop the conversion feed while a dependent cross is running.
+        if any(conversion_dependency(s) == symbol and not t.done()
+               for s, t in self._tasks.items()):
+            return
         task = self._tasks.pop(symbol, None)
         if task and not task.done():
             task.cancel()
@@ -1339,6 +1359,9 @@ class FeedManager:
             self._price_source.pop(symbol, None)
             self._last_valid_quote.pop(symbol, None)
         self._counts.pop(symbol, None)
+        dependency = conversion_dependency(symbol)
+        if dependency and self._counts.get(dependency, 0) <= 0 and not self.has_position_ref(dependency):
+            self._stop(dependency)
 
     async def _broadcast_kline(self, symbol: str, cl, bar: dict) -> None:
         """Broadcast a canonical exchange candle to all consumers subscribed to this symbol."""
@@ -2921,6 +2944,8 @@ class FeedManager:
                                     continue
                                 if not _validate_quote_values(sym, bid, ask):
                                     continue
+                                if not self._accept_expansion_event(sym, ev):
+                                    continue
                                 # FIX-05B.3-B2-A §7 — the ONLY place this
                                 # symbol's timestamp advances past its
                                 # grace-window seed value: a genuine,
@@ -3163,6 +3188,22 @@ class FeedManager:
         except asyncio.CancelledError:
             raise
 
+    def _accept_expansion_event(self, symbol: str, event: dict) -> bool:
+        """Reject stale/out-of-order quotes for opt-in symbols and FX conversion feeds."""
+        from .expansion_catalog import SIXTEEN_SYMBOLS, CONVERSION_PAIRS
+        if symbol not in ACTIVE_ADDITIONS | (set(CONVERSION_PAIRS.values()) if SIXTEEN_ENABLED else set()):
+            return True
+        stamp, kind = event.get('t'), event.get('ev')
+        if type(stamp) is not int or abs(time.time() - stamp / 1000) > 15:
+            return False
+        history = getattr(self, '_expansion_event_ms', {})
+        key = (symbol, kind)
+        if stamp < history.get(key, 0):
+            return False
+        history[key] = stamp
+        self._expansion_event_ms = history
+        return True
+
     def _accept_btc_market_event(self, symbol: str, event: dict) -> bool:
         """BTC-only venue/order gate; called after existing value validation.
 
@@ -3263,6 +3304,8 @@ class FeedManager:
                                         continue
                                     if not _validate_quote_values(sym, bid, ask):
                                         continue
+                                    if not self._accept_expansion_event(sym, ev):
+                                        continue
                                     if not self._accept_btc_market_event(sym, ev):
                                         continue
                                     if sym == "BTCUSD":
@@ -3331,6 +3374,8 @@ class FeedManager:
                                     # price's magnitude without a second,
                                     # parallel validator function.
                                     if not _validate_quote_values(sym, price, price):
+                                        continue
+                                    if not self._accept_expansion_event(sym, ev):
                                         continue
                                     if not self._accept_btc_market_event(sym, ev):
                                         continue

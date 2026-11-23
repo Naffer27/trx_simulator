@@ -15,6 +15,20 @@ def value(obj, key, default=None):
 
 
 def opening_terms(account, symbol):
+    from market_data.expansion_catalog import SIXTEEN_SYMBOLS, CRYPTO_ADDITIONS, leverage_cap
+    if (((getattr(settings, 'WATCHLIST_SIXTEEN_ENABLED', False) and symbol in SIXTEEN_SYMBOLS) or (getattr(settings, 'CRYPTO_SIX_ENABLED', False) and symbol in CRYPTO_ADDITIONS))
+            and value(account, 'currency', 'USD') == 'USD'
+            and value(account, 'account_type') in ('ECN', 'RETAIL', 'STANDARD', 'CRYPTO')):
+        leverage = max(1, min(int(value(account, 'leverage', 50)), leverage_cap(symbol)))
+        if symbol in CRYPTO_ADDITIONS:
+            return CryptoExecutionTerms(6, symbol, str(CRYPTO_ADDITIONS[symbol][0]),
+                '0.00035', '0.00035', '0', effective_leverage=leverage)
+        from .commercial_pricing import resolve_commercial_pricing_fields
+        fields = (account.get('commercial_pricing_fields', {}) if isinstance(account, dict)
+                  else resolve_commercial_pricing_fields(account))
+        return CryptoExecutionTerms(6, symbol, '100000', str(fields.get('commission_pct') or 0),
+            '0', str(fields.get('commission_per_lot') or 0), effective_leverage=leverage)
+
     if (getattr(settings, 'WATCHLIST_EXPANSION_TERMS_V5_ENABLED', False)
             and symbol in ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD')
             and value(account, 'currency', 'USD') == 'USD'
@@ -59,9 +73,14 @@ def order_spec(account, symbol):
     terms = opening_terms(account, symbol)
     if terms is None:
         return spec
+    if terms.version == 6:
+        from market_data.expansion_catalog import CRYPTO_ADDITIONS
+        if symbol in CRYPTO_ADDITIONS:
+            _, _, tick, pip, decimals, _ = CRYPTO_ADDITIONS[symbol]
+            spec = replace(spec, tick_size=tick, pip_size=pip, price_decimals=decimals)
     return replace(spec, contract_size=float(terms.contract_size), min_lot=0.01, lot_step=0.01,
-                   max_lot=250 if terms.version in (4, 5) else spec.max_lot,
-                   max_leverage=terms.effective_leverage if terms.version in (3, 4, 5) else spec.max_leverage)
+                   max_lot=250 if terms.version in (4, 5, 6) else spec.max_lot,
+                   max_leverage=terms.effective_leverage if terms.version in (3, 4, 5, 6) else spec.max_leverage)
 
 
 def stored_terms(position):
@@ -110,11 +129,20 @@ def record_close_fee(account_id, trade, amount, balance_after):
 
 def position_leverage(position, account_leverage):
     terms = stored_terms(position)
-    if terms and terms.version in (3, 4, 5):
+    if terms and terms.version in (3, 4, 5, 6):
         return terms.effective_leverage
     return max(1, min(int(account_leverage), get_spec(value(position, 'symbol')).max_leverage))
 
 
 def available_margin_enabled(account, symbol):
     terms = opening_terms(account, symbol)
-    return bool(terms and terms.version in (3, 4, 5))
+    return bool(terms and terms.version in (3, 4, 5, 6))
+
+
+def settlement_pnl(position, amount):
+    """New v6 settlements use one cents value in balance, trade and both ledgers."""
+    from decimal import ROUND_HALF_EVEN
+    terms = stored_terms(position)
+    if terms and terms.version == 6:
+        return float(Decimal(str(amount)).quantize(Decimal('0.01'), rounding=ROUND_HALF_EVEN))
+    return float(amount)

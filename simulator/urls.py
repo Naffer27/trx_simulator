@@ -116,7 +116,10 @@ from .views import (
 
 app_name = 'simulator'
 
+from .observer_quotes import observer_quotes
+
 urlpatterns = [
+    path("api/observer-quotes/", observer_quotes, name="observer_quotes"),
     # Landing pública
     path("", landing_view, name="landing"),
 

@@ -8,7 +8,8 @@ const RGX_HEX=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i;
 const hexToRgba=(hex,a=1)=>{const m=RGX_HEX.exec(hex);if(!m)return hex;return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${a})`;};
 
 /* ── Shared utils ── */
-const priceFormatFor=sym=>(sym.includes('BTC')||sym.includes('ETH')||sym==='XAU/USD')?{precision:2,minMove:0.01}:sym==='XAG/USD'?{precision:3,minMove:0.001}:sym.endsWith('/JPY')?{precision:3,minMove:0.001}:{precision:5,minMove:0.00001};
+const ADDED_PRICE_FORMATS={SOLUSD:{precision:3,minMove:.001},LTCUSD:{precision:2,minMove:.01},XRPUSD:{precision:5,minMove:.00001},ADAUSD:{precision:4,minMove:.0001},DOGEUSD:{precision:5,minMove:.00001},BCHUSD:{precision:3,minMove:.001}};
+const priceFormatFor=sym=>ADDED_PRICE_FORMATS[sym]||((sym.includes('BTC')||sym.includes('ETH')||sym==='XAU/USD')?{precision:2,minMove:0.01}:sym==='XAG/USD'?{precision:3,minMove:0.001}:sym.endsWith('/JPY')?{precision:3,minMove:0.001}:{precision:5,minMove:0.00001});
 // LIVE-CHART-MAGNITUDE-FILTER-01 — the REAL pip size, hand-verified,
 // deliberately NEVER derived from priceFormatFor().minMove: minMove is
 // the order-pricing tick/pipette granularity (0.00001 for most forex
@@ -57,7 +58,7 @@ const RANGE_DEFS=[
   {key:'6M',label:'6M',days:182},
   {key:'1Y',label:'1Y',days:365},
 ];
-const usd=v=>v==null?'—':('$'+Number(v).toLocaleString(undefined,{maximumFractionDigits:2}));
+const usd=v=>v==null||!Number.isFinite(Number(v))?'—':('$'+Number(v).toLocaleString(undefined,{maximumFractionDigits:2}));
 
 /* ── Lot specs per symbol (mirrors SymbolSpec.lot_step / min_lot) ── */
 const LOT_SPECS = {
@@ -123,6 +124,8 @@ const ACCOUNT_CURRENCY_FALLBACK = "USD"; // every TradingAccount in this system 
 function computeRawPnL(symbol, side, entry, qty, px, contractSize){
   const cs=contractSize ?? getContractSize(symbol||'');
   const raw=String(side||'buy').toLowerCase()==='buy'?(px-entry)*qty*cs:(entry-px)*qty*cs;
+  // Cross quotes need a separate live conversion: only backend pnl is authoritative.
+  if(symbol && symbol.includes('/') && !symbol.startsWith('USD/') && !symbol.endsWith('/USD')) return NaN;
   const quoteCcy=QUOTE_CURRENCY[symbol||'']||'USD';
   if(quoteCcy===ACCOUNT_CURRENCY_FALLBACK) return raw;
   // base_account_inverse: the instrument's own price IS the conversion rate.
@@ -134,7 +137,7 @@ function computePositionPnL(pos, px){
 }
 
 function normalizeLot(sym, v){
-  const s=LOT_SPECS[sym]||{step:0.01,min:0.01,dec:2};
+  const s=cryptoLotSpec(sym)||LOT_SPECS[sym]||{step:0.01,min:0.01,dec:2};
   const val=Math.max(s.min, Math.min(100, parseFloat(v)||s.min));
   return +val.toFixed(s.dec);
 }

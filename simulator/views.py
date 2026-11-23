@@ -631,7 +631,7 @@ def trading_dashboard(request, account_id=None):
         'equity_curve_json':     equity_curve_json,
         'contract_size_json':    contract_size_json,
         'crypto_order_specs_json': json.dumps({symbol: {'min': 0.01, 'step': 0.01, 'dec': 2}
-            for symbol in ('BTCUSD', 'ETHUSD') if crypto_terms.opening_terms(account, symbol)}),
+            for symbol in dashboard_symbols if crypto_terms.opening_terms(account, symbol)}),
         'mobile_allowed_symbols_json': mobile_allowed_symbols_json,
         'dashboard_symbol_names': [sp.symbol for sp in _get_all_specs() if sp.symbol in dashboard_symbols],
         'gold_demo_enabled': gold_demo_enabled,

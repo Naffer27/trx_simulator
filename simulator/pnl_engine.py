@@ -1,57 +1,12 @@
-"""
-simulator/pnl_engine.py — MARGIN-02: Quote Currency PnL Conversion.
+"""Canonical P&L and margin conversion into account currency.
 
-Root cause fixed: every PnL formula in this codebase (WS unrealized/
-realized, daemon offline equity, daemon Step 3/5 closes) computed
-`(close - entry) * qty * contract_size` and treated the result as if it
-were already in the account's currency. That is only true when the
-instrument's quote currency equals the account currency. For a pair like
-USD/JPY (base=USD, quote=JPY), the raw formula produces a number
-denominated in JPY — adding it straight to a USD balance overstates (or
-understates) PnL by roughly the USD/JPY exchange rate (~155x today).
-USD/JPY is enabled and tradeable, so this was a live, exploitable bug,
-not a theoretical one.
-
-This module is the single, pure source of truth for "what is this
-position's PnL, in the account's currency". Every real PnL path
-(unrealized WS, unrealized daemon, manual close, TP, SL, stop-out,
-liquidation, Trade.profit_loss) must go through calculate_position_pnl()
-— never re-implement the formula inline.
-
-Two-stage pipeline:
-  1. calculate_quote_pnl() — the existing, unchanged formula, in the
-     instrument's own quote currency. This is NOT the bug; the formula
-     itself is correct for what it computes. It just was never converted.
-  2. convert_pnl_to_account_currency() — the new step. Pure, explicit
-     conversion rules, never fabricates a rate:
-       a. quote_currency == account_currency -> no conversion needed.
-       b. base_currency == account_currency -> divide by the instrument's
-          own close price (the instrument's price IS the exchange rate
-          between base and quote — no separate FX feed required). This is
-          exactly the USD/JPY case: base=USD=account_currency, so
-          pnl_account = pnl_quote / close_price.
-       c. Anything else (a genuine cross that needs a third-currency
-          rate, or a non-USD account) — only converts if the caller
-          supplies an explicit, already-fetched rate in conversion_prices;
-          otherwise returns a structured, non-fabricated error
-          (converted=False, error_code set, pnl_account=None). No
-          instrument is currently affected by this branch — every
-          enabled symbol is either quote=USD or (for USD/JPY) base=USD,
-          and every real TradingAccount.currency in this system is 'USD'
-          (verified: 33/33 rows, and no creation path ever sets it to
-          anything else — see MARGIN-01/MARGIN-02 audit).
-
-base_currency/quote_currency are read from SymbolSpec via
-market_data.instruments.bridges.profile_from_symbol_spec() — the
-existing, pure, DB-free bridge (FOUNDATION-06). Deliberately NOT the DB
-Instrument model: MARGIN-01 confirmed Instrument.pnl_mode/max_leverage
-are already-diagnosed-but-unwired decorative fields, and per this
-block's explicit rule, the DB model must not become a runtime dependency
-per tick.
-
-Never raises. Every function here degrades to a safe, clearly-labeled
-result — a PnL calculation must never crash a tick, a close, or a daemon
-cycle.
+USD quotes need no conversion; USD-base FX uses its own price. The ten v6
+crosses require a validated, fresh USD conversion quote supplied by
+fx_conversion (in-process feed or short-lived atomic Redis quote). A missing
+rate returns a structured failure; float wrappers raise for these crosses
+rather than silently return zero equity, margin or realized P&L. Settlement
+callers refuse the close and leave balances unchanged on conversion failure.
+Legacy contracts and stored execution snapshots remain authoritative.
 """
 
 from __future__ import annotations
@@ -60,6 +15,9 @@ import logging
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Optional
+
+from .fx_conversion import conversion_prices as _conversion_prices, ConversionUnavailable
+from market_data.expansion_catalog import FX_CROSSES
 
 logger = logging.getLogger("simulator.pnl")
 
@@ -283,7 +241,7 @@ def calculate_position_pnl(
 
         return convert_pnl_to_account_currency(
             pnl_quote, profile.base_currency, profile.quote_currency, account_currency,
-            conversion_prices={canonical: close_price},
+            conversion_prices=_conversion_prices(canonical, close_price),
             conversion_symbol=canonical,
         )
     except Exception as exc:
@@ -324,6 +282,8 @@ def position_pnl_float(
     """
     result = calculate_position_pnl(side, entry_price, close_price, quantity, symbol, account_currency, contract_size=contract_size)
     if not result.converted or result.pnl_account is None:
+        if symbol in FX_CROSSES:
+            raise ConversionUnavailable('Cannot settle P&L without fresh USD conversion: ' + symbol)
         logger.critical(
             "[pnl_engine] event=pnl_conversion_unsupported symbol=%s account_currency=%s "
             "error_code=%s — returning 0.0, NOT a fabricated number. This should be "
@@ -437,7 +397,7 @@ def calculate_margin_notional_account_currency(
 
         result = convert_pnl_to_account_currency(
             notional_quote, profile.base_currency, profile.quote_currency, account_currency,
-            conversion_prices={canonical: price},
+            conversion_prices=_conversion_prices(canonical, price),
             conversion_symbol=canonical,
         )
         return MarginNotionalResult(
@@ -492,6 +452,8 @@ def calculate_required_margin(
     """
     result = calculate_margin_notional_account_currency(symbol, price, quantity, account_currency, contract_size=contract_size)
     if not result.converted or result.notional_account is None:
+        if symbol in FX_CROSSES:
+            raise ConversionUnavailable('Cannot value margin without fresh USD conversion: ' + symbol)
         return None, (result.error_code or ERROR_NO_CONVERSION_RATE)
     lev = max(1, int(effective_leverage))
     return float(abs(result.notional_account) / Decimal(lev)), None

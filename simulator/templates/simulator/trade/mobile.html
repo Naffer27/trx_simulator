@@ -4,7 +4,7 @@
 {% block title %}Mobile Trading — Money Broker{% endblock %}
 {% block navbar_brand %}MONEY BROKER{% endblock %}
 
-{% block extra_head %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'simulator/shared/bulk_close.css' %}">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <!-- MOBILE-DESIGN-INTEGRATION-01 — GRAPH — same Google Fonts family the
      approved Visual Contract V1 (money-broker-movil/tema.css) declares.
@@ -1460,6 +1460,16 @@
       </div>
 
       <div class="mob-pane" id="mobPositionsPane">
+        <div class="money-bulk-bar" id="mob-bulk-bar">
+          <details class="money-bulk-menu"><summary>Cerrar posiciones ▾</summary>
+            <div class="money-bulk-options">
+              <button type="button" data-bulk-side="buy">Cerrar todas las compras</button>
+              <button type="button" data-bulk-side="sell">Cerrar todas las ventas</button>
+              <button type="button" data-bulk-side="all">Cerrar todas las posiciones</button>
+            </div>
+          </details>
+          <span class="money-bulk-status" id="mob-bulk-status" role="status" aria-live="polite"></span>
+        </div>
         <div id="mobPositionsList"></div>
         <div class="mob-empty" id="mobPositionsEmpty" hidden>No open positions</div>
       </div>
@@ -1708,6 +1718,7 @@ window.__TRADE_CONFIG__ = {
 </script>
 
 <script src="{% static 'simulator/trade/mobile_chart.js' %}"></script>
+<script src="{% static 'simulator/shared/bulk_close.js' %}"></script>
 <script src="{% static 'simulator/trade/mobile_session.js' %}"></script>
 <script src="{% static 'simulator/trade/mobile_watch_quotes.js' %}"></script>
 
@@ -2302,11 +2313,6 @@ window.__TRADE_CONFIG__ = {
     // BEFORE any real tick arrives; without this check fmt(null) would
     // render "0" here, a fabricated-looking number where honest "—" is
     // required.
-    if(lastQuoteState && lastQuoteState.symbol === sym && sym === marketsSelectedSymbol
-       && lastQuoteState.bid != null && lastQuoteState.ask != null){
-      const p = priceFormatFor(sym).precision;
-      return { bid: fmt(lastQuoteState.bid, p), ask: fmt(lastQuoteState.ask, p) };
-    }
     const other = watchQuotes && watchQuotes.get(sym);
     if (other) { const p=priceFormatFor(sym).precision; return {bid:fmt(other.bid,p),ask:fmt(other.ask,p)}; }
     return { bid: '—', ask: '—' };
@@ -3076,8 +3082,39 @@ window.__TRADE_CONFIG__ = {
   const elPositionsList=document.getElementById('mobPositionsList');
   const elPositionsEmpty=document.getElementById('mobPositionsEmpty');
   let closeInFlight=false;
+  const bulkRunner=MoneyBulkClose.createRunner();
+  let bulkClosing=false, bulkAwaiting=null;
+  const bulkStatus=document.getElementById('mob-bulk-status');
+  const bulkBar=document.getElementById('mob-bulk-bar');
+  bulkBar.addEventListener('click',async function(e){
+    const button=e.target.closest('[data-bulk-side]');
+    if(!button || closeInFlight || bulkClosing)return;
+    bulkBar.querySelector('details').open=false;
+    if(pendingSlTp || session._slTpSendingId!=null || session._orderSending){
+      bulkStatus.textContent='Espera a que termine la operación anterior.';return;
+    }
+    bulkClosing=true;setCloseInFlight(true);
+    try {
+      const result=await bulkRunner.run(getCanonicalPositions(),button.dataset.bulkSide,window.confirm.bind(window),function(id){
+        return new Promise(function(resolve,reject){
+          const timer=setTimeout(function(){
+            bulkAwaiting=null;
+            reject(new Error('Respuesta no confirmada. Revisa Posiciones antes de reintentar.'));
+          },10000);
+          bulkAwaiting={id:id,resolve:resolve,reject:reject,timer:timer};
+          if(!session.closePosition(id)){
+            clearTimeout(timer);bulkAwaiting=null;
+            reject(new Error('No se pudo enviar el cierre. Comprueba la conexión.'));
+          } else bulkStatus.textContent='Cerrando posiciones…';
+        });
+      });
+      bulkStatus.textContent=result.cancelled?'Cierre cancelado':result.total===0?'No hay posiciones de ese tipo':result.count+' posiciones cerradas';
+    } catch(error){bulkStatus.textContent=error.message;}
+    finally {bulkClosing=false;setCloseInFlight(false);}
+  });
   function setCloseInFlight(v){
     closeInFlight=v;
+    bulkBar.querySelectorAll('button').forEach(function(b){b.disabled=v;});
     elPositionsList.querySelectorAll('.mob-close-btn').forEach(function(b){ b.disabled=v; });
   }
   // ISOLATED BUG FIX — a sent order:close carries no correlation id
@@ -3570,6 +3607,12 @@ window.__TRADE_CONFIG__ = {
   });
 
   function onOrderClose(msg){
+    if(bulkClosing){
+      if(bulkAwaiting && String(msg.id)===String(bulkAwaiting.id)){
+        const item=bulkAwaiting;bulkAwaiting=null;clearTimeout(item.timer);item.resolve(msg);
+      }
+      return;
+    }
     clearPendingClose();
     setCloseInFlight(false);
     // Real passthrough only — the backend already follows this with its
@@ -3578,6 +3621,10 @@ window.__TRADE_CONFIG__ = {
     // recomputes realized_pnl — it only waits for those real messages.
   }
   function onCloseError(msg){
+    if(bulkClosing){
+      if(bulkAwaiting){const item=bulkAwaiting;bulkAwaiting=null;clearTimeout(item.timer);item.reject(new Error(msg.message||msg.code||'Cierre rechazado'));}
+      return;
+    }
     clearPendingClose();
     setCloseInFlight(false);
   }
@@ -4078,7 +4125,6 @@ window.__TRADE_CONFIG__ = {
     symbols: MOBILE_SYMBOLS.map(item=>item.symbol), active: session.currentSymbol,
     url: ()=>session.wsUrl(),
     changed: function(symbol) {
-      if(symbol===marketsSelectedSymbol)return;
       const row=Array.from(elWatchlist.querySelectorAll('[data-symbol]')).find(el=>el.dataset.symbol===symbol);
       if(!row)return;
       const values=marketLiveValues(symbol);

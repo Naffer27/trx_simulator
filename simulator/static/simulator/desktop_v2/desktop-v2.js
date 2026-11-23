@@ -585,6 +585,8 @@
   function sideTag(s) { return '<span class="v2-tag ' + s + '">' + (s === 'buy' ? 'COMPRA' : 'VENTA') + '</span>'; }
   function empty(t, s) { return '<div class="v2-empty"><b>' + t + '</b><span>' + s + '</span></div>'; }
   function renderTabBody() {
+    var bulkBar=document.getElementById('v2-bulk-bar');
+    if(bulkBar)bulkBar.hidden=S.tab!=='pos';
     var el = $('#v2-tab-body'); if (!el) return;
     if (S.tab === 'pos') {
       if (!D.positions.length) { el.innerHTML = empty('No hay posiciones abiertas', 'Usa Vender o Comprar para abrir una'); return; }
@@ -832,7 +834,13 @@
     }
     else if (a === 'close-all') {
       if (!D.positions.length) { toast('No hay posiciones abiertas'); return; }
-      API.closeAll().then(function (r) { toast(r.count + (r.count === 1 ? ' posición cerrada' : ' posiciones cerradas'), r.pnl); log('Cerrar todo: ' + r.count + ' · ' + money(r.pnl)); return refreshTrading(); });
+      var bulkStatus = document.getElementById('v2-bulk-status');
+      var menu = document.querySelector('#v2-bulk-bar details'); if (menu) menu.open = false;
+      API.closeAll(b.dataset.bulkSide || 'all').then(function (r) {
+        if (r.cancelled) return;
+        bulkStatus.textContent = r.count + ' posiciones cerradas';
+        toast(bulkStatus.textContent, r.pnl); return refreshTrading();
+      }).catch(function(e) { bulkStatus.textContent = e.message; toast(e.message); });
     }
     else if (a === 'cancel-all') {
       API.cancelAll().then(function (r) { toast(r.count ? r.count + ' órdenes canceladas' : 'No hay órdenes pendientes'); if (r.count) log('Cancelar todo: ' + r.count); return refreshTrading(); });

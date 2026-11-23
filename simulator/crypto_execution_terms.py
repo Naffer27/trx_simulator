@@ -7,6 +7,7 @@ All amounts here are USD and all rates are fractions (0.00035 = 0.035%).
 """
 from dataclasses import dataclass, asdict
 from decimal import Decimal, ROUND_HALF_EVEN
+from market_data.expansion_catalog import SIXTEEN_SYMBOLS, FX_CROSSES, leverage_cap
 
 
 class InvalidExecutionTerms(ValueError):
@@ -35,11 +36,18 @@ class CryptoExecutionTerms:
     effective_leverage: int | None = None
 
     def __post_init__(self):
-        if type(self.version) is not int or self.version not in (1, 2, 3, 4, 5):
+        if type(self.version) is not int or self.version not in (1, 2, 3, 4, 5, 6):
             raise InvalidExecutionTerms('Unsupported terms version')
-        if self.symbol not in (('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD') if self.version == 5 else (('BTCUSD', 'ETHUSD', 'EUR/USD', 'XAU/USD') if self.version == 4 else ('BTCUSD', 'ETHUSD'))):
-            raise InvalidExecutionTerms('Only BTCUSD and ETHUSD spot supported')
-        if self.version == 5:
+        supported = (SIXTEEN_SYMBOLS if self.version == 6 else
+            ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD') if self.version == 5 else
+            ('BTCUSD', 'ETHUSD', 'EUR/USD', 'XAU/USD') if self.version == 4 else
+            ('BTCUSD', 'ETHUSD'))
+        if self.symbol not in supported:
+            raise InvalidExecutionTerms('Unsupported symbol for terms version')
+        if self.version == 6:
+            if type(self.effective_leverage) is not int or not 1 <= self.effective_leverage <= leverage_cap(self.symbol):
+                raise InvalidExecutionTerms('Invalid frozen v6 leverage')
+        elif self.version == 5:
             cap = 200 if self.symbol == 'XAG/USD' else 500
             if type(self.effective_leverage) is not int or not 1 <= self.effective_leverage <= cap:
                 raise InvalidExecutionTerms('Invalid frozen expansion leverage')
@@ -77,6 +85,9 @@ class CryptoExecutionTerms:
         fee = lots * per_lot if per_lot else lots * positive(self.contract_size) * price * rate
         if self.version == 5 and not per_lot and self.symbol in ('USD/CAD', 'USD/CHF'):
             fee /= price
+        if self.version == 6 and self.symbol in FX_CROSSES and not per_lot and rate:
+            from .fx_conversion import quote_amount_usd
+            fee = quote_amount_usd(self.symbol, fee)
         return fee.quantize(Decimal('0.01'), rounding=ROUND_HALF_EVEN)
 
     def quote_pnl(self, side, lots, entry_price, exit_price):

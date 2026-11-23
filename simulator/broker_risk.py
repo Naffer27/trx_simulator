@@ -663,6 +663,12 @@ def validate_new_order(
     # the same scope — never a mix of scoped and unscoped reads.
     book = _resolve_broker_exposure_for_validation(account_id, risk_scope=risk_scope)
 
+    from .fx_conversion import quote_amount_usd, ConversionUnavailable
+    try:
+        if price is not None:
+            price = quote_amount_usd(symbol, price)
+    except ConversionUnavailable:
+        price = None  # existing pricing-incomplete branch rejects the order
     checks: list = []
     checks += validate_symbol_limit(symbol, qty_d, risk_scope=risk_scope)
     checks += validate_account_limit(account_id, qty_d, risk_scope=risk_scope)
@@ -697,7 +703,8 @@ def validate_new_order(
         from market_data.symbol_specs import get_spec
         try:
             account = TradingAccount.objects.only("leverage").get(pk=account_id)
-            spec = get_spec(symbol)
+            from .crypto_runtime import order_spec
+            spec = order_spec(account, symbol)
             lev = max(1, min(int(account.leverage or 50), int(spec.max_leverage)))
             new_order_margin = abs(price_d * qty_d * cs_d) / Decimal(lev)
             margin_after = account_exposure.margin_used + new_order_margin

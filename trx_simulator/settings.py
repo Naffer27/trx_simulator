@@ -1246,3 +1246,7 @@ WATCHLIST_TERMS_V4_ENABLED = os.getenv('WATCHLIST_TERMS_V4_ENABLED', 'false').lo
 
 # Local opt-in; existing positions keep their recorded terms.
 WATCHLIST_EXPANSION_TERMS_V5_ENABLED = os.getenv('MONEY_WATCHLIST_EXPANSION_TERMS_V5_ENABLED', '') == '1'
+
+# New sixteen-symbol batch: explicit opt-in, no historical backfill.
+CRYPTO_SIX_ENABLED = os.getenv('MONEY_CRYPTO_SIX_ENABLED', '') == '1'
+WATCHLIST_SIXTEEN_ENABLED = os.getenv('MONEY_WATCHLIST_SIXTEEN_ENABLED', '') == '1'

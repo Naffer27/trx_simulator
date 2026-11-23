@@ -89,7 +89,7 @@ def _position_data(account_ids: list[int], leverage_by_account: dict[int, int]) 
 
     result: dict[int, dict] = {}
     for pos in Position.objects.filter(account_id__in=account_ids).values(
-        "account_id", "symbol", "side", "qty", "avg_price"
+        "account_id", "symbol", "side", "qty", "avg_price", "execution_terms"
     ):
         aid   = pos["account_id"]
         qty   = Decimal(str(pos["qty"]))
@@ -98,14 +98,15 @@ def _position_data(account_ids: list[int], leverage_by_account: dict[int, int]) 
 
         try:
             spec = get_spec(pos["symbol"])
-            contract_size = Decimal(str(spec.contract_size))
+            from . import crypto_runtime
+            contract_size = Decimal(str(crypto_runtime.contract(pos)))
             symbol_max_leverage = int(spec.max_leverage)
         except KeyError:
             contract_size = Decimal("1")
             symbol_max_leverage = account_leverage
 
         notional = qty * contract_size * price          # BUG 1 fix: contract_size now applied
-        effective_leverage = max(1, min(account_leverage, symbol_max_leverage))
+        effective_leverage = crypto_runtime.position_leverage(pos, account_leverage) if pos.get("execution_terms") else max(1, min(account_leverage, symbol_max_leverage))
         position_margin = notional / Decimal(str(effective_leverage))   # BUG 2 fix: per-position leverage cap
 
         if aid not in result:

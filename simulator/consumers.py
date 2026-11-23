@@ -101,6 +101,10 @@ def _chart_history_max_days() -> int:
 # Thin wrappers — all instrument parameters come from the symbol registry.
 
 def step_decimals_for(symbol: str) -> tuple[float, int]:
+    from market_data.expansion_catalog import CRYPTO_SIX_ENABLED, CRYPTO_ADDITIONS
+    if CRYPTO_SIX_ENABLED and symbol in CRYPTO_ADDITIONS:
+        row = CRYPTO_ADDITIONS[symbol]
+        return row[2], row[4]
     sp = get_spec(symbol)
     return (sp.tick_size, sp.price_decimals)
 
@@ -872,11 +876,14 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             "max_margin_per_trade_pct": float(account.max_margin_per_trade_pct_snapshot) if account.max_margin_per_trade_pct_snapshot is not None else _DEFAULT_MAX_MARGIN_PER_TRADE_PCT,
             "max_total_margin_pct": float(account.max_total_margin_pct_snapshot) if account.max_total_margin_pct_snapshot is not None else _DEFAULT_MAX_TOTAL_MARGIN_PCT,
         }
-        if incoming_terms and incoming_terms.version in (3, 4, 5):
+        if incoming_terms and incoming_terms.version in (3, 4, 5, 6):
             _q = execution_quote
             _raw_loss = abs(float(_q['ask']) - float(_q['bid'])) * qty * float(incoming_terms.contract_size)
             if incoming_terms.version == 5 and symbol in ('USD/CAD', 'USD/CHF'):
                 _raw_loss /= float(_q['bid' if side.lower() == 'buy' else 'ask'])
+            if incoming_terms.version == 6:
+                from .fx_conversion import quote_amount_usd
+                _raw_loss = float(quote_amount_usd(symbol, _raw_loss))
             fresh_equity -= float(incoming_terms.commission(qty, execution_price)) + float(_spread_fee_d) + _raw_loss
         guard = _compute_atomic_open_guard(
             symbol, qty, execution_price, account.status, _account_snap, _spec,
@@ -2378,6 +2385,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
     # ---------------- Órdenes / Cuenta ----------------
     async def _order_new(self, data: dict):
         sym  = data.get("symbol", self.symbol)
+        from .observer_quotes import consultation_only
+        if consultation_only(sym):
+            await self.send_json({"type": "error", "code": "consultation_only", "message": "Instrumento solo consulta; operativa no habilitada."})
+            return
         side = str(data.get("side","")).lower()   # 'buy' | 'sell'  (in-memory stays lowercase)
         qty  = float(data.get("qty",0) or 0)
         sl   = data.get("sl")
@@ -3281,6 +3292,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
     # ---------------- ORDER-MANAGEMENT-V2A — Pending orders ----------------
     async def _order_pending_new(self, data: dict):
         sym        = data.get("symbol", self.symbol)
+        from .observer_quotes import consultation_only
+        if consultation_only(sym):
+            await self.send_json({"type": "error_pending", "code": "consultation_only", "message": "Instrumento solo consulta; operativa no habilitada."})
+            return
         side       = str(data.get("side", "")).lower()
         order_type = str(data.get("order_type", "")).lower()
         qty        = float(data.get("qty", 0) or 0)
@@ -5243,7 +5258,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _spec = crypto_terms.order_spec(account, symbol)
             _account_snap = {
                 "account_type": account.account_type, "currency": account.currency,
-                "leverage":          account.leverage if incoming_terms and incoming_terms.version in (3, 4, 5) else self.account.get("leverage", 50),
+                "leverage":          account.leverage if incoming_terms and incoming_terms.version in (3, 4, 5, 6) else self.account.get("leverage", 50),
                 "allowed_symbols":   self.account.get("allowed_symbols"),
                 "max_lot_size":      self.account.get("max_lot_size"),
                 "margin_call_level": self.account.get("margin_call_level"),
@@ -5251,13 +5266,16 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 "max_margin_per_trade_pct": self.account.get("max_margin_per_trade_pct", _DEFAULT_MAX_MARGIN_PER_TRADE_PCT),
                 "max_total_margin_pct":     self.account.get("max_total_margin_pct", _DEFAULT_MAX_TOTAL_MARGIN_PCT),
             }
-            if incoming_terms and incoming_terms.version in (3, 4, 5):
+            if incoming_terms and incoming_terms.version in (3, 4, 5, 6):
                 _opening_markup = opening_spread_revenue(symbol,
                     qty * float(incoming_terms.contract_size) / get_spec(symbol).contract_size,
                     pricing_context['effective_spread_pips'], price, account.currency)
                 _raw_loss = abs(float(execution_quote['ask']) - float(execution_quote['bid'])) * qty * float(incoming_terms.contract_size)
                 if incoming_terms.version == 5 and symbol in ('USD/CAD', 'USD/CHF'):
                     _raw_loss /= float(execution_quote['bid' if side.lower() == 'buy' else 'ask'])
+                if incoming_terms.version == 6:
+                    from .fx_conversion import quote_amount_usd
+                    _raw_loss = float(quote_amount_usd(symbol, _raw_loss))
                 fresh_equity -= float(incoming_terms.commission(qty, price)) + float(_opening_markup) + _raw_loss
             guard = _compute_atomic_open_guard(
                 symbol, qty, price, account.status, _account_snap, _spec,
@@ -5955,7 +5973,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 )
                 return {"ok": False, "code": _authoritative_pnl_result.error_code or "pnl_conversion_unsupported",
                         "message": "No se pudo calcular el PnL de forma segura."}
-            realized_pnl = float(_authoritative_pnl_result.pnl_account)
+            realized_pnl = crypto_terms.settlement_pnl(pos, _authoritative_pnl_result.pnl_account)
             _closing_fee = crypto_terms.close_fee(pos, close_qty_d, close_px)
 
             # ACCOUNT-02 — derive balance_after from the FRESH, locked

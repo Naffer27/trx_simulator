@@ -459,8 +459,18 @@ def calculate_broker_exposure(
         # exactly (entry avg_price, per-position leverage cap). Read-only
         # reproduction of the real formula, not a new margin policy.
         account_lev = max(1, int(acc.leverage or 50))
-        pos_lev = max(1, min(account_lev, int(spec.max_leverage))) if spec is not None else account_lev
-        pos_margin = abs(avg_price * qty * contract_size) / Decimal(pos_lev)
+        pos_lev = crypto_terms.position_leverage(pos, account_lev) if spec is not None else account_lev
+        from .fx_conversion import quote_amount_usd, ConversionUnavailable
+        try:
+            pos_margin = abs(quote_amount_usd(sym, avg_price * qty * contract_size)) / Decimal(pos_lev)
+        except ConversionUnavailable:
+            # Exclude this position from priced coverage so broker risk fails closed.
+            unpriced_count += 1
+            sb.unpriced_position_count += 1
+            ab.unpriced_position_count += 1
+            stale_or_missing_symbols_set.add(sym)
+            unavailable_symbols_set.add(sym)
+            continue
         total_margin += pos_margin
         ab.margin_used += pos_margin
 
@@ -487,7 +497,7 @@ def calculate_broker_exposure(
         else:
             market_closed_frozen_symbols_set.add(sym)
 
-        notional = qty * price * contract_size
+        notional = quote_amount_usd(sym, qty * price * contract_size)
         signed_notional = notional if side == "BUY" else -notional
         if side == "BUY":
             sb.long_notional += notional

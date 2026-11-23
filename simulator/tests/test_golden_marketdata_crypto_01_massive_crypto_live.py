@@ -1017,12 +1017,13 @@ class FrontendVolumeContractTests(SimpleTestCase):
         # TradingPanel, below) stays in desktop.html — compose both
         # sources, in real execution order, to cover this one test.
         src = self._core_source() + self._template_source()
-        self.assertIn(
-            "const priceFormatFor=sym=>(sym.includes('BTC')||sym.includes('ETH'))"
-            "?{precision:2,minMove:0.01}:sym.endsWith('/JPY')?{precision:3,minMove:0.001}"
-            ":{precision:5,minMove:0.00001};",
-            src,
-        )
+        # Verify behavior, not the historical literal implementation (which
+        # predates silver and the opt-in crypto price precisions).
+        import subprocess
+        from pathlib import Path
+        result = subprocess.run(['node', str(Path(__file__).with_name('test_sixteen_display.cjs'))],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
             "this.candleSeries?.applyOptions({priceFormat:priceFormatFor(this.currentSymbol)});",
             src,

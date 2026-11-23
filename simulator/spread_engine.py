@@ -176,6 +176,8 @@ def opening_spread_revenue(symbol, qty, spread_pips, price, account_currency='US
     Historical entries and all other symbols retain the existing formula.
     """
     result = calculate_spread_revenue(symbol, qty, spread_pips)
+    from .fx_conversion import quote_amount_usd
+    result = float(quote_amount_usd(normalize_symbol(symbol), result))
     if normalize_symbol(symbol) in ('USD/CAD', 'USD/CHF') and account_currency == 'USD':
         import math
         rate = float(price)

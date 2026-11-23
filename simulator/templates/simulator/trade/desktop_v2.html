@@ -57,6 +57,7 @@
   @media (max-width:1100px){.v2-hstat{display:none}}
   @media (max-width:820px){.v2-hinst #v2-h-chg,.v2-logo--charts .v2-logo-name{display:none}}
 </style>
+<link rel="stylesheet" href="{% static 'simulator/shared/bulk_close.css' %}">
 </head>
 <body class="v2">
 <div class="v2-app">
@@ -106,6 +107,16 @@
       <section class="v2-bottom" aria-label="Cuenta y posiciones">
         <div class="v2-tabs" id="v2-tabs" role="tablist"></div>
         <div id="v2-acct" data-variant="strip"></div>
+<div class="money-bulk-bar" id="v2-bulk-bar">
+          <details class="money-bulk-menu"><summary>Cerrar posiciones ▾</summary>
+            <div class="money-bulk-options">
+              <button type="button" data-bulk-side="buy" data-act="close-all">Cerrar todas las compras</button>
+              <button type="button" data-bulk-side="sell" data-act="close-all">Cerrar todas las ventas</button>
+              <button type="button" data-bulk-side="all" data-act="close-all">Cerrar todas las posiciones</button>
+            </div>
+          </details>
+          <span class="money-bulk-status" id="v2-bulk-status" role="status" aria-live="polite"></span>
+        </div>
         <div id="v2-tab-body"></div>
       </section>
     </main>
@@ -155,6 +166,7 @@ window.MB_V2_BOOT = {
 <script>window.MB_CRYPTO_ORDER_SPECS = {{ crypto_order_specs_json|default:"{}"|safe }};
 const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
 <script src="{% static 'simulator/trade/trading_core.js' %}"></script>
+<script src="{% static 'simulator/shared/bulk_close.js' %}"></script>
 <script src="{% static 'simulator/desktop_v2/adapter_ws.js' %}"></script>
 <script src="{% static 'simulator/desktop_v2/desktop-v2.js' %}"></script>
 {% include "simulator/includes/session_lock.html" %}

@@ -661,7 +661,7 @@ def _close_position_sync(
             )
             return {"ok": False, "code": _authoritative_pnl_result.error_code or "pnl_conversion_unsupported",
                     "message": "No se pudo calcular el PnL de forma segura."}
-        realized_pnl = float(_authoritative_pnl_result.pnl_account)
+        realized_pnl = crypto_terms.settlement_pnl(pos, _authoritative_pnl_result.pnl_account)
         _closing_fee = crypto_terms.close_fee(pos, close_qty_d, close_px)
 
         # ACCOUNT-02 — derive balance_after from the FRESH, locked
@@ -1039,7 +1039,7 @@ def _compute_offline_equity_margin(pos_list: list, prices: dict, account) -> tup
         # stopout (see the caller, ~line 1150: equity/margin_used < 50%)
         # — must never diverge from the online margin_used the WS path
         # computes for the identical position.
-        lev = max(1, min(account_lev, spec.max_leverage))
+        lev = crypto_terms.position_leverage(pos, account_lev)
         pos_margin, pos_margin_error = pnl_engine.calculate_required_margin(
             pos.symbol, avg, qty, lev, account_currency,
             contract_size=crypto_terms.contract(pos),

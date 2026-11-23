@@ -1,0 +1,13 @@
+.money-bulk-bar{padding:10px 0;position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.money-bulk-menu{position:relative;font-size:14px}
+.money-bulk-menu summary{cursor:pointer;list-style:none;border:1px solid #b73850;border-radius:10px;padding:10px 14px;color:#e64060;background:rgba(220,45,75,.12);font-weight:600}
+.money-bulk-menu summary::-webkit-details-marker{display:none}
+.money-bulk-menu summary:focus-visible,.money-bulk-options button:focus-visible{outline:2px solid #ffc800;outline-offset:2px}
+.money-bulk-options{position:absolute;top:100%;left:0;z-index:30;min-width:240px;padding:8px;background:#151c26;border:1px solid #39404c;border-radius:10px;box-shadow:0 6px 18px #0005}
+.money-bulk-options button{display:block!important;width:100%;text-align:left;white-space:nowrap;padding:12px!important;background:transparent!important;color:#f2f4f8!important;border:0;border-radius:6px;cursor:pointer;font:inherit}
+.money-bulk-options button:hover{background:#ffffff12!important}
+.money-bulk-options button:disabled{opacity:.45;cursor:wait}
+.money-bulk-status{font-size:13px;color:inherit;max-width:100%;overflow-wrap:anywhere}
+#v2-bulk-bar{padding:8px 16px}
+
+.money-bulk-bar[hidden]{display:none}

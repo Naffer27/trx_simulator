@@ -1,0 +1,12 @@
+.money-observer[hidden],.money-observer-row[hidden]{display:none!important}
+.money-observer{color:var(--text,#dce1e9);border-top:1px solid var(--divider,#27303a);padding:10px 12px;box-sizing:border-box;width:100%}
+.money-observer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+.money-observer-heading>span{font-size:11px;color:var(--brand-text,#f5c518);border:1px solid #8c742c;border-radius:6px;padding:3px 7px}
+.money-observer-note{font-size:11px;color:var(--muted,#9aa5b5);margin:6px 0 8px}
+.money-observer-row{display:grid;grid-template-columns:minmax(65px,1fr) minmax(0,2fr);gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--divider,#27303a);font-size:13px;cursor:default}
+.money-observer-values{min-width:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.money-observer-values small{display:block;color:var(--muted,#9aa5b5);font-size:10px;margin-top:3px}
+.money-observer-bid{color:var(--sell-text,#ed5267)}
+.money-observer-ask{color:var(--buy-text,#27bc91)}
+.money-watch-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;width:100%;-webkit-overflow-scrolling:touch}
+.money-watch-scroll>.mob-watchlist{overflow:visible;flex:none}

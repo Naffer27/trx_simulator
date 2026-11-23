@@ -26,6 +26,8 @@ def quote_context(symbol, quote, fields, cfg):
     from django.conf import settings
     expansion_dynamic = (getattr(settings, 'WATCHLIST_EXPANSION_TERMS_V5_ENABLED', False)
                          and symbol in ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD'))
+    from market_data.expansion_catalog import SIXTEEN_SYMBOLS, CRYPTO_ADDITIONS
+    expansion_dynamic |= ((getattr(settings, 'WATCHLIST_SIXTEEN_ENABLED', False) and symbol in SIXTEEN_SYMBOLS) or (getattr(settings, 'CRYPTO_SIX_ENABLED', False) and symbol in CRYPTO_ADDITIONS))
     dynamic = bool(expansion_dynamic or (cfg and cfg.is_dynamic))
     base = float(cfg.spread_pips) if cfg and cfg.enabled else 0.0
     markup = float(fields.get('spread_markup_pips') or 0)
@@ -51,7 +53,9 @@ def quote_context(symbol, quote, fields, cfg):
         evaluated_at=ts, min_spread_pips=floor, max_spread_pips=ceiling)
     decision = evaluate_dynamic_spread(inputs)
     effective = decision.effective_after_bounds
-    extra = effective * get_spec(symbol).pip_size / 2
+    from market_data.expansion_catalog import CRYPTO_ADDITIONS
+    pip_size = CRYPTO_ADDITIONS[symbol][3] if symbol in CRYPTO_ADDITIONS else get_spec(symbol).pip_size
+    extra = effective * pip_size / 2
     result = build_pricing_context(raw_bid=bid, raw_ask=ask,
         executable_bid=bid-extra, executable_ask=ask+extra,
         base_spread_pips=base, account_markup_pips=markup,

@@ -36,7 +36,7 @@ window.MB_API = (function () {
   if (!simbolos.length) simbolos = ['BTC/USD'];
   function v2(sym) { return String(sym).replace('/', ''); }          // 'BTC/USD' -> 'BTCUSD'
   var real = {}; simbolos.forEach(function (s) { real[v2(s)] = s; });  // 'BTCUSD' -> 'BTC/USD'
-  function kindOf(s) { return /BTC|ETH|SOL|XAU/.test(s) ? 'crypto' : /\/JPY$/.test(s) ? 'jpy' : 'fx'; }
+  function kindOf(s) { return /BTC|ETH|SOL|LTC|XRP|ADA|DOGE|BCH|XAU/.test(s) ? 'crypto' : /\/JPY$/.test(s) ? 'jpy' : 'fx'; }
   function digitsOf(s) { try { return priceFormatFor(s).precision; } catch (e) { return kindOf(s) === 'fx' ? 5 : kindOf(s) === 'jpy' ? 3 : 2; } }
 
   var quotes = simbolos.map(function (s) {
