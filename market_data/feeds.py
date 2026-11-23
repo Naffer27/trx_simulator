@@ -363,9 +363,9 @@ def _parse_massive_events(raw) -> list:
 # connection with Forex, hence the fully parallel shared-connection state
 # below (mirrors _massive_* 1:1, never merged with it).
 _MASSIVE_WS_CRYPTO_URL = "wss://socket.massive.com/crypto"
-from .expansion_catalog import SIXTEEN_ENABLED, CRYPTO_SIX_ENABLED, ACTIVE_ADDITIONS, FX_CROSSES, CRYPTO_ADDITIONS, conversion_dependency
-if SIXTEEN_ENABLED:
-    _MASSIVE_ENABLED_SYMBOLS |= frozenset(FX_CROSSES) | {'USD/CAD', 'USD/CHF'}
+from .expansion_catalog import SIXTEEN_ENABLED, CRYPTO_SIX_ENABLED, ACTIVE_ADDITIONS, ACTIVE_FX_CROSSES, CRYPTO_ADDITIONS, conversion_dependency
+if ACTIVE_FX_CROSSES:
+    _MASSIVE_ENABLED_SYMBOLS |= ACTIVE_FX_CROSSES | {conversion_dependency(s) for s in ACTIVE_FX_CROSSES}
     _MASSIVE_WS_ENABLED_SYMBOLS = _MASSIVE_ENABLED_SYMBOLS
 _MASSIVE_CRYPTO_ENABLED_SYMBOLS = frozenset({"BTCUSD", "ETHUSD"}) | (CRYPTO_ADDITIONS.keys() if CRYPTO_SIX_ENABLED else set())
 # BTC source consistency: Massive exchange 1 is Coinbase. Never switch
@@ -583,7 +583,7 @@ def _write_price_cache_sync(symbol: str, bid: float, ask: float, source: str) ->
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:bid:{symbol}", _PRICE_CACHE_TTL, str(bid))
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:ask:{symbol}", _PRICE_CACHE_TTL, str(ask))
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:source:{symbol}", _PRICE_CACHE_TTL, str(source))
-        if SIXTEEN_ENABLED:
+        if ACTIVE_FX_CROSSES:
             pipe.setex(f"trx:conversion:{symbol}", 15, json.dumps({
                 'bid': bid, 'ask': ask, 'source': source, 'time': time.time()}))
         pipe.execute()
@@ -3191,7 +3191,7 @@ class FeedManager:
     def _accept_expansion_event(self, symbol: str, event: dict) -> bool:
         """Reject stale/out-of-order quotes for opt-in symbols and FX conversion feeds."""
         from .expansion_catalog import SIXTEEN_SYMBOLS, CONVERSION_PAIRS
-        if symbol not in ACTIVE_ADDITIONS | (set(CONVERSION_PAIRS.values()) if SIXTEEN_ENABLED else set()):
+        if symbol not in ACTIVE_ADDITIONS | (set(CONVERSION_PAIRS.values()) if ACTIVE_FX_CROSSES else set()):
             return True
         stamp, kind = event.get('t'), event.get('ev')
         if type(stamp) is not int or abs(time.time() - stamp / 1000) > 15:

@@ -1,4 +1,4 @@
-"""Fresh USD conversion for the ten new FX crosses only.
+"""Fresh USD conversion for explicitly catalogued FX crosses only.
 
 No REST request, synthetic price or cached historical close can settle money.
 Read the in-process validated quote, or its atomic 15-second Redis snapshot.
@@ -8,7 +8,7 @@ import json
 import math
 import time
 from decimal import Decimal
-from market_data.expansion_catalog import FX_CROSSES, conversion_dependency
+from market_data.expansion_catalog import ALL_FX_CROSSES as FX_CROSSES, conversion_dependency
 
 class ConversionUnavailable(ValueError):
     pass

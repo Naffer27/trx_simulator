@@ -26,8 +26,8 @@ def quote_context(symbol, quote, fields, cfg):
     from django.conf import settings
     expansion_dynamic = (getattr(settings, 'WATCHLIST_EXPANSION_TERMS_V5_ENABLED', False)
                          and symbol in ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD'))
-    from market_data.expansion_catalog import SIXTEEN_SYMBOLS, CRYPTO_ADDITIONS
-    expansion_dynamic |= ((getattr(settings, 'WATCHLIST_SIXTEEN_ENABLED', False) and symbol in SIXTEEN_SYMBOLS) or (getattr(settings, 'CRYPTO_SIX_ENABLED', False) and symbol in CRYPTO_ADDITIONS))
+    from market_data.expansion_catalog import SIXTEEN_SYMBOLS, FX_ELEVEN, CRYPTO_ADDITIONS
+    expansion_dynamic |= ((getattr(settings, 'WATCHLIST_SIXTEEN_ENABLED', False) and symbol in SIXTEEN_SYMBOLS) or (getattr(settings, 'FX_ELEVEN_ENABLED', False) and symbol in FX_ELEVEN) or (getattr(settings, 'CRYPTO_SIX_ENABLED', False) and symbol in CRYPTO_ADDITIONS))
     dynamic = bool(expansion_dynamic or (cfg and cfg.is_dynamic))
     base = float(cfg.spread_pips) if cfg and cfg.enabled else 0.0
     markup = float(fields.get('spread_markup_pips') or 0)

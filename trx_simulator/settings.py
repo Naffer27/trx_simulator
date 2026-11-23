@@ -1249,4 +1249,5 @@ WATCHLIST_EXPANSION_TERMS_V5_ENABLED = os.getenv('MONEY_WATCHLIST_EXPANSION_TERM
 
 # New sixteen-symbol batch: explicit opt-in, no historical backfill.
 CRYPTO_SIX_ENABLED = os.getenv('MONEY_CRYPTO_SIX_ENABLED', '') == '1'
+FX_ELEVEN_ENABLED = os.getenv('MONEY_FX_ELEVEN_ENABLED', '') == '1'
 WATCHLIST_SIXTEEN_ENABLED = os.getenv('MONEY_WATCHLIST_SIXTEEN_ENABLED', '') == '1'

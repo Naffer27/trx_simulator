@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Optional
 
 from .fx_conversion import conversion_prices as _conversion_prices, ConversionUnavailable
-from market_data.expansion_catalog import FX_CROSSES
+from market_data.expansion_catalog import ALL_FX_CROSSES as FX_CROSSES
 
 logger = logging.getLogger("simulator.pnl")
 

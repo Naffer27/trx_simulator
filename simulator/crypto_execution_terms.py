@@ -7,7 +7,7 @@ All amounts here are USD and all rates are fractions (0.00035 = 0.035%).
 """
 from dataclasses import dataclass, asdict
 from decimal import Decimal, ROUND_HALF_EVEN
-from market_data.expansion_catalog import SIXTEEN_SYMBOLS, FX_CROSSES, leverage_cap
+from market_data.expansion_catalog import EXPANSION_SYMBOLS, ALL_FX_CROSSES as FX_CROSSES, leverage_cap
 
 
 class InvalidExecutionTerms(ValueError):
@@ -38,7 +38,7 @@ class CryptoExecutionTerms:
     def __post_init__(self):
         if type(self.version) is not int or self.version not in (1, 2, 3, 4, 5, 6):
             raise InvalidExecutionTerms('Unsupported terms version')
-        supported = (SIXTEEN_SYMBOLS if self.version == 6 else
+        supported = (EXPANSION_SYMBOLS if self.version == 6 else
             ('USD/CAD', 'USD/CHF', 'NZD/USD', 'XAG/USD') if self.version == 5 else
             ('BTCUSD', 'ETHUSD', 'EUR/USD', 'XAU/USD') if self.version == 4 else
             ('BTCUSD', 'ETHUSD'))

@@ -15,8 +15,8 @@ def value(obj, key, default=None):
 
 
 def opening_terms(account, symbol):
-    from market_data.expansion_catalog import SIXTEEN_SYMBOLS, CRYPTO_ADDITIONS, leverage_cap
-    if (((getattr(settings, 'WATCHLIST_SIXTEEN_ENABLED', False) and symbol in SIXTEEN_SYMBOLS) or (getattr(settings, 'CRYPTO_SIX_ENABLED', False) and symbol in CRYPTO_ADDITIONS))
+    from market_data.expansion_catalog import SIXTEEN_SYMBOLS, FX_ELEVEN, CRYPTO_ADDITIONS, leverage_cap
+    if (((getattr(settings, 'WATCHLIST_SIXTEEN_ENABLED', False) and symbol in SIXTEEN_SYMBOLS) or (getattr(settings, 'FX_ELEVEN_ENABLED', False) and symbol in FX_ELEVEN) or (getattr(settings, 'CRYPTO_SIX_ENABLED', False) and symbol in CRYPTO_ADDITIONS))
             and value(account, 'currency', 'USD') == 'USD'
             and value(account, 'account_type') in ('ECN', 'RETAIL', 'STANDARD', 'CRYPTO')):
         leverage = max(1, min(int(value(account, 'leverage', 50)), leverage_cap(symbol)))
