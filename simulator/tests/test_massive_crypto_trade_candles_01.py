@@ -207,6 +207,7 @@ class SharedLoopXtDispatchTests(_FeedTestsBase):
                  patch.object(self.fm, "_broadcast_trade", new=AsyncMock()) as mock_bt:
                 await self.fm._massive_crypto_register_symbol("BTCUSD", self.channel_layer)
                 await _settle()
+                await _REAL_ASYNCIO_SLEEP(0.3)
                 mock_bt.assert_awaited_once()
                 args = mock_bt.await_args.args
                 self.assertEqual(args[0], "BTCUSD")
@@ -280,6 +281,7 @@ class SharedLoopXtDispatchTests(_FeedTestsBase):
                  patch.object(self.fm, "_broadcast_trade", new=AsyncMock()) as mock_bt:
                 await self.fm._massive_crypto_register_symbol("ETHUSD", self.channel_layer)
                 await _settle()
+                await _REAL_ASYNCIO_SLEEP(0.3)
                 mock_bt.assert_awaited_once()
                 self.assertEqual(mock_bt.await_args.args[0], "ETHUSD")
         _run(_scenario())

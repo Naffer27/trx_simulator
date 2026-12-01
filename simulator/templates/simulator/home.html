@@ -463,7 +463,7 @@
           {% if account.tier %}{% ui "Cuenta" %} {{ account.tier }}{% else %}{{ account.account_type }}{% endif %} · 1:{{ account.leverage|default:50 }}</span>
       </div>
       <div class="hx-balance">${{ account.balance|floatformat:2 }}</div>
-      <div class="hx-sub">{% ui "Equity" %} <b>${{ account.equity|floatformat:2 }}</b> ·
+      <div class="hx-sub">{% ui "Equity" %} <b>{% if display_equity is None %}—{% else %}${{ display_equity|floatformat:2 }}{% endif %}</b> ·
         {{ open_positions_count }} {% ui_plural open_positions_count "posición abierta" "posiciones abiertas" %}</div>
       <a href="{% url 'simulator:dashboard_v2' %}" class="hx-cta"><i class="fa-solid fa-chart-line"></i> {% ui "Operar en MB Charts →" %}</a>
     </div>
@@ -476,7 +476,13 @@
       </div>
       <div class="hx-metric">
         <span class="hx-lbl">{% ui "Margen Usado" %}</span>
+        {% if margin_used is None %}
+        <b>—</b>
+        <small>{% ui "Pendiente de cotización" %}</small>
+        {% else %}
         <b>${{ margin_used|floatformat:2 }}</b>
+        {% if home_valuation_reason %}<small>{{ home_valuation_reason }}</small>{% endif %}
+        {% endif %}
         <small>{% ui "Apalancamiento 1:" %}{{ account.leverage|default:50 }}</small>
       </div>
       <div class="hx-metric">

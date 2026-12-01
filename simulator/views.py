@@ -758,13 +758,12 @@ def _home_total_margin(account, positions):
     leverage cap and FX conversion (see DASHBOARD-UX-01A.1 audit).
 
     effective_leverage mirrors the real order-open derivation exactly:
-    min(account.leverage, symbol.max_leverage). A position whose margin
-    can't be converted to account currency (Case C — no explicit rate;
-    unreachable for any currently-enabled symbol) contributes 0.0, never
-    a fabricated number — same fail-closed contract calculate_required_margin()
-    itself documents.
+    min(account.leverage, symbol.max_leverage). A missing conversion makes
+    the displayed total unavailable. Never show zero or a partial total
+    as complete margin, or let unavailable market data crash the dashboard.
     """
     from . import pnl_engine
+    from .fx_conversion import ConversionUnavailable
 
     account_lev = max(1, int(getattr(account, 'leverage', 50) or 50))
     total = 0.0
@@ -774,12 +773,16 @@ def _home_total_margin(account, positions):
         except Exception:
             continue
         effective_lev = crypto_terms.position_leverage(p, account_lev)
-        margin, _err = pnl_engine.calculate_required_margin(
-            p.symbol, p.avg_price, p.qty, effective_lev, account.currency,
-            contract_size=crypto_terms.contract(p),
-        )
-        if margin is not None:
-            total += margin
+        try:
+            margin, _err = pnl_engine.calculate_required_margin(
+                p.symbol, p.avg_price, p.qty, effective_lev, account.currency,
+                contract_size=crypto_terms.contract(p),
+            )
+        except ConversionUnavailable:
+            return None
+        if margin is None:
+            return None
+        total += margin
     return total
 
 
@@ -855,6 +858,22 @@ def home_view(request):
     open_positions = Position.objects.filter(account=account)
     open_positions_count = open_positions.count()
     margin_used = _home_total_margin(account, open_positions)
+    display_equity = account.equity
+    home_valuation_reason = ''
+    from .closed_market_valuation import value_positions
+    from .fx_conversion import ConversionUnavailable
+    from market_data.sessions.service import evaluate_market_session_for_symbol
+    from market_data.contracts import OrderPolicy
+    if margin_used is None and any(evaluate_market_session_for_symbol(p.symbol).order_policy == OrderPolicy.MARKET_CLOSED
+           for p in open_positions):
+        try:
+            mark = value_positions(account, open_positions)
+            margin_used, display_equity = mark['margin_used'], mark['equity']
+            home_valuation_reason = mark['valuation_reason']
+        except ConversionUnavailable:
+            margin_used, display_equity = None, None
+            home_valuation_reason = 'Pendiente de cotización'
+
 
     initial_balance = float(account.initial_balance or account.balance or 1)
     daily_loss = float(pnl_today) if float(pnl_today) < 0 else 0.0
@@ -1001,7 +1020,9 @@ def home_view(request):
         'account': account,
         'all_accounts': all_accounts,
         'pnl_today': pnl_today,
-        'margin_used': round(margin_used, 2),
+        'margin_used': round(margin_used, 2) if margin_used is not None else None,
+        'display_equity': display_equity,
+        'home_valuation_reason': home_valuation_reason,
         'open_positions_count': open_positions_count,
         'daily_dd_pct': daily_dd_pct,
         'total_trades': total_trades,
@@ -1168,6 +1189,16 @@ def create_account_view(request):
         return redirect("simulator:accounts")
 
     is_demo = product.family == AccountProduct.FAMILY_DEMO
+    demo_balance = product.default_balance
+    if is_demo:
+        from .forms import DemoBalanceForm
+        balance_form = DemoBalanceForm({
+            "demo_initial_balance": request.POST.get("demo_initial_balance", product.default_balance)
+        })
+        if not balance_form.is_valid():
+            request.session["acct_error"] = "Introduce un saldo demo válido desde 50 USD, con hasta dos decimales."
+            return redirect("simulator:accounts")
+        demo_balance = balance_form.cleaned_data["demo_initial_balance"]
     wallet, _ = get_or_create_wallet(request.user)
 
     # ── Compliance gates — real accounts only ─────────────────────────────────
@@ -1220,7 +1251,7 @@ def create_account_view(request):
                     wallet=wallet,
                     account_type=AccountProduct.TYPE_DEMO,
                     leverage=product.max_leverage,
-                    initial_balance=product.default_balance,
+                    initial_balance=demo_balance,
                 )
             else:
                 account = TradingAccount.objects.create(
@@ -3903,7 +3934,7 @@ def broker_monitoring_view(request):
             return JsonResponse({"error": "2fa_required"}, status=403)
 
     from .broker_monitoring import full_report
-    report = full_report()
+    report = full_report(account_scope=request.GET.get("account_scope", "real"))
     has_errors = bool(report.get("errors"))
     return JsonResponse(report, status=503 if has_errors else 200)
 
@@ -4047,7 +4078,11 @@ def ops_panel_view(request):
     # ── Broker monitoring (exposure + margins) ────────────────────────────────
     try:
         from .broker_monitoring import full_report
-        ctx["broker_report"] = full_report()
+        from .reporting_scope import ACCOUNT_SCOPES, normalize_scope
+        ctx["account_scope"] = normalize_scope(request.GET.get("account_scope"))
+        ctx["account_scopes"] = ACCOUNT_SCOPES.items()
+        ctx["scope_label"] = ACCOUNT_SCOPES[ctx["account_scope"]]
+        ctx["broker_report"] = full_report(account_scope=ctx["account_scope"])
     except Exception as exc:
         ctx["broker_report"] = {"error": str(exc)}
 
@@ -4989,6 +5024,13 @@ def associates_program_view(request):
             })
 
     from .models import IBNetworkLink
+    from .ib_percentage import resolve_percentage_plan
+    from django.core.exceptions import ValidationError as PlanValidationError
+    network_plan_error = False
+    try:
+        network_plan = resolve_percentage_plan(ref)
+    except PlanValidationError:
+        network_plan, network_plan_error = None, True
     network_rule, _ = ib_effective_rate(ref, IBCommissionRule.RULE_SUB_IB_PER_LOT)
     network_children = Paginator(IBNetworkLink.objects.filter(parent=ref).select_related('child__user').order_by('pk'), 25).get_page(request.GET.get('network_page'))
     network_parent = IBNetworkLink.objects.filter(child=ref).select_related('parent').first()
@@ -5001,6 +5043,8 @@ def associates_program_view(request):
         'has_active_component': active_component_count > 0,
         'active_component_count': active_component_count,
         'network_rule': network_rule,
+        'network_plan': network_plan,
+        'network_plan_error': network_plan_error,
         'network_children': network_children,
         'network_parent': network_parent,
     })

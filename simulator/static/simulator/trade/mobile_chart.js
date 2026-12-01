@@ -371,28 +371,16 @@ class MobileTradingChart {
     this._rerenderSelected();
   }
 
-  // ISOLATED FIX (Mobile desconexión/reconexión) — dedicated
-  // invalidation for a connection-state change, deliberately NOT just
-  // "call clear() blindly": confirmed by reading clear() above, it
-  // already only ever touches bars/candleSeries/volumeSeries data,
-  // _historySymbol, and the generation counter — it never touches
-  // canonical positions, selectedPositionId, or pendingSlTp (all
-  // orchestrator-level, owned by mobile.html/trading_core.js, never by
-  // this class), so reusing it here is safe on that front. What it
-  // does NOT do on its own — because a symbol/timeframe switch always
-  // has a synchronous setPositions() call right after it that already
-  // abandons a non-'sending' edit via its own stillHasSelected/
-  // editStillSelected logic — is cancel an in-progress, NOT-YET-SENT
-  // preview. A disconnect has no such follow-up, so that cancellation
-  // has to happen explicitly, here. An edit already in 'sending' mode
-  // (confirmed, already sent, awaiting the real backend's resolution)
-  // is deliberately left untouched: mobile.html's own pendingSlTp is
-  // the real tracking-by-id for that request, entirely independent of
-  // this field, and must keep resolving via the normal match/reject/
-  // timeout path — reconnecting must never be treated as success, and
-  // must never trigger a resend.
+  // Keep received candles during reconnect, but invalidate editing readiness.
+  // Abandon unsent previews only; sent edits keep their normal resolution path
+  // and are never resent or treated as successful because of a reconnect.
   invalidateForConnectionChange() {
-    this.clear();
+    // Retain already received candles as history, but invalidate every edit gate.
+    // A symbol/timeframe change still calls clear() and removes foreign data.
+    this._hasInitialHistory = false;
+    this._historySymbol = null;
+    this._historyGeneration++;
+    this._rerenderSelected();
     if (this._edit && this._edit.mode !== 'sending') {
       this._abandonEdit();
       this._rerenderSelected();

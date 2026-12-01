@@ -20,6 +20,7 @@ from . import crypto_runtime as crypto_terms
 from . import pricing_context as pricing_ctx
 from . import dynamic_spread
 from . import pnl_engine
+from .fx_conversion import ConversionUnavailable
 from .broker_ledger import create_broker_counterparty_entry
 
 log = logging.getLogger("simulator.ws")
@@ -813,7 +814,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             _plev = crypto_terms.position_leverage(_p, account_lev)
             _pmargin, _pmargin_error = pnl_engine.calculate_required_margin(
                 _p.symbol, float(_p.avg_price), float(_p.qty), _plev, account.currency,
-                contract_size=crypto_terms.contract(_p),
+                contract_size=crypto_terms.contract(_p), allow_closed=True,
             )
             if _pmargin is None:
                 log.critical(
@@ -839,7 +840,12 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
         for _p in open_positions:
             _b, _a = _read_cached_price(_p.symbol)
             if _b is None or _a is None:
-                _unpriced.append(_p.symbol)
+                from .closed_market_valuation import closed_quote
+                try:
+                    mark = closed_quote(_p.symbol)
+                    _prices[_p.symbol] = (float(mark['bid']), float(mark['ask']))
+                except ConversionUnavailable:
+                    _unpriced.append(_p.symbol)
             else:
                 _prices[_p.symbol] = (_b, _a)
         if _unpriced:
@@ -858,7 +864,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             fresh_floating_pnl += pnl_engine.position_pnl_float(
                 _p.side.lower(), float(_p.avg_price), _close_px, float(_p.qty), _p.symbol,
                 account_currency=account.currency,
-                contract_size=crypto_terms.contract(_p),
+                contract_size=crypto_terms.contract(_p), allow_closed=True,
             )
         fresh_equity = float(account.balance) + fresh_floating_pnl
 
@@ -1504,10 +1510,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 await self.send_json({"type":"info","message":f"netting_mode={nm}"})
 
         elif act == "order:risk_preview":
-            await self._handle_risk_preview(data)
+            await self._request_with_conversion_guard(self._handle_risk_preview, data)
 
         elif act == "order:new":
-            await self._order_new(data)
+            await self._request_with_conversion_guard(self._order_new, data)
 
         elif act == "order:update":
             await self._order_update(data)
@@ -1517,7 +1523,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
 
         # ORDER-MANAGEMENT-V2A
         elif act == "order:pending:new":
-            await self._order_pending_new(data)
+            await self._request_with_conversion_guard(self._order_pending_new, data)
 
         elif act == "order:pending:cancel":
             await self._order_pending_cancel(data)
@@ -1527,6 +1533,30 @@ class TradingConsumer(AsyncWebsocketConsumer):
 
         else:
             await self.send_json({"type":"ack","ok":True,"action":act})
+
+    async def _request_with_conversion_guard(self, handler, data):
+        # Missing valuation rejects the request; it must not tear down charts.
+        # Financial formulas and atomic transaction guards still raise normally.
+        try:
+            await handler(data)
+        except ConversionUnavailable:
+            if data.get("action") == "order:risk_preview":
+                # Automatic previews are not failed orders. Return a correlated
+                # unavailable preview so clients cache it without error toasts.
+                await self.send_json({
+                    "type": "risk_preview", "symbol": data.get("symbol", self.symbol),
+                    "qty": float(data.get("qty", 0) or 0),
+                    "valuation_available": False, "risk_level": "Pendiente de cotización",
+                    "margin_required": None, "notional": None, "exposure_pct": None,
+                })
+                await self._send_account_valuation_pending()
+                return
+            await self.send_json({
+                "type": "error_pending" if data.get("action") == "order:pending:new" else "error",
+                "code": "margin_currency_conversion_unavailable",
+                "message": "Valoración de cuenta pendiente de cotización. Intenta de nuevo cuando vuelva el precio.",
+            })
+            await self._send_account_valuation_pending()
 
     # ---------------- Streams ----------------
     # ---------------- Shared feed handler ----------------
@@ -1606,32 +1636,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
         if new_status:
             self.account["status"] = new_status
 
-        # Authoritative DB-fresh resync — always runs, regardless of the
-        # payload above. Order matters: positions FIRST (so pnl_unreal,
-        # recomputed next, reflects the corrected position set — never
-        # the stale/optimistic value still sitting in self.account from
-        # before this event), THEN pnl_unreal, THEN balance un-throttled
-        # (PANEL-02's throttle is for routine ticks, not explicit
-        # invalidation signals like this one — _db_sync_account_balances()
-        # persists equity = balance + self.account["pnl_unreal"], so it
-        # MUST run after pnl_unreal is correct or a phantom position's
-        # PnL could leak into the persisted DB column even after the
-        # position itself is gone from self._positions — see
-        # test_equity_persisted_after_sync_excludes_phantom_position).
-        # _last_db_sync is updated so the immediately-following
-        # _recalc_account_and_push() doesn't redundantly re-fetch again.
+        # Always reload positions before recalculating. Explicit invalidation
+        # bypasses the normal balance-refresh throttle only after all positions
+        # can be valued, so partial P/L cannot leak into persisted equity.
         await self._refresh_and_send_positions()
-        self.account["pnl_unreal"] = round(self._unrealized_pnl_total(), 2)
-        try:
-            fresh_balance = await self._db_sync_account_balances()
-        except Exception as exc:
-            fresh_balance = None
-            log.error("[position_changed] balance resync failed for account=%s: %r",
-                      self._db_account_id, exc, exc_info=True)
-        if fresh_balance is not None:
-            self.account["balance"] = fresh_balance
-            self._last_db_sync = time.time()
-        await self._recalc_account_and_push()
+        # Recalculate completely before persisting derived equity. An absent
+        # price/conversion must not write a partial value after a sibling event.
+        await self._recalc_account_and_push(force_balance_refresh=True)
 
         # ORDER-MANAGEMENT-V2B, design lock §7/§8 — TRADE CLOSED EVENT.
         # Gated on (action==ACTION_CLOSE OR trade_id present), never on
@@ -1976,6 +1987,11 @@ class TradingConsumer(AsyncWebsocketConsumer):
         price = event["price"]
         size  = event.get("size", 0.0)
         ts    = event["time"]
+        # Chart-only batches include all trades within one second. Legacy
+        # single-trade messages remain valid. No execution state is touched.
+        opening = event.get("open", price)
+        high = event.get("high", price)
+        low = event.get("low", price)
 
         acc = self._trade_agg.get(symbol)
         if acc is None or acc["tf_sec"] != tf_seconds(self.timeframe):
@@ -1986,11 +2002,11 @@ class TradingConsumer(AsyncWebsocketConsumer):
         bucket = (ts // tf_sec) * tf_sec
 
         if acc["t0"] is None:
-            acc["t0"]=bucket; acc["o"]=acc["h"]=acc["l"]=acc["c"]=price; acc["v"]=float(size or 0.0)
+            acc["t0"]=bucket; acc["o"]=opening; acc["h"]=high; acc["l"]=low; acc["c"]=price; acc["v"]=float(size or 0.0)
             await self._emit_trade_bar(symbol, acc); return
 
         if bucket == acc["t0"]:
-            acc["c"]=price; acc["h"]=max(acc["h"],price); acc["l"]=min(acc["l"],price)
+            acc["c"]=price; acc["h"]=max(acc["h"],high); acc["l"]=min(acc["l"],low)
             acc["v"]=float(acc["v"])+float(size or 0.0)
             await self._emit_trade_bar(symbol, acc); return
 
@@ -1999,7 +2015,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # next real trade, whatever bucket it falls in, opens a fresh
         # one exactly like this branch already does. Never a synthetic/
         # carried-forward bar.
-        acc["t0"]=bucket; acc["o"]=acc["h"]=acc["l"]=acc["c"]=price; acc["v"]=float(size or 0.0)
+        acc["t0"]=bucket; acc["o"]=opening; acc["h"]=high; acc["l"]=low; acc["c"]=price; acc["v"]=float(size or 0.0)
         await self._emit_trade_bar(symbol, acc)
 
     async def _emit_trade_bar(self, symbol: str, acc: dict):
@@ -2503,7 +2519,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
             return
 
         # Fast in-memory check (margin, min qty)
-        ok, reason = self._pretrade_check(sym, side, qty)
+        pretrade_valuation = await self._valuation_for_pretrade()
+        ok, reason = self._pretrade_check(sym, side, qty, valuation=pretrade_valuation)
         if not ok:
             await self.send_json({"type":"error","code":reason,"message":reason})
             await self._recalc_account_and_push()
@@ -2511,8 +2528,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             return
 
         # Phase 6B.1 — per-product margin guard (snapshot-based, pure, no DB)
-        eq_now = self.account["balance"] + self._unrealized_pnl_total()
-        mg_now = self._margin_used_total()
+        eq_now, mg_now = pretrade_valuation
         _spec  = crypto_terms.order_spec(self.account, sym)
         _guard_ok, _guard_code, _guard_msg, _guard_details = _compute_pretrade_margin_guard(
             sym, qty, raw_exec_px, eq_now, mg_now,
@@ -3381,8 +3397,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # Design lock section 7 — advisory-only margin sanity check
         # (never a reservation). Same guard _order_new() runs before its
         # own DB write.
-        eq_now = self.account["balance"] + self._unrealized_pnl_total()
-        mg_now = self._margin_used_total()
+        eq_now, mg_now = await self._valuation_for_pretrade()
         _guard_ok, _guard_code, _guard_msg, _guard_details = _compute_pretrade_margin_guard(
             sym, qty, trigger_price, eq_now, mg_now,
             self.account, _spec.max_leverage, _spec.contract_size,
@@ -3637,8 +3652,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         qty = float(data.get("qty", 0) or 0)
         if qty <= 0:
             return
-        equity = self.account["balance"] + self._unrealized_pnl_total()
-        margin = self._margin_used_total()
+        equity, margin = await self._valuation_for_pretrade()
         lev = max(1, int(self.account.get("leverage", 50)))
         assessment = await self._db_evaluate_risk(sym, qty, equity, margin, lev)
         # FIX-01: echo the request's symbol/qty so the client can drop a
@@ -3696,7 +3710,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
     def min_qty_for(self, symbol: str) -> float:
         return crypto_terms.order_spec(self.account, symbol).min_lot
 
-    def _pretrade_check(self, symbol, side, qty):
+    def _pretrade_check(self, symbol, side, qty, *, valuation=None):
         spec = crypto_terms.order_spec(self.account, symbol)
         ok, code = _check_lot_size(qty, spec)
         if not ok:
@@ -3726,8 +3740,9 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 symbol, qty, entry_px, _margin_error_code,
             )
             return False, "margin_currency_conversion_unavailable"
-        equity = self.account["balance"] + self._unrealized_pnl_total()
-        if est_margin > (equity - self._margin_used_total()):
+        equity, margin = valuation if valuation is not None else (
+            self.account["balance"] + self._unrealized_pnl_total(), self._margin_used_total())
+        if est_margin > (equity - margin):
             return False, "insufficient_margin"
         return True, "ok"
 
@@ -3893,9 +3908,124 @@ class TradingConsumer(AsyncWebsocketConsumer):
             total += margin
         return total
 
-    async def _recalc_account_and_push(self):
-        self.account["pnl_unreal"] = round(self._unrealized_pnl_total(), 2)
-        self.account["margin_used"] = round(self._margin_used_total(), 2)
+    async def _send_account_valuation_pending(self):
+        # Display-only state. Preserve the last complete in-memory valuation;
+        # never persist partial equity or run stopout with incomplete inputs.
+        if not getattr(self, "_valuation_pending", False):
+            log.warning("[account] valuation pending for account=%s; stopout skipped this tick; connection remains open",
+                        self._db_account_id)
+        self._valuation_pending = True
+        now = time.time()
+        if self._db_account_id and now - self._last_db_sync > 1.2:
+            try:
+                balance = await self._db_read_balance_for_display()
+                if balance is not None:
+                    self.account["balance"] = balance
+                self._last_db_sync = now
+            except Exception:
+                log.exception("[account] read-only balance refresh failed")
+        await self.send_json({
+            "type": "account:update", "valuation_available": False, "valuation_indicative": False, "valuation_marks": [],
+            "valuation_reason": "Pendiente de cotización",
+            "balance": round(self.account["balance"], 2),
+            "equity": None, "pnl_unreal": None, "upnl": None,
+            "margin_used": None, "free_margin": None, "margin_level": None,
+            "used_margin_pct": None, "maintenance_margin": None,
+            "liquidation_distance": None,
+            "leverage": self.account.get("leverage"),
+            "account_type": self.account.get("account_type"),
+            "status": self.account.get("status"),
+            "currency": self.account.get("currency", "USD"),
+        })
+
+    @database_sync_to_async
+    def _db_read_balance_for_display(self):
+        balance = TradingAccount.objects.filter(pk=self._db_account_id).values_list("balance", flat=True).first()
+        return float(balance) if balance is not None else None
+
+    @database_sync_to_async
+    def _db_account_valuation_readonly(self):
+        from .closed_market_valuation import value_positions
+        from django.db import connection, transaction
+        with transaction.atomic():
+            if connection.vendor == 'postgresql':
+                with connection.cursor() as cursor:
+                    cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+            account = TradingAccount.objects.get(pk=self._db_account_id)
+            positions = list(Position.objects.filter(account=account))
+            return value_positions(account, positions)
+
+    def _has_closed_positions(self):
+        from market_data.sessions.service import evaluate_market_session_for_symbol
+        from market_data.contracts import OrderPolicy
+        return any(evaluate_market_session_for_symbol(p['symbol']).order_policy == OrderPolicy.MARKET_CLOSED
+                   for p in self._positions)
+
+    async def _valuation_for_pretrade(self):
+        # Preserve live behavior; use the explicit read-only mark only when
+        # current existing-position valuation is incomplete. Atomic guards
+        # re-read all positions and conversions under their existing locks.
+        if self._has_closed_positions():
+            mark = await self._db_account_valuation_readonly()
+            return mark['equity'], mark['margin_used']
+        try:
+            pnl = self._unrealized_pnl_total()
+            margin = self._margin_used_total()
+            if not self._unpriced_pnl_symbols:
+                return self.account['balance'] + pnl, margin
+        except ConversionUnavailable:
+            pass
+        mark = await self._db_account_valuation_readonly()
+        return mark['equity'], mark['margin_used']
+
+    async def _send_closed_market_valuation(self):
+        signature = tuple((p['id'], p['symbol'], p['side'], p['qty'], p['avg']) for p in self._positions)
+        cached = getattr(self, '_closed_display_mark', None)
+        try:
+            if cached and cached[0] == signature and time.monotonic() - cached[1] < 1.2 and self._has_closed_positions():
+                mark = cached[2]
+            else:
+                mark = await self._db_account_valuation_readonly()
+                self._closed_display_mark = (signature, time.monotonic(), mark)
+        except ConversionUnavailable:
+            self._closed_display_mark = None
+            await self._send_account_valuation_pending()
+            return
+        # Deliberately do not assign the mark to persisted equity, peak or
+        # liquidation state. Frozen prices must never trigger a settlement.
+        self._valuation_pending = False
+        from .models import MARGIN_ENGINE_TYPES
+        metrics = dict(used_margin_pct=0.0, maintenance_margin=0.0, liquidation_distance=0.0)
+        if self.account.get('account_type') in MARGIN_ENGINE_TYPES:
+            from .risk_engine import compute_margin_state
+            state = compute_margin_state(mark['equity'], mark['margin_used'],
+                stopout_level=self.account.get('stopout_level', 50.0))
+            metrics = {key: state[key] for key in metrics}
+        await self.send_json({'type': 'account:update', **mark, **metrics,
+            'margin_call_level': self.account.get('margin_call_level', 100.0),
+            'stopout_level': self.account.get('stopout_level', 70.0),
+            'netting_mode': bool(self.account.get('netting_mode', False)),
+            'leverage': self.account.get('leverage'),
+            'account_type': self.account.get('account_type'),
+            'status': self.account.get('status'),
+            'currency': self.account.get('currency', 'USD')})
+
+    async def _recalc_account_and_push(self, force_balance_refresh=False):
+        if self._has_closed_positions():
+            await self._send_closed_market_valuation()
+            return
+        try:
+            pnl = round(self._unrealized_pnl_total(), 2)
+            margin = round(self._margin_used_total(), 2)
+        except ConversionUnavailable:
+            await self._send_closed_market_valuation()
+            return
+        if self._unpriced_pnl_symbols:
+            await self._send_closed_market_valuation()
+            return
+        self._valuation_pending = False
+        self.account["pnl_unreal"] = pnl
+        self.account["margin_used"] = margin
 
         # ACCOUNT-02 — refresh self.account["balance"] from the DB (never
         # write it) on the same throttled cadence the old buggy sync used,
@@ -3905,7 +4035,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # for the full rationale. Any failure here keeps self.account["balance"]
         # exactly as it was — never fabricated, never reverted.
         now = time.time()
-        if self._db_account_id and (now - self._last_db_sync) > 1.2:
+        if self._db_account_id and (force_balance_refresh or (now - self._last_db_sync) > 1.2):
             try:
                 fresh_balance = await self._db_sync_account_balances()
             except Exception as exc:
@@ -3991,7 +4121,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         spread = round(ask - bid, dec)
 
         await self.send_json({
-            "type": "account:update",
+            "type": "account:update", "valuation_available": True, "valuation_indicative": False, "valuation_marks": [], "valuation_reason": "",
             "balance": round(balance, 2),
             "equity": equity_val,
             "pnl_unreal": self.account["pnl_unreal"],
@@ -5136,7 +5266,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 _plev = crypto_terms.position_leverage(_p, account_lev)
                 _pmargin, _pmargin_error = pnl_engine.calculate_required_margin(
                     _p.symbol, float(_p.avg_price), float(_p.qty), _plev, account.currency,
-                    contract_size=crypto_terms.contract(_p),
+                    contract_size=crypto_terms.contract(_p), allow_closed=True,
                 )
                 if _pmargin is None:
                     # Unreachable today — see _margin_used_total()'s
@@ -5244,11 +5374,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
                         else self._feed.last_ask(_p.symbol)
                     )
                 else:
-                    _close_px = float(_price_value)
+                    from .closed_market_valuation import closed_quote
+                    _frozen = closed_quote(_p.symbol)
+                    _close_px = float(_frozen['bid' if _p.side == 'BUY' else 'ask'])
                 fresh_floating_pnl += pnl_engine.position_pnl_float(
                     _p.side.lower(), float(_p.avg_price), _close_px, float(_p.qty), _p.symbol,
                     account_currency=account.currency,
-                    contract_size=crypto_terms.contract(_p),
+                    contract_size=crypto_terms.contract(_p), allow_closed=True,
                 )
             fresh_equity = float(account.balance) + fresh_floating_pnl
 

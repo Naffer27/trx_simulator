@@ -254,6 +254,7 @@ def calculate_broker_pnl(
     end=None,
     account_id: int | None = None,
     symbol: str | None = None,
+    account_scope: str | None = None,
     now=None,
 ) -> BrokerPnLBreakdown:
     """
@@ -270,6 +271,9 @@ def calculate_broker_pnl(
     p_start, p_end = utc_period_window(period, now=now, start=start, end=end)
 
     ledger_qs = BrokerLedger.objects.all()
+    if account_scope is not None:
+        from .reporting_scope import scope_ledger
+        ledger_qs = scope_ledger(ledger_qs, account_scope)
     if p_start is not None:
         ledger_qs = ledger_qs.filter(created_at__gte=p_start)
     if p_end is not None:
@@ -299,6 +303,9 @@ def calculate_broker_pnl(
     # ── Coverage — same window/filters, but over Trade (the population
     # counterparty_pnl SHOULD cover), not over BrokerLedger itself.
     trade_qs = Trade.objects.filter(closed_at__isnull=False)
+    if account_scope is not None:
+        from .reporting_scope import scope_accounts
+        trade_qs = scope_accounts(trade_qs, account_scope, "account__")
     if p_start is not None:
         trade_qs = trade_qs.filter(closed_at__gte=p_start)
     if p_end is not None:
@@ -318,8 +325,11 @@ def calculate_broker_pnl(
     )
 
     first_book02_trade_at = None
+    first_qs = BrokerLedger.objects.all()
+    if account_scope is not None:
+        first_qs = scope_ledger(first_qs, account_scope)
     first_cp_row = (
-        BrokerLedger.objects.filter(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
+        first_qs.filter(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
         .order_by("created_at").first()
     )
     if first_cp_row is not None:

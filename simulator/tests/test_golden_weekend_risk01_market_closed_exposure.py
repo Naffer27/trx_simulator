@@ -196,7 +196,22 @@ class DurablePriceWritePathTests(TestCase):
 # ─────────────────────────────────────────────────────────────────────────
 # B. Read path (simulator/broker_exposure.py) — FRESH/FROZEN/STALE/UNAVAILABLE
 # ─────────────────────────────────────────────────────────────────────────
+
+def _validated_closure_fixture(symbol, *, row=None, **kwargs):
+    from simulator.fx_conversion import ConversionUnavailable
+    row = row or LastKnownMarketPrice.objects.filter(symbol=symbol).first()
+    if row is None or row.source not in LastKnownMarketPrice.VALID_SOURCES:
+        raise ConversionUnavailable('No valid fixture mark')
+    return {'symbol':symbol, 'mid':row.mid, 'bid':row.bid, 'ask':row.ask,
+            'observed_at':row.observed_at.isoformat(), 'source':row.source,
+            'state':'MARKET_CLOSED_FROZEN'}
+
 class BrokerExposureMarketClosedFrozenTests(_CleanFeedMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        validator=patch('simulator.closed_market_valuation.closed_quote', side_effect=_validated_closure_fixture)
+        validator.start(); self.addCleanup(validator.stop)
+
 
     # ── 1-2: baseline OPEN behavior, unchanged ──────────────────────────
     def test_open_market_fresh_price_is_priced(self):

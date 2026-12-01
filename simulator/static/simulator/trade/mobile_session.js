@@ -293,7 +293,7 @@ class MobileTradingSession {
     this.currentTF = tf;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try { this.ws.send(JSON.stringify({ action: 'change_timeframe', timeframe: this.currentTF })); } catch (_) {}
-      this._requestHistory();
+      // change_timeframe already returns history.
     }
   }
 
@@ -323,13 +323,7 @@ class MobileTradingSession {
     });
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try { this.ws.send(JSON.stringify({ action: 'change_symbol', symbol: this.currentSymbol })); } catch (_) {}
-      // PRE-VPS-POLISH-03C.2.4 — explicit history request, mirroring
-      // Desktop's own _onSymChange() (which calls _loadHistory() right
-      // after sending change_symbol too) — technically redundant since
-      // change_symbol alone already triggers a full backend history
-      // resend, but that double-send is a confirmed, harmless,
-      // real architectural fact on Desktop, not a bug to "fix" here.
-      this._requestHistory();
+      // change_symbol already returns history.
     }
     // If the socket isn't OPEN: do nothing further. currentSymbol is
     // already set, so onopen's reconnect-restoration resend (below)
@@ -581,6 +575,7 @@ class MobileTradingSession {
       : new URL('/ws/trading/', window.location.href);
     u.protocol = (u.protocol === 'https:') ? 'wss:' : 'ws:';
     u.searchParams.set('provider', mobileGlobalProvider);
+    u.searchParams.set('tf', this.currentTF);
     if (mobileGlobalProvider === 'finnhub') {
       const t = (document.getElementById('fhToken')?.value || localStorage.finnhubToken || '').trim();
       if (t) u.searchParams.set('token', t);
@@ -632,14 +627,8 @@ class MobileTradingSession {
       if (this.currentSymbol) {
         try { sock.send(JSON.stringify({ action: 'change_symbol', symbol: this.currentSymbol })); } catch (_) {}
       }
-      // PRE-VPS-POLISH-03C.2.4 — reconnect timeframe restoration, same
-      // rationale as the symbol resend above (Desktop's connect()/onopen
-      // always resends both). currentTF always has a real value, so this
-      // always fires. History is only (re-)requested once a symbol is
-      // actually selected — load_history needs a real symbol, and until
-      // one is chosen there is nothing to request yet.
-      try { sock.send(JSON.stringify({ action: 'change_timeframe', timeframe: this.currentTF })); } catch (_) {}
-      if (this.currentSymbol) this._requestHistory();
+      // The handshake's tf parameter sets the timeframe before change_symbol.
+      // change_symbol supplies history once; no duplicate load_history.
     };
     sock.onmessage = ev => {
       if (this.ws !== sock) return;
@@ -717,6 +706,11 @@ class MobileTradingSession {
     // pantalla decide si siguen siendo del símbolo/temporalidad actuales.
     if (msg.type === 'history:older' || msg.type === 'history:older_unavailable') {
       if (typeof this.onHistoryOlder === 'function') this.onHistoryOlder(msg);
+      return;
+    }
+    if (msg.type === 'history_unavailable') {
+      if (msg.symbol !== this.currentSymbol || msg.timeframe !== this.currentTF) return;
+      if (typeof this.onHistoryUnavailable === 'function') this.onHistoryUnavailable(msg);
       return;
     }
     if (msg.type === 'history' && Array.isArray(msg.data)) {

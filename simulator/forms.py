@@ -1,4 +1,5 @@
 # simulator/forms.py
+from copy import deepcopy
 from decimal import Decimal
 from django import forms
 from django.contrib.auth.models import User
@@ -8,6 +9,46 @@ from .models import (
     TradingAccount, Deposit, MARGIN_ENGINE_TYPES, KYCProfile,
     TreasuryOperationRequest, Wallet,
 )
+
+
+class DemoBalanceForm(forms.Form):
+    demo_initial_balance = forms.DecimalField(
+        label="Saldo virtual inicial (USD)", min_value=Decimal("50"),
+        max_digits=12, decimal_places=2, initial=Decimal("10000"),
+        help_text="Solo para nuevas cuentas demo. Mínimo: 50 USD.",
+    )
+
+
+class TradingAccountAdminForm(forms.ModelForm):
+    demo_initial_balance = deepcopy(DemoBalanceForm.base_fields["demo_initial_balance"])
+
+    class Meta:
+        model = TradingAccount
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "demo_initial_balance" in self.fields:
+            self.fields["demo_initial_balance"].required = False
+        if not self.instance._state.adding:
+            self.fields.pop("demo_initial_balance", None)
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.instance._state.adding and cleaned.get("account_type") == "DEMO":
+            if cleaned.get("demo_initial_balance") is None and "demo_initial_balance" not in self.errors:
+                self.add_error("demo_initial_balance", "Introduce el saldo virtual, desde 50 USD.")
+        return cleaned
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        if instance._state.adding and instance.account_type == "DEMO":
+            instance.initial_balance = self.cleaned_data["demo_initial_balance"]
+            instance.tier = ""
+        if commit:
+            instance.save()
+            self.save_m2m()
+        return instance
 
 
 class LoginForm(forms.Form):

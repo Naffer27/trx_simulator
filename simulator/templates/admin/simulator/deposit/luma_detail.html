@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% load tz %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Inicio</a> &rsaquo; <a href="{{ overview_url }}">Depósitos</a> &rsaquo; Luma</div>{% endblock %}
+{% block content %}{% timezone "UTC" %}
+<p>Consulta del depósito y de su abono existente en Money.</p>
+<div class="module"><table style="width:100%;overflow-wrap:anywhere">
+<tr><th>Usuario</th><td>{{ quote.user.username }}</td></tr>
+<tr><th>Referencia Money</th><td>{{ quote.pk }}</td></tr>
+<tr><th>Estado</th><td>{{ state_label }} ({{ quote.status }})</td></tr>
+<tr><th>Importe bruto USDT</th><td>{{ quote.gross_usdt }}</td></tr>
+<tr><th>Comisión USDT</th><td>{{ quote.fee_usdt }}</td></tr>
+<tr><th>Importe neto USDT</th><td>{{ quote.net_usdt }}</td></tr>
+<tr><th>Cambio USD por USDT</th><td>{{ quote.usd_per_usdt }}</td></tr>
+<tr><th>Importe previsto USD</th><td>{{ quote.credit_usd|floatformat:2 }}</td></tr>
+<tr><th>Abonado en Money USD</th><td>{% if quote.wallet_transaction_id %}{{ quote.wallet_transaction.amount|floatformat:2 }}{% else %}Sin abono{% endif %}</td></tr>
+<tr><th>Libro Money</th><td>{% if ledger_url %}<a href="{{ ledger_url }}">Asiento #{{ quote.wallet_transaction_id }}</a>{% elif quote.wallet_transaction_id %}Asiento #{{ quote.wallet_transaction_id }}{% else %}—{% endif %}</td></tr>
+<tr><th>Transacción blockchain</th><td>{{ quote.tx_hash|default:"—" }}</td></tr>
+<tr><th>Referencia de confirmación Luma</th><td>{{ quote.event_id|default:"—" }}</td></tr>
+<tr><th>Creado</th><td>{{ quote.created_at|date:"d/m/Y H:i:s" }} UTC</td></tr>
+<tr><th>Abonado el</th><td>{% if quote.credited_at %}{{ quote.credited_at|date:"d/m/Y H:i:s" }} UTC{% else %}—{% endif %}</td></tr>
+</table></div><p><a href="{{ overview_url }}">Volver a todos los depósitos</a></p>
+{% endtimezone %}{% endblock %}

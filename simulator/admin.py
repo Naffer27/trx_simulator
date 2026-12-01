@@ -1,5 +1,6 @@
 # simulator/admin.py
 from . import crypto_runtime as crypto_terms
+from .deposit_admin_overview import UnifiedDepositAdminMixin
 from decimal import Decimal
 
 from django import forms
@@ -435,6 +436,8 @@ def _retail_total_margin(account, positions):
 
 @admin.register(TradingAccount)
 class TradingAccountAdmin(admin.ModelAdmin):
+    from .forms import TradingAccountAdminForm
+    form = TradingAccountAdminForm
 
     # ── Computed display columns ──
 
@@ -590,10 +593,9 @@ class TradingAccountAdmin(admin.ModelAdmin):
         }),
         ("Balance inicial", {
             "description": (
-                "Introduce solo el balance. "
-                "equity y peak_balance se calculan automáticamente al guardar."
+                "Selecciona Demo para elegir el saldo virtual inicial desde 50 USD."
             ),
-            "fields": ("initial_balance",),
+            "fields": ("demo_initial_balance",),
         }),
         ("Configuración", {
             "fields": ("leverage", "currency", "netting_mode"),
@@ -1313,13 +1315,42 @@ class TradeAdmin(admin.ModelAdmin):
 
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(admin.ModelAdmin):
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("account", "account__user")
+
+    def get_urls(self):
+        return [path("trace/", self.admin_site.admin_view(self.trace_view),
+                     name="ledgerentry_trace")] + super().get_urls()
+
+    def trace_view(self, request):
+        from django.core.exceptions import PermissionDenied
+        from .reporting_scope import normalize_scope, ACCOUNT_SCOPES
+        from .book_b_reporting import ledger_trace
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        scope = normalize_scope(request.GET.get("account_scope"))
+        raw_id = request.GET.get("account_id", "")
+        account_id = int(raw_id) if raw_id.isdecimal() else None
+        context = dict(self.admin_site.each_context(request), title="Trazabilidad del libro",
+            account_scope=scope, account_scopes=ACCOUNT_SCOPES.items(), scope_label=ACCOUNT_SCOPES[scope],
+            **ledger_trace(scope, account_id, request.GET.get("page", 1)))
+        return render(request, "admin/ledger_trace.html", context)
+
+    @admin.display(description="Trazabilidad")
+    def trace_link(self, obj):
+        kind = obj.account.account_type
+        scope = ("real" if kind in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES else
+                 "demo" if kind == "DEMO" else "prop" if kind in ("CHALLENGE", "FUNDED") else "other")
+        return format_html('<a href="{}?account_scope={}&amp;account_id={}">Ver movimientos</a>',
+            reverse("admin:ledgerentry_trace"), scope, obj.account_id)
+
     @admin.display(description="Amount")
     def amount_colored(self, obj):
         v = float(obj.amount or 0)
         color = "#27ae60" if v > 0 else "#e74c3c" if v < 0 else "#888"
         return format_html('<span style="color:{};font-weight:700">{}</span>', color, f"{v:+.2f}")
 
-    list_display  = ("id", "account", "event_type", "amount_colored", "balance_after", "created_at")
+    list_display  = ("id", "account", "event_type", "amount_colored", "balance_after", "created_at", "trace_link")
     list_filter   = ("event_type", "created_at")
     search_fields = ("account__user__username", "account__user__email", "event_type")
     ordering      = ("-id",)
@@ -1616,7 +1647,7 @@ class PurchaseAdmin(admin.ModelAdmin):
 
 
 @admin.register(Deposit)
-class DepositAdmin(admin.ModelAdmin):
+class DepositAdmin(UnifiedDepositAdminMixin, admin.ModelAdmin):
     @admin.display(description="Status")
     def status_badge(self, obj):
         colors = {
@@ -4805,13 +4836,16 @@ def _downsample(rows: list, max_pts: int = 300) -> list:
     return [rows[int(i * step)] for i in range(max_pts)]
 
 
-def _compute_control_data() -> dict:
+def _compute_control_data(account_scope="real") -> dict:
     """
     Build the live broker control center JSON payload.
     Pure read — no writes to any financial table.
     Called by broker_control_data() which wraps it with Redis caching.
     """
     import datetime
+    from .reporting_scope import normalize_scope, scope_ledger, scope_accounts, reporting_exposure, ACCOUNT_SCOPES
+    account_scope = normalize_scope(account_scope)
+    live_exposure = reporting_exposure(account_scope)
     from django.db.models import Sum, Q
     from django.utils import timezone
 
@@ -4834,35 +4868,16 @@ def _compute_control_data() -> dict:
     month_start  = now - datetime.timedelta(days=30)
     day_24h      = now - datetime.timedelta(hours=24)
 
-    # Q1 — O(1) via index: lifetime cumulative totals
-    rev_snap = BrokerRevenueSnapshot.objects.order_by("-taken_at").first()
-
-    # Q2 — O(1) via index: live operational state
-    eq_snap = BrokerEquitySnapshot.objects.order_by("-taken_at").first()
-
-    # Q3 — O(1) + ≤5 rows: per-symbol exposure from latest BrokerSnapshot
-    bk_snap   = BrokerSnapshot.objects.order_by("-created_at").first()
-    dangerous = []
-    if bk_snap:
-        for e in (
-            SymbolExposure.objects
-            .filter(snapshot=bk_snap)
-            .order_by("-net_usd")[:5]
-        ):
-            dangerous.append({
-                "symbol":            e.symbol,
-                "net_usd":           float(e.net_usd),
-                "is_high_risk":      e.is_high_risk,
-                "unrealized_pnl":    float(e.unrealized_pnl),
-                "concentration_pct": float(e.concentration_pct),
-            })
-
-    # Q4 — indexed range scans, 5 aggregates in one pass each
-    # BOOK-02 — excludes COUNTERPARTY_PNL (B-Book directional PnL, can be
-    # negative) from this "revenue" base so t_today/t_week/top_symbols/
-    # top_accounts keep their pre-BOOK-02 meaning. A unified broker PnL
-    # view (fee revenue + counterparty result) is BOOK-03's job.
-    bl = BrokerLedger.objects.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
+    # Historical global snapshots mix account classes; scoped reports read
+    # the source ledgers and the existing exposure calculator instead.
+    bl = scope_ledger(BrokerLedger.objects.all(), account_scope).exclude(
+        revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
+    dangerous = [{"symbol": e.symbol, "net_usd": float(e.net_notional),
+                  "is_high_risk": e.concentration_pct > 25,
+                  "unrealized_pnl": float(e.trader_unrealized_pnl),
+                  "concentration_pct": float(e.concentration_pct)}
+                 for e in sorted(live_exposure.by_symbol.values(),
+                                 key=lambda e: abs(e.net_notional), reverse=True)[:5]]
     today_agg = bl.filter(created_at__gte=today_start).aggregate(
         total     = Sum("amount"),
         spread    = Sum("amount", filter=Q(revenue_type=BrokerLedger.REV_SPREAD)),
@@ -4894,9 +4909,10 @@ def _compute_control_data() -> dict:
 
     # Derived scalars
     t_today     = _f(today_agg["total"])
-    t_lifetime  = float(rev_snap.total_revenue)    if rev_snap else 0.0
-    t_spread_all = float(rev_snap.total_spread)    if rev_snap else 0.0
-    t_comm_all   = float(rev_snap.total_commission) if rev_snap else 0.0
+    totals = bl.aggregate(total=Sum("amount"),
+        spread=Sum("amount", filter=Q(revenue_type="SPREAD")),
+        commission=Sum("amount", filter=Q(revenue_type="COMMISSION")))
+    t_lifetime, t_spread_all, t_comm_all = (_f(totals[k]) for k in ("total", "spread", "commission"))
 
     growth_pct = round((t_today - t_yesterday) / t_yesterday * 100, 1) if t_yesterday > 0 else 0.0
 
@@ -4911,8 +4927,8 @@ def _compute_control_data() -> dict:
     # old net_broker_pnl = t_lifetime(fee revenue only) + unrealized_risk,
     # which silently omitted the realized counterparty result entirely
     # (BOOK-01 finding) and mislabeled fee revenue as "realized broker PnL".
-    from .broker_pnl import broker_pnl_for_period, PERIOD_LIFETIME
-    lifetime_pnl = broker_pnl_for_period(PERIOD_LIFETIME, now=now)
+    from .broker_pnl import calculate_broker_pnl, PERIOD_LIFETIME
+    lifetime_pnl = calculate_broker_pnl(period=PERIOD_LIFETIME, now=now, account_scope=account_scope)
     realized_fee_revenue     = float(lifetime_pnl.fee_revenue)
     realized_counterparty_pnl = float(lifetime_pnl.counterparty_pnl)
     realized_adjustments     = float(lifetime_pnl.adjustments)
@@ -4924,7 +4940,7 @@ def _compute_control_data() -> dict:
     # positions (exposure_engine, routing-filtered — a separate, documented
     # BOOK-01 finding, not something BOOK-03 changes). Kept strictly apart
     # from the realized figures above — never summed into realized_net_pnl.
-    unrealized_counterparty_risk = float(bk_snap.broker_pnl_unrealized) if bk_snap else 0.0
+    unrealized_counterparty_risk = float(live_exposure.broker_unrealized_counterparty_pnl)
     projected_net_including_open_positions = realized_net_pnl + unrealized_counterparty_risk
 
     # Back-compat aliases (old field names some earlier iteration of this
@@ -4938,7 +4954,7 @@ def _compute_control_data() -> dict:
     elapsed_s = max(1, (now - today_start).total_seconds())
     pace_eod  = round(t_today * (86400 / elapsed_s), 2) if t_today > 0 else 0.0
 
-    snap_age_s = int((now - rev_snap.taken_at).total_seconds()) if rev_snap else -1
+    snap_age_s = 0
 
     # RISK-01 — live open-position exposure, single source of truth
     # (simulator/broker_exposure.py). Kept in its OWN block, separate from
@@ -4948,8 +4964,6 @@ def _compute_control_data() -> dict:
     # (BOOK-03, realized-only). projected_broker_result combines BOOK-03's
     # realized_net_pnl with RISK-01's live unrealized counterparty PnL —
     # the two numbers are never merged under an ambiguous name.
-    from .broker_exposure import broker_exposure_snapshot
-    live_exposure = broker_exposure_snapshot()
     projected_broker_result = realized_net_pnl + float(live_exposure.broker_unrealized_counterparty_pnl)
 
     # RISK-03 — Broker Health, single source of truth
@@ -4973,6 +4987,8 @@ def _compute_control_data() -> dict:
 
     return {
         "ts":         now.isoformat(),
+        "account_scope": account_scope, "scope_label": ACCOUNT_SCOPES[account_scope],
+        "broker_health_scope": "global",
         "snap_age_s": snap_age_s,
         "revenue": {
             "today":      t_today,
@@ -4987,11 +5003,11 @@ def _compute_control_data() -> dict:
             "growth_pct": growth_pct,
         },
         "ops": {
-            "active_accounts":  eq_snap.active_accounts   if eq_snap else 0,
-            "open_positions":   eq_snap.open_positions    if eq_snap else 0,
-            "net_exposure_usd": float(eq_snap.net_exposure_usd) if eq_snap else 0.0,
-            "gross_long":       float(eq_snap.gross_long_usd)   if eq_snap else 0.0,
-            "gross_short":      float(eq_snap.gross_short_usd)  if eq_snap else 0.0,
+            "active_accounts":  scope_accounts(TradingAccount.objects.filter(status="Activo"), account_scope).count(),
+            "open_positions":   live_exposure.open_position_count,
+            "net_exposure_usd": float(live_exposure.net_notional),
+            "gross_long":       float(live_exposure.long_notional),
+            "gross_short":      float(live_exposure.short_notional),
         },
         "broker_pnl": {
             # BOOK-03 — full breakdown, correctly labeled. "realized"/
@@ -5167,7 +5183,12 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
         from django.http import JsonResponse
         from django.conf import settings as _s
 
-        _KEY = "trx:broker:control"
+        from .reporting_scope import normalize_scope
+        from django.core.exceptions import PermissionDenied
+        if not request.user.has_perm("simulator.view_brokerledger"):
+            raise PermissionDenied
+        scope = normalize_scope(request.GET.get("account_scope"))
+        _KEY = "trx:broker:control:scoped-v1:" + scope
         _TTL = 30
 
         def _redis():
@@ -5184,7 +5205,7 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
             pass
 
         # 2. Compute from DB
-        payload = _compute_control_data()
+        payload = _compute_control_data(account_scope=scope)
 
         # 3. Write cache (non-fatal if Redis is unavailable)
         try:
@@ -5196,10 +5217,16 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
 
     def broker_control_view(self, request):
         """HTML shell for the Broker Control Center. JS polls /data/ every 10 s."""
+        from .reporting_scope import normalize_scope, ACCOUNT_SCOPES
+        from django.core.exceptions import PermissionDenied
+        if not request.user.has_perm("simulator.view_brokerledger"):
+            raise PermissionDenied
+        scope = normalize_scope(request.GET.get("account_scope"))
         context = dict(
             self.admin_site.each_context(request),
+            account_scope=scope, account_scopes=ACCOUNT_SCOPES.items(), scope_label=ACCOUNT_SCOPES[scope],
             title             = "Broker Control Center",
-            data_url          = reverse("admin:brokerrevsnap_control_data"),
+            data_url          = reverse("admin:brokerrevsnap_control_data") + "?account_scope=" + scope,
             analytics_url     = reverse("admin:brokerrevsnap_analytics"),
             changelist_url    = reverse("admin:simulator_brokerrevenuesnapshot_changelist"),
             revenue_url       = reverse("admin:brokerledger_revenue_dashboard"),
@@ -5210,6 +5237,14 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
         return render(request, "admin/broker_control_center.html", context)
 
     def analytics_view(self, request):
+        from .reporting_scope import normalize_scope, scope_ledger, scope_accounts, reporting_exposure, ACCOUNT_SCOPES
+        from .book_b_reporting import revenue_curve
+        from django.core.exceptions import PermissionDenied
+        if not request.user.has_perm("simulator.view_brokerledger"):
+            raise PermissionDenied
+        scope = normalize_scope(request.GET.get("account_scope"))
+        scoped = scope_ledger(BrokerLedger.objects.all(), scope)
+        exposure = reporting_exposure(scope)
         import datetime
         from django.db.models import Sum, Count, Q
         from django.db.models.functions import TruncDay
@@ -5232,11 +5267,7 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
                           "7d": datetime.timedelta(days=7),
                           "30d": datetime.timedelta(days=30)}
         curve_since = now_dt - _window_delta[window]
-        curve_qs = list(
-            BrokerRevenueSnapshot.objects
-            .filter(taken_at__gte=curve_since)
-            .order_by("taken_at")
-        )
+        curve_qs = revenue_curve(scoped, curve_since, now_dt)
         curve_pts    = _downsample(curve_qs)
         equity_svg   = mark_safe(_build_equity_svg(curve_pts))
         curve_first  = curve_pts[0].taken_at.strftime("%Y-%m-%d %H:%M") if curve_pts else "—"
@@ -5248,13 +5279,12 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
         # ── KPI cards ─────────────────────────────────────────────────
         # BOOK-02 — excludes COUNTERPARTY_PNL (B-Book directional PnL, can
         # be negative) so this "revenue" view keeps its pre-BOOK-02 meaning.
-        bl = BrokerLedger.objects.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
+        bl = scoped.exclude(revenue_type=BrokerLedger.REV_COUNTERPARTY_PNL)
         t_today     = _f(bl.filter(created_at__date=today).aggregate(t=Sum("amount"))["t"])
         t_yesterday = _f(bl.filter(created_at__date=yesterday).aggregate(t=Sum("amount"))["t"])
         t_week      = _f(bl.filter(created_at__date__gte=week_ago).aggregate(t=Sum("amount"))["t"])
         t_month     = _f(bl.filter(created_at__date__gte=month_ago).aggregate(t=Sum("amount"))["t"])
-        latest_snap = BrokerRevenueSnapshot.objects.order_by("-taken_at").first()
-        t_lifetime  = float(latest_snap.total_revenue) if latest_snap else 0.0
+        t_lifetime = _f(bl.aggregate(t=Sum("amount"))["t"])
         growth_pct  = (
             round((t_today - t_yesterday) / t_yesterday * 100, 1)
             if t_yesterday > 0 else None
@@ -5323,11 +5353,7 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
                        .values("symbol")
                        .annotate(total=Sum("amount"))
         }
-        latest_bsnap = BrokerSnapshot.objects.order_by("-created_at").first()
-        exp_by_sym   = {}
-        if latest_bsnap:
-            for e in SymbolExposure.objects.filter(snapshot=latest_bsnap).select_related():
-                exp_by_sym[e.symbol] = e
+        exp_by_sym = exposure.by_symbol
 
         exp_rev = []
         for sym in sorted(set(rev_by_sym) | set(exp_by_sym)):
@@ -5335,25 +5361,28 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
             exp_rev.append({
                 "symbol":           sym,
                 "revenue_30d":      rev_by_sym.get(sym, 0.0),
-                "net_usd":          float(e.net_usd)           if e else 0.0,
+                "net_usd":          float(e.net_notional)           if e else 0.0,
                 "concentration_pct": float(e.concentration_pct) if e else 0.0,
-                "unrealized_pnl":   float(e.unrealized_pnl)    if e else 0.0,
-                "is_high_risk":     e.is_high_risk              if e else False,
+                "unrealized_pnl":   float(e.trader_unrealized_pnl)    if e else 0.0,
+                "is_high_risk":     e.concentration_pct > 25 if e else False,
             })
         exp_rev.sort(key=lambda r: (-r["revenue_30d"], -abs(r["net_usd"])))
 
         # ── Operational state from latest revenue snapshot ─────────────
         ops = {
-            "active_accounts": latest_snap.active_accounts  if latest_snap else "—",
-            "open_positions":  latest_snap.open_positions    if latest_snap else "—",
-            "net_exposure":    float(latest_snap.net_exposure_usd) if latest_snap else 0.0,
-            "gross_long":      float(latest_snap.gross_long_usd)   if latest_snap else 0.0,
-            "gross_short":     float(latest_snap.gross_short_usd)  if latest_snap else 0.0,
+            "active_accounts": scope_accounts(TradingAccount.objects.filter(status="Activo"), scope).count(),
+            "open_positions":  exposure.open_position_count,
+            "net_exposure":    float(exposure.net_notional),
+            "gross_long":      float(exposure.long_notional),
+            "gross_short":     float(exposure.short_notional),
         }
 
         context = dict(
             self.admin_site.each_context(request),
             title          = "Broker Analytics",
+            account_scope=scope, account_scopes=ACCOUNT_SCOPES.items(), scope_label=ACCOUNT_SCOPES[scope],
+            pricing_coverage_pct=float(exposure.pricing_coverage_pct),
+            unpriced_position_count=exposure.unpriced_position_count,
             # KPI
             t_today        = t_today,
             t_yesterday    = t_yesterday,
@@ -6880,3 +6909,5 @@ from . import ib_reversal_admin  # noqa: F401
 
 # Additive network configuration and read-only fractional accrual audit.
 from . import ib_network_admin  # noqa: F401,E402
+
+from . import investor_review_admin  # noqa: F401,E402

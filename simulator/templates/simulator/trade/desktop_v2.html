@@ -6,6 +6,14 @@
 <title>MB Charts</title>
 <link rel="stylesheet" href="{% static 'simulator/desktop_v2/desktop-v2.css' %}">
 <style>
+  /* Keep the instrument list inside its card as the catalog grows. */
+  #v2-watch { max-height:clamp(220px,38vh,380px); overflow-y:auto; overflow-x:hidden; overscroll-behavior-y:contain; scrollbar-width:thin; scrollbar-color:var(--muted) var(--panel); }
+  #v2-watch .v2-watch-head { position:sticky; top:0; z-index:1; padding-top:8px; background:var(--panel); border-bottom:1px solid var(--border); }
+  #v2-watch:focus-visible { outline:2px solid var(--brand); outline-offset:-2px; }
+  #v2-watch::-webkit-scrollbar { width:7px; }
+  #v2-watch::-webkit-scrollbar-track { background:var(--panel); }
+  #v2-watch::-webkit-scrollbar-thumb { background:var(--muted); border-radius:6px; border:2px solid var(--panel); }
+
   /* Etiquetas SL/TP del gráfico: se arrastran para moverlas */
   .v2-overlay [data-drag]{cursor:ns-resize;touch-action:none;user-select:none}
   /* Botones +SL / +TP en la etiqueta de la posición */
@@ -125,7 +133,7 @@
     <aside class="v2-side" aria-label="Mercado y órdenes">
       <section class="v2-card" style="overflow:hidden">
         <div class="v2-card-title" style="padding:12px 14px 8px"><b>Watchlist</b><small>Toca para ver el gráfico</small></div>
-        <div id="v2-watch" data-variant="table"></div>
+        <div id="v2-watch" data-variant="table" tabindex="0" role="region" aria-label="Instrumentos, lista desplazable"></div>
       </section>
 
       <section class="v2-card v2-card-pad" id="v2-ticket" data-variant="buttons"></section>
@@ -167,8 +175,8 @@ window.MB_V2_BOOT = {
 const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
 <script src="{% static 'simulator/trade/trading_core.js' %}"></script>
 <script src="{% static 'simulator/shared/bulk_close.js' %}"></script>
-<script src="{% static 'simulator/desktop_v2/adapter_ws.js' %}"></script>
-<script src="{% static 'simulator/desktop_v2/desktop-v2.js' %}"></script>
+<script src="{% static 'simulator/desktop_v2/adapter_ws.js' %}?v=closed-valuation-20261128"></script>
+<script src="{% static 'simulator/desktop_v2/desktop-v2.js' %}?v=closed-valuation-20261128"></script>
 {% include "simulator/includes/session_lock.html" %}
 </body>
 </html>

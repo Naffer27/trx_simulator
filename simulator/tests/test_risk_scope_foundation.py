@@ -325,7 +325,7 @@ class InvalidScopeTests(_CleanFeedMixin, TestCase):
             calculate_broker_exposure(risk_scope="REAL")  # wrong case, not the real value
 
         with self.assertRaises(ValueError):
-            calculate_broker_exposure(risk_scope="demo")  # not a valid scope name
+            calculate_broker_exposure(risk_scope="unknown")  # not a valid scope name
 
 
 # ─────────────────────────────────────────────────────────────────────────

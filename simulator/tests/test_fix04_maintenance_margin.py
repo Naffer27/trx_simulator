@@ -18,6 +18,7 @@ contract (explicit Margin Call/Stop-Out %, boundary colors, dealing desk
 markers no longer hardcoded at 50).
 """
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.admin.sites import site
 from django.test import TestCase, TransactionTestCase
@@ -35,6 +36,12 @@ from .test_account_balance_concurrency import _bare_consumer_for_recalc, _run
 # ── 1. RETAIL vs DD — caller A (consumers.py per-tick account:update) ───────
 
 class RetailVsDdPayloadTests(TransactionTestCase):
+    def setUp(self):
+        # These synthetic in-memory positions exercise the LIVE payload;
+        # weekend valuation is covered with persisted positions separately.
+        p = patch('simulator.consumers.TradingConsumer._has_closed_positions', return_value=False)
+        p.start(); self.addCleanup(p.stop)
+
     def test_retail_account_gets_real_maintenance_margin_in_payload(self):
         account = make_account(
             balance=Decimal("10000.00"), account_type="RETAIL",
@@ -49,7 +56,9 @@ class RetailVsDdPayloadTests(TransactionTestCase):
         # notional = 1.0*0.5*100000 = 50000 -> margin_used = 50000/50 = 1000.
         panel._positions = [{"symbol": "EUR/USD", "side": "buy", "qty": 0.5, "avg": 1.0,
                               "sl": None, "tp": None, "opened_at": 0.0, "id": 1}]
-        _run(panel._recalc_account_and_push())
+        # These policy tests require a valid mark at entry (zero floating P/L).
+        with patch.object(panel, "_feed_close_price", return_value=1.0):
+            _run(panel._recalc_account_and_push())
 
         sent = [c.args[0] for c in panel.send_json.call_args_list
                 if c.args[0].get("type") == "account:update"]
@@ -71,7 +80,9 @@ class RetailVsDdPayloadTests(TransactionTestCase):
         # proves the DD branch is truly gated off, not just coincidentally 0.
         panel._positions = [{"symbol": "EUR/USD", "side": "buy", "qty": 0.5, "avg": 1.0,
                               "sl": None, "tp": None, "opened_at": 0.0, "id": 1}]
-        _run(panel._recalc_account_and_push())
+        # These policy tests require a valid mark at entry (zero floating P/L).
+        with patch.object(panel, "_feed_close_price", return_value=1.0):
+            _run(panel._recalc_account_and_push())
 
         sent = [c.args[0] for c in panel.send_json.call_args_list
                 if c.args[0].get("type") == "account:update"]
@@ -84,6 +95,10 @@ class RetailVsDdPayloadTests(TransactionTestCase):
 # ── 2. Payload policy authority — legacy snapshot 50 vs new snapshot 70 ─────
 
 class PayloadSnapshotAuthorityTests(TransactionTestCase):
+    def setUp(self):
+        p = patch('simulator.consumers.TradingConsumer._has_closed_positions', return_value=False)
+        p.start(); self.addCleanup(p.stop)
+
     def test_two_accounts_same_margin_different_snapshot_different_maintenance(self):
         legacy = make_account(
             balance=Decimal("10000.00"), account_type="RETAIL",
@@ -102,14 +117,18 @@ class PayloadSnapshotAuthorityTests(TransactionTestCase):
         panel_legacy.account["account_type"] = "RETAIL"
         panel_legacy.account["stopout_level"] = 50.0
         panel_legacy._positions = list(_pos)
-        _run(panel_legacy._recalc_account_and_push())
+        # These policy tests require a valid mark at entry (zero floating P/L).
+        with patch.object(panel_legacy, "_feed_close_price", return_value=1.0):
+            _run(panel_legacy._recalc_account_and_push())
 
         panel_modern = _bare_consumer_for_recalc(modern.pk, balance=10000.0)
         panel_modern._feed = get_feed_manager()
         panel_modern.account["account_type"] = "RETAIL"
         panel_modern.account["stopout_level"] = 70.0
         panel_modern._positions = list(_pos)
-        _run(panel_modern._recalc_account_and_push())
+        # These policy tests require a valid mark at entry (zero floating P/L).
+        with patch.object(panel_modern, "_feed_close_price", return_value=1.0):
+            _run(panel_modern._recalc_account_and_push())
 
         legacy_payload = [c.args[0] for c in panel_legacy.send_json.call_args_list
                            if c.args[0].get("type") == "account:update"][-1]

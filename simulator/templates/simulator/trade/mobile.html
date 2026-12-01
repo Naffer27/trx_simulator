@@ -1717,9 +1717,9 @@ window.__TRADE_CONFIG__ = {
 };
 </script>
 
-<script src="{% static 'simulator/trade/mobile_chart.js' %}"></script>
+<script src="{% static 'simulator/trade/mobile_chart.js' %}?v=mobile-recovery-20261123"></script>
 <script src="{% static 'simulator/shared/bulk_close.js' %}"></script>
-<script src="{% static 'simulator/trade/mobile_session.js' %}"></script>
+<script src="{% static 'simulator/trade/mobile_session.js' %}?v=mobile-recovery-20261123"></script>
 <script src="{% static 'simulator/trade/mobile_watch_quotes.js' %}"></script>
 
 <script>
@@ -1766,7 +1766,12 @@ window.__TRADE_CONFIG__ = {
     // anything — that still only happens once a real, accepted history
     // response lands for the current symbol/timeframe (applyHistory(),
     // unchanged — see the symbol/scale and timeframe-window fixes).
-    if(String(state).toUpperCase()!=='CONNECTED') mobileChart.invalidateForConnectionChange();
+    if(String(state).toUpperCase()!=='CONNECTED') {
+      mobileChart.invalidateForConnectionChange();
+      setChartLoadMessage('Reconectando… Las velas visibles son el último historial recibido.');
+    } else {
+      setChartLoadMessage('Cargando gráfico…');
+    }
   }
 
   const elBalance=document.getElementById('mobBalance');
@@ -1825,6 +1830,7 @@ window.__TRADE_CONFIG__ = {
   // a bare '-$', applies to a negative value either way; zero never
   // gets any sign.
   function mbgStripMoney(v, signed){
+    if(v==null || !Number.isFinite(Number(v))) return '—';
     const n=Number(v);
     const abs=Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
     if(n<-0.000001) return '−$'+abs;
@@ -1845,9 +1851,12 @@ window.__TRADE_CONFIG__ = {
   let lastAccountMsg=null;
   function onAccount(msg){
     lastAccountMsg=msg;
-    const equity=Number(msg.equity??0), margin=Number(msg.margin_used??0);
-    const free=msg.free_margin!=null?Number(msg.free_margin):equity-margin;
-    const upnl=Number(msg.upnl??msg.pnl_unreal??0);
+    const pending=msg.valuation_available===false;
+    const equity=pending?null:Number(msg.equity??0), margin=pending?null:Number(msg.margin_used??0);
+    const free=pending?null:(msg.free_margin!=null?Number(msg.free_margin):equity-margin);
+    const upnl=pending?null:Number(msg.upnl??msg.pnl_unreal??0);
+    const valuationNote=pending?'Pendiente de cotización':msg.valuation_indicative?'Mercado cerrado · valoración indicativa':'';
+    elMargin.title=valuationNote;
     // CORRECTION (owner-reviewed, 2nd Cuenta round) — these five cells
     // (now exclusively Cuenta's own .mba-metrics grid — mobBalance/
     // mobEquity/mobMargin/mobFree/mobUpnl are no longer read by any
@@ -1866,7 +1875,7 @@ window.__TRADE_CONFIG__ = {
     // free/upnl constants already derived above.
     elBalance.textContent=msg.balance!=null?mbgStripMoney(msg.balance,false):'—';
     elEquity.textContent=mbgStripMoney(equity,false);
-    elMargin.textContent=mbgStripMoney(margin,false);
+    elMargin.textContent=mbgStripMoney(margin,false)+(valuationNote?' · '+valuationNote:'');
     elFree.textContent=mbgStripMoney(free,false);
     elUpnl.textContent=mbgStripMoney(upnl,true);
     elUpnl.classList.toggle('pos',upnl>0.00001);
@@ -1903,10 +1912,10 @@ window.__TRADE_CONFIG__ = {
     // recomputed again) — only Balance/P&L flotante need the explicit-
     // presence check (never default to 0 before the first real message),
     // same discipline elGraphBalance/elGraphPl already apply.
-    if(elPosEquity)elPosEquity.textContent=usd(equity);
+    if(elPosEquity)elPosEquity.textContent=equity==null?'—':usd(equity);
     if(elPosBalance)elPosBalance.textContent=msg.balance!=null?usd(msg.balance):'—';
-    if(elPosMargin)elPosMargin.textContent=usd(margin);
-    if(elPosFree)elPosFree.textContent=usd(free);
+    if(elPosMargin)elPosMargin.textContent=(margin==null?'—':usd(margin))+(valuationNote?' · '+valuationNote:'');
+    if(elPosFree)elPosFree.textContent=free==null?'—':usd(free);
     if(elPosPl){
       const plRaw=msg.upnl!=null?msg.upnl:msg.pnl_unreal;
       if(plRaw==null){
@@ -2062,10 +2071,10 @@ window.__TRADE_CONFIG__ = {
     // format hasn't changed), guarantees correctness without a
     // dedicated symbol-change hook. Never touches the engine price.
     if(state.symbol)mobileChart.setSymbolFormat(state.symbol);
-    elQuoteMid.textContent=fmt(state.liveMid);
+    elQuoteMid.textContent=(state.liveMid==null?'—':fmt(state.liveMid));
     elQuoteSpread.textContent=(state.bid!=null&&state.ask!=null)?fmt(state.ask-state.bid):'—';
-    elTradeBidPrice.textContent=fmt(state.bid);
-    elTradeAskPrice.textContent=fmt(state.ask);
+    elTradeBidPrice.textContent=(state.bid==null?'—':fmt(state.bid));
+    elTradeAskPrice.textContent=(state.ask==null?'—':fmt(state.ask));
     lastQuoteState = state;
     if (watchQuotes && state.symbol) watchQuotes.setActive(state.symbol);
     if(state.symbol && state.symbol !== marketsSelectedSymbol){
@@ -2385,6 +2394,7 @@ window.__TRADE_CONFIG__ = {
 
       row.addEventListener('click', function(){
         mobileChart.clear();
+        setChartLoadMessage('Cargando gráfico…');
         // MOBILE-GRAPH-POLISH-03 — the instant a symbol switch starts,
         // Máx/Mín/Vol must stop showing the PREVIOUS symbol's numbers
         // (same "invalidate immediately" discipline clear() itself
@@ -2595,7 +2605,17 @@ window.__TRADE_CONFIG__ = {
     }
   }
 
-  function onHistory(data, phase){ mobileChart.applyHistory(data, phase, session.currentSymbol); recomputeDailyStats(); }
+  function setChartLoadMessage(message){
+    let el=document.getElementById('mobChartLoadMessage');
+    if(!el){
+      el=document.createElement('div'); el.id='mobChartLoadMessage';
+      el.setAttribute('role','status');
+      el.style.cssText='position:absolute;left:12px;top:12px;z-index:5;padding:8px 12px;background:#10151e;color:#cbd5e1;border-radius:8px;max-width:85%;font-size:13px;pointer-events:none';
+      mobileChart.containerEl.appendChild(el);
+    }
+    el.textContent=message; el.hidden=!message;
+  }
+  function onHistory(data, phase){ mobileChart.applyHistory(data,phase,session.currentSymbol);if(Array.isArray(data)&&data.length)setChartLoadMessage('');recomputeDailyStats(); }
   function onCandleNew(bar){ mobileChart.appendCandle(bar); recomputeDailyStats(); }
   function onCandleUpdate(bar){ mobileChart.updateLastCandle(bar); }
   function onVolumeUpdate(point){ mobileChart.updateVolume(point); }
@@ -2635,6 +2655,7 @@ window.__TRADE_CONFIG__ = {
       item.textContent = MOBILE_TF_LABELS[tf] || tf;
       item.addEventListener('click', function(){
         mobileChart.clear();
+        setChartLoadMessage('Cargando gráfico…');
         // MOBILE-GRAPH-POLISH-03 — same invalidate-immediately rule as
         // the watchlist handler above; a timeframe switch also empties
         // this.bars until the new resolution's history arrives.
@@ -3597,6 +3618,7 @@ window.__TRADE_CONFIG__ = {
     selectedPositionId=pos.id;
     if(session.currentSymbol!==pos.symbol){
       mobileChart.clear();
+        setChartLoadMessage('Cargando gráfico…');
       resetDailyStats();
       session.selectSymbol(pos.symbol);
       renderFavoriteStar();
@@ -4088,6 +4110,7 @@ window.__TRADE_CONFIG__ = {
     onPendingOrders, onOrderClose, onCloseError, onClosedTrades, onPendingOrderCancelled, onPendingCancelError,
     onSlTpUpdateRejected
   );
+  session.onHistoryUnavailable=function(){setChartLoadMessage('Historial no disponible. Cambia la temporalidad para reintentar.');};
   // CHART-HISTORY-PAGING-01 (autorizado por el Owner) — historial al
   // arrastrar el gráfico hacia la izquierda. Una petición a la vez por
   // símbolo/temporalidad; respuestas viejas o de otro símbolo se ignoran.

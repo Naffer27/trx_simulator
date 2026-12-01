@@ -205,6 +205,15 @@ def convert_pnl_to_account_currency(
     )
 
 
+def _valuation_conversion_prices(symbol, price, allow_closed):
+    # Frozen quotes are opt-in for existing-position marks only. Every
+    # execution/settlement caller retains the fresh-only default.
+    if allow_closed:
+        from .closed_market_valuation import conversion_prices_for_valuation
+        return conversion_prices_for_valuation(symbol, price)
+    return _conversion_prices(symbol, price)
+
+
 def calculate_position_pnl(
     side: str,
     entry_price,
@@ -212,10 +221,11 @@ def calculate_position_pnl(
     quantity,
     symbol: str,
     account_currency: str = "USD",
-    *, contract_size=None,
+    *, contract_size=None, allow_closed=False,
 ) -> PositionPnLResult:
     """
-    The single entry point every real PnL path should call. Pure, DB-free:
+    The single entry point every real PnL path should call. By default DB-free;
+    allow_closed explicitly opts existing-position valuations into stored marks.
     reads only market_data.symbol_specs (an in-memory registry) via
     market_data.instruments.bridges.profile_from_symbol_spec() — never
     the DB Instrument model, never a network call, zero ORM. Safe to call
@@ -241,7 +251,7 @@ def calculate_position_pnl(
 
         return convert_pnl_to_account_currency(
             pnl_quote, profile.base_currency, profile.quote_currency, account_currency,
-            conversion_prices=_conversion_prices(canonical, close_price),
+            conversion_prices=_valuation_conversion_prices(canonical, close_price, allow_closed),
             conversion_symbol=canonical,
         )
     except Exception as exc:
@@ -262,7 +272,7 @@ def position_pnl_float(
     quantity,
     symbol: str,
     account_currency: str = "USD",
-    *, contract_size=None,
+    *, contract_size=None, allow_closed=False,
 ) -> float:
     """
     Thin convenience wrapper around calculate_position_pnl() returning a
@@ -280,7 +290,7 @@ def position_pnl_float(
     (reject the position, halt the account, etc.); this block's scope is
     the currently-live USD/JPY bug, which this branch never reaches.
     """
-    result = calculate_position_pnl(side, entry_price, close_price, quantity, symbol, account_currency, contract_size=contract_size)
+    result = calculate_position_pnl(side, entry_price, close_price, quantity, symbol, account_currency, contract_size=contract_size, allow_closed=allow_closed)
     if not result.converted or result.pnl_account is None:
         if symbol in FX_CROSSES:
             raise ConversionUnavailable('Cannot settle P&L without fresh USD conversion: ' + symbol)
@@ -360,7 +370,7 @@ def calculate_margin_notional_account_currency(
     price,
     quantity,
     account_currency: str = "USD",
-    *, contract_size=None,
+    *, contract_size=None, allow_closed=False,
 ) -> MarginNotionalResult:
     """
     FIX-USDJPY-MARGIN-01-B — the single entry point every real margin
@@ -397,7 +407,7 @@ def calculate_margin_notional_account_currency(
 
         result = convert_pnl_to_account_currency(
             notional_quote, profile.base_currency, profile.quote_currency, account_currency,
-            conversion_prices=_conversion_prices(canonical, price),
+            conversion_prices=_valuation_conversion_prices(canonical, price, allow_closed),
             conversion_symbol=canonical,
         )
         return MarginNotionalResult(
@@ -431,7 +441,7 @@ def calculate_required_margin(
     quantity,
     effective_leverage,
     account_currency: str = "USD",
-    *, contract_size=None,
+    *, contract_size=None, allow_closed=False,
 ):
     """
     FIX-USDJPY-MARGIN-01-B — thin convenience wrapper around
@@ -450,7 +460,7 @@ def calculate_required_margin(
     never assume 1:1, never fall back to the un-converted quote-currency
     notional.
     """
-    result = calculate_margin_notional_account_currency(symbol, price, quantity, account_currency, contract_size=contract_size)
+    result = calculate_margin_notional_account_currency(symbol, price, quantity, account_currency, contract_size=contract_size, allow_closed=allow_closed)
     if not result.converted or result.notional_account is None:
         if symbol in FX_CROSSES:
             raise ConversionUnavailable('Cannot value margin without fresh USD conversion: ' + symbol)

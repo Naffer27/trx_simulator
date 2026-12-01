@@ -113,6 +113,8 @@
 {% endblock %}
 
 {% block content %}
+{% include "admin/book_b_scope.html" %}
+<p>Cobertura de precios de la exposición: {{ pricing_coverage_pct|floatformat:1 }} %. Posiciones sin precio válido: {{ unpriced_position_count }}. Los importes de exposición son parciales cuando faltan precios.</p>
 {% load i18n %}
 
 <!-- Navigation header -->
@@ -124,9 +126,9 @@
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
     <!-- Window toggle -->
     <div class="win-tabs">
-      <a href="?window=24h" class="win-tab {% if window == '24h' %}active{% endif %}">24h</a>
-      <a href="?window=7d"  class="win-tab {% if window == '7d'  %}active{% endif %}">7d</a>
-      <a href="?window=30d" class="win-tab {% if window == '30d' %}active{% endif %}">30d</a>
+      <a href="?window=24h&amp;account_scope={{ account_scope }}" class="win-tab {% if window == '24h' %}active{% endif %}">24h</a>
+      <a href="?window=7d&amp;account_scope={{ account_scope }}"  class="win-tab {% if window == '7d'  %}active{% endif %}">7d</a>
+      <a href="?window=30d&amp;account_scope={{ account_scope }}" class="win-tab {% if window == '30d' %}active{% endif %}">30d</a>
     </div>
     <div class="ba-nav-links">
       <a href="{% url 'admin:brokerrevsnap_control' %}"

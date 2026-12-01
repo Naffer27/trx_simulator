@@ -568,34 +568,69 @@ def _validate_quote_values(symbol: str, bid, ask) -> bool:
 _PRICE_CACHE_TTL  = int(os.getenv("PRICE_CACHE_TTL", "60"))
 _PRICE_CACHE_KEY_PREFIX = "trx:price"
 
-# Shared thread pool for fire-and-forget Redis writes (1 thread is enough).
+# Single writer: pending snapshots are bounded to one latest quote per symbol.
 _redis_write_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="price_cache")
 
 
-def _write_price_cache_sync(symbol: str, bid: float, ask: float, source: str) -> None:
+_price_cache_pending = {}
+_price_cache_lock = threading.Lock()
+_price_cache_draining = False
+
+
+def _write_price_cache_sync(symbol: str, bid: float, ask: float, source: str,
+                            observed_at: float | None = None) -> None:
     """Write bid/ask/source to Redis. Called from a thread pool — must never raise."""
     try:
+        observed_at = time.time() if observed_at is None else observed_at
+        age = max(0.0, time.time() - observed_at)
+        ttl = int(_PRICE_CACHE_TTL - age)
+        if ttl <= 0:
+            return
         from django.conf import settings as _s
         import redis as _redis
         url = getattr(_s, "REDIS_URL", "").strip() or "redis://127.0.0.1:6379/0"
         r = _redis.from_url(url, socket_connect_timeout=1, socket_timeout=1)
         pipe = r.pipeline(transaction=False)
-        pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:bid:{symbol}", _PRICE_CACHE_TTL, str(bid))
-        pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:ask:{symbol}", _PRICE_CACHE_TTL, str(ask))
-        pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:source:{symbol}", _PRICE_CACHE_TTL, str(source))
-        if ACTIVE_FX_CROSSES:
-            pipe.setex(f"trx:conversion:{symbol}", 15, json.dumps({
-                'bid': bid, 'ask': ask, 'source': source, 'time': time.time()}))
+        pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:bid:{symbol}", ttl, str(bid))
+        pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:ask:{symbol}", ttl, str(ask))
+        pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:source:{symbol}", ttl, str(source))
+        if ACTIVE_FX_CROSSES and age < 14:
+            pipe.setex(f"trx:conversion:{symbol}", max(1, int(15 - age)), json.dumps({
+                'bid': bid, 'ask': ask, 'source': source, 'time': observed_at}))
         pipe.execute()
     except Exception as exc:
         # Intentionally swallowed — Redis down must not crash the feed loop.
         log.debug("[price_cache] write failed for %s: %r", symbol, exc)
 
 
+def _drain_price_cache() -> None:
+    global _price_cache_draining
+    while True:
+        with _price_cache_lock:
+            if not _price_cache_pending:
+                _price_cache_draining = False
+                return
+            symbol = next(iter(_price_cache_pending))
+            quote = _price_cache_pending.pop(symbol)
+        # This cache holds snapshots only. Trading tick delivery is unchanged.
+        try:
+            _write_price_cache_sync(symbol, *quote)
+        except Exception:
+            log.exception("[price_cache] unexpected snapshot writer failure")
+
+
 async def _write_price_cache(symbol: str, bid: float, ask: float, source: str) -> None:
-    """Non-blocking wrapper: dispatches the Redis write to the thread pool."""
-    loop = asyncio.get_event_loop()
-    loop.run_in_executor(_redis_write_pool, _write_price_cache_sync, symbol, bid, ask, source)
+    """Coalesce cache snapshots, never queue an executor job for every tick."""
+    global _price_cache_draining
+    with _price_cache_lock:
+        _price_cache_pending[symbol] = (bid, ask, source, time.time())
+        if not _price_cache_draining:
+            _price_cache_draining = True
+            try:
+                _redis_write_pool.submit(_drain_price_cache)
+            except Exception:
+                _price_cache_draining = False
+                raise
 
 
 # ─── GOLDEN-WEEKEND-RISK-01 — durable last-known-good market price ─────────────
@@ -819,6 +854,64 @@ def get_feed_manager() -> "FeedManager":
 
 
 # ─── FeedManager ───────────────────────────────────────────────────────────────
+
+class _ChartTradeBatcher:
+    """Bounded chart-only fanout. Quotes and execution never enter this buffer.
+
+    A bucket never spans a second, so it cannot cross any candle boundary.
+    Flushes preserve every accepted trade's OHLC and volume, not just its last
+    price. One worker per provider connection replaces per-trade group_send.
+    """
+    def __init__(self, emit, interval=0.25, capacity=2048):
+        self.emit = emit
+        self.interval = interval
+        self.capacity = capacity
+        self.pending = {}
+        self.stopping = asyncio.Event()
+
+    def add(self, symbol, price, size, ts):
+        key = (symbol, ts)
+        bar = self.pending.get(key)
+        if bar is None:
+            if len(self.pending) >= self.capacity:
+                raise RuntimeError("chart_trade_buffer_full")
+            self.pending[key] = dict(symbol=symbol, price=price, size=size,
+                                     time=ts, open=price, high=price, low=price,
+                                     count=1)
+        else:
+            bar["high"] = max(bar["high"], price)
+            bar["low"] = min(bar["low"], price)
+            bar["price"] = price
+            bar["size"] += size
+            bar["count"] += 1
+
+    async def flush(self):
+        # Detach atomically before awaiting: incoming trades belong to the next
+        # batch, even while Redis is delivering this one.
+        batch, self.pending = self.pending, {}
+        for bar in batch.values():
+            extra = ({k: bar[k] for k in ("open", "high", "low")}
+                     if bar["count"] > 1 else {})
+            await self.emit(bar["symbol"], bar["price"], bar["size"],
+                            bar["time"], **extra)
+
+    async def run(self):
+        while not self.stopping.is_set() or self.pending:
+            try:
+                await asyncio.wait_for(self.stopping.wait(), self.interval)
+            except asyncio.TimeoutError:
+                pass
+            await self.flush()
+
+    async def stop(self, task):
+        self.stopping.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), 2.0)
+        except asyncio.TimeoutError:
+            log.warning("[feed] chart fanout shutdown timed out; historical reload required")
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
 
 class FeedManager:
     """
@@ -1935,7 +2028,7 @@ class FeedManager:
             },
         )
 
-    async def _broadcast_trade(self, symbol: str, cl, price: float, size: float, ts: int) -> None:
+    async def _broadcast_trade(self, symbol: str, cl, price: float, size: float, ts: int, **ohlc) -> None:
         """
         MASSIVE-CRYPTO-TRADE-CANDLES-01 — the SOLE broadcast point for a
         Massive crypto trade (ev="XT"). Deliberately never calls
@@ -1958,6 +2051,7 @@ class FeedManager:
                 "price":  price,
                 "size":   size,
                 "time":   ts,
+                **ohlc,
             },
         )
 
@@ -2780,10 +2874,24 @@ class FeedManager:
         (_massive_shared_loop) does everything else (Design Lock §6/§7 —
         no second reconnect mechanism, no fallback mechanism at all).
         """
+        from market_data.sessions import MarketSessionState
+        from market_data.sessions.service import evaluate_market_session_for_symbol
+
+        expected_closed_states = {
+            MarketSessionState.WEEKEND, MarketSessionState.HOLIDAY,
+            MarketSessionState.MAINTENANCE, MarketSessionState.CLOSED,
+        }
         try:
             while True:
                 await asyncio.sleep(_MASSIVE_WATCHDOG_POLL_SECONDS)
-                active = set(self._massive_active_symbols)
+                # Closed markets naturally stop quoting. Keep their actual
+                # timestamps unchanged and resume outage detection on reopening.
+                # UNKNOWN remains monitored: uncertainty is not market closure.
+                active = {
+                    symbol for symbol in self._massive_active_symbols
+                    if evaluate_market_session_for_symbol(symbol).state
+                    not in expected_closed_states
+                }
                 if not active:
                     continue
                 now = time.monotonic()
@@ -3266,9 +3374,15 @@ class FeedManager:
                         self._massive_crypto_connection_staleness_watchdog(ws, watchdog_state)
                     )
                     self._massive_crypto_connection_watchdog_task = watchdog_task
+                    async def emit_trade(symbol, price, size, ts, **ohlc):
+                        await self._broadcast_trade(symbol, channel_layer, price, size, ts, **ohlc)
+                    trade_batcher = _ChartTradeBatcher(emit_trade)
+                    trade_task = asyncio.create_task(trade_batcher.run())
                     try:
                         authed = False
                         async for raw in ws:
+                            if trade_task.done():
+                                trade_task.result()  # Surface fanout failure; never fail silently.
                             for ev in _parse_massive_events(raw):
                                 ev_type = ev.get("ev")
                                 if ev_type == "status":
@@ -3379,15 +3493,17 @@ class FeedManager:
                                         continue
                                     if not self._accept_btc_market_event(sym, ev):
                                         continue
-                                    await self._broadcast_trade(sym, channel_layer, price, size, ts)
+                                    if not math.isfinite(size) or size < 0:
+                                        continue
+                                    trade_batcher.add(sym, price, size, ts)
                                     continue
                     finally:
                         watchdog_task.cancel()
                         try:
-                            await watchdog_task
-                        except asyncio.CancelledError:
-                            pass
-                        self._massive_crypto_connection_watchdog_task = None
+                            await trade_batcher.stop(trade_task)
+                        finally:
+                            await asyncio.gather(watchdog_task, return_exceptions=True)
+                            self._massive_crypto_connection_watchdog_task = None
                 self._massive_crypto_subscribed.clear()
                 self._massive_crypto_ws = None
                 self._massive_crypto_authed = False

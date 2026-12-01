@@ -1308,9 +1308,21 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
             raise Http404("Referral (IB) not found.")
 
         detail_url = reverse("admin:ib_detail", args=[instance.pk])
+        from .ib_percentage import resolve_percentage_plan
+        from .permission_levels import is_owner_root
+        percentage_plan = resolve_percentage_plan(instance)
+        percentage_context = {
+            'percentage_plan': percentage_plan,
+            'percentage_plan_url': (
+                reverse('admin:simulator_ibnetworkpercentageplan_change', args=[percentage_plan.pk])
+                if percentage_plan else reverse('admin:simulator_ibnetworkpercentageplan_add')
+            ) if is_owner_root(request.user) else None,
+        }
         rate_choices = [(IBCommissionRule.RULE_PER_LOT, 'Clientes directos'),
                         (IBCommissionRule.RULE_SUB_IB_PER_LOT, 'Primer nivel de sub-IB'),
                         (IBCommissionRule.RULE_SUB_IB_BUDGET, 'Presupuesto total para superiores')]
+        if percentage_plan is not None:
+            rate_choices = rate_choices[:1]
         rate_kind = request.POST.get('rule_type', request.GET.get('rule_type', IBCommissionRule.RULE_PER_LOT))
         if rate_kind not in dict(rate_choices):
             raise Http404('Tipo de tarifa no válido.')
@@ -1323,7 +1335,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
             except InvalidCommissionRate as exc:
                 messages.error(request, f"⚠ {exc}")
                 return render(request, "admin/ib_referral_change_rate.html", dict(
-                    self.admin_site.each_context(request),
+                    self.admin_site.each_context(request), **percentage_context,
                     title=f"Change Commission Rate — {instance.code}",
                     instance=instance, current_rule=current_rule, current_source=current_source,
                     cancel_url=detail_url, rate_kind=rate_kind, rate_choices=rate_choices,
@@ -1349,7 +1361,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
             return redirect(detail_url)
 
         context = dict(
-            self.admin_site.each_context(request),
+            self.admin_site.each_context(request), **percentage_context,
             title=f"Change Commission Rate — {instance.code}",
             instance=instance,
             current_rule=current_rule,

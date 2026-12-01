@@ -76,6 +76,9 @@ class ClosedMarketWithDurablePriceAllowsOtherMarketTests(TestCase):
     orden BTCUSD → el guard permite continuar."""
 
     def setUp(self):
+        from .test_golden_weekend_risk01_market_closed_exposure import _validated_closure_fixture
+        validator=patch('simulator.closed_market_valuation.closed_quote', side_effect=_validated_closure_fixture)
+        validator.start(); self.addCleanup(validator.stop)
         _clear_price("EUR/USD")
         _clear_price("BTCUSD")
 

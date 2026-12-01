@@ -18,14 +18,8 @@ stale-priced — can no longer contaminate a REAL account's pricing
 coverage or broker-wide limits. This is the exact fix for the O.6a
 incident.
 
-DEMO/CHALLENGE/FUNDED orders themselves get account_type passed through
-too, but since none of those three values is in REAL_MONEY_ACCOUNT_TYPES,
-_risk_scope_for_account_type() returns None for all of them — the full
-legacy, unscoped, whole-book evaluation, completely unchanged. This is a
-deliberate design choice (Option A), not an oversight — see
-broker_risk.py::_risk_scope_for_account_type()'s docstring and the O.6c-1b
-report for the two options considered and why the untouched-legacy one
-was chosen.
+DEMO orders now evaluate only the demo book (2026-11-28 regression fix).
+CHALLENGE/FUNDED and callers omitting account_type retain the legacy policy.
 
 Coverage layers:
   - IncidentReproductionTests: the O.6a scenario end to end — "before"
@@ -40,9 +34,8 @@ Coverage layers:
     staleness never affects REAL; two different REAL accounts DO
     aggregate together; per-account/per-user independence holds; a small
     REAL order does not skip other legitimate RISK-02 limits.
-  - DemoChallengeUnaffectedTests: DEMO/CHALLENGE/FUNDED accounts placing
-    orders still get the full legacy unscoped evaluation — proves Option
-    A was actually implemented, not silently swapped for Option B.
+  - DemoAndLegacyScopeTests: demos exclude real positions; challenge and
+    omitted account types retain their previous behavior.
 """
 import time
 from decimal import Decimal
@@ -360,11 +353,10 @@ class NegativeCaseTests(_CleanFeedMixin, TestCase):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# DEMO/CHALLENGE/FUNDED placing orders: full legacy (unscoped) behavior
-# preserved — proves Option A, not an accidental Option B.
+# DEMO isolation; preserve legacy behavior for other callers.
 # ─────────────────────────────────────────────────────────────────────────
-class DemoChallengeUnaffectedTests(_CleanFeedMixin, TestCase):
-    def test_demo_order_still_contaminated_by_other_account_types(self):
+class DemoAndLegacyScopeTests(_CleanFeedMixin, TestCase):
+    def test_demo_order_excludes_other_account_types(self):
         demo = make_account(account_type="DEMO", balance=Decimal("10000"))
         real = make_account(account_type="STANDARD", balance=Decimal("10000"))
         make_position(real, symbol="ETHUSD", side="BUY", qty=Decimal("1"), avg_price=Decimal("50"))
@@ -376,10 +368,8 @@ class DemoChallengeUnaffectedTests(_CleanFeedMixin, TestCase):
             price=Decimal("100"), contract_size=Decimal("1"),
             account_type="DEMO",
         )
-        # DEMO gets the FULL legacy, unscoped book — a REAL account's
-        # stale position still blocks it, exactly as before O.6c-1b.
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason_code, REASON_PRICING_INCOMPLETE)
+        self.assertTrue(decision.allowed)
+        self.assertNotEqual(decision.reason_code, REASON_PRICING_INCOMPLETE)
 
     def test_challenge_order_still_contaminated_by_other_account_types(self):
         challenge = make_account(account_type="CHALLENGE", balance=Decimal("10000"))

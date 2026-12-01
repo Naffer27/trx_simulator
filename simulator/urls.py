@@ -1,6 +1,8 @@
 # simulator/urls.py
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
+from .crm_views import crm_metrics_view
+from . import investor_review_views
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
 from . import session_security, passkey_login
@@ -193,6 +195,20 @@ urlpatterns = [
 
     # ── Staff Operational Panel ──────────────────────────────────────────────
     path("staff/ops/", ops_panel_view, name="ops_panel"),
+    path("staff/metrics/", crm_metrics_view, name="crm_metrics"),
+    path("review/", investor_review_views.review_dashboard, name="investor_review"),
+    path("review/login/", investor_review_views.review_login, name="investor_review_login"),
+    path("review/verify/", investor_review_views.review_verify, name="investor_review_verify"),
+    path("review/confidentiality/", investor_review_views.review_notice, name="investor_review_notice"),
+    path("review/logout/", investor_review_views.review_logout, name="investor_review_logout"),
+    path("staff/review-preview/", investor_review_views.owner_review_preview, name="investor_review_preview"),
+
+    path("review/crm/", investor_review_views.full_review_page, {"page": "crm"}, name="review_crm"),
+    path("staff/review-preview/crm/", investor_review_views.full_review_page, {"page": "crm", "owner_preview": True}, name="review_crm_preview"),
+    path("review/ops/", investor_review_views.full_review_page, {"page": "ops"}, name="review_ops"),
+    path("staff/review-preview/ops/", investor_review_views.full_review_page, {"page": "ops", "owner_preview": True}, name="review_ops_preview"),
+    path("review/metrics/", investor_review_views.full_review_page, {"page": "metrics"}, name="review_metrics"),
+    path("staff/review-preview/metrics/", investor_review_views.full_review_page, {"page": "metrics", "owner_preview": True}, name="review_metrics_preview"),
 
     # ── CUSTOMER-SUPPORT-01B — dedicated Support Panel, outside /admin/ ──────
     path("staff/support/", support_panel_queue_view, name="support_panel_queue"),

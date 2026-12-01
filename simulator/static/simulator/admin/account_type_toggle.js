@@ -3,6 +3,14 @@
     'use strict';
 
     function applyToggle(accountType) {
+        var demoInput = document.getElementById('id_demo_initial_balance');
+        if (demoInput) {
+            var isDemo = accountType === 'DEMO';
+            demoInput.disabled = !isDemo;
+            demoInput.required = isDemo;
+            var row = demoInput.closest('.form-row');
+            if (row) row.style.display = isDemo ? '' : 'none';
+        }
         var isRetail = accountType === 'RETAIL';
 
         /* Hide the entire challenge/funded fieldset for retail */

@@ -1,0 +1,8 @@
+<nav class="review-nav" aria-label="Secciones de revisión">
+<a {% if page == 'summary' %}class="active" aria-current="page"{% endif %} href="{% if preview %}{% url 'simulator:investor_review_preview' %}{% else %}{% url 'simulator:investor_review' %}{% endif %}">Resumen</a>
+{% if full_review %}
+<a {% if page == 'crm' %}class="active" aria-current="page"{% endif %} href="{% if preview %}{% url 'simulator:review_crm_preview' %}{% else %}{% url 'simulator:review_crm' %}{% endif %}">CRM</a>
+<a {% if page == 'ops' %}class="active" aria-current="page"{% endif %} href="{% if preview %}{% url 'simulator:review_ops_preview' %}{% else %}{% url 'simulator:review_ops' %}{% endif %}">Ops</a>
+<a {% if page == 'metrics' %}class="active" aria-current="page"{% endif %} href="{% if preview %}{% url 'simulator:review_metrics_preview' %}{% else %}{% url 'simulator:review_metrics' %}{% endif %}">Métricas</a>
+{% endif %}
+</nav>

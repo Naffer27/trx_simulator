@@ -50,7 +50,13 @@
   <select name="rule_type" id="rate_kind" onchange="location.href='?rule_type='+encodeURIComponent(this.value)">
   {% for value,label in rate_choices %}<option value="{{ value }}" {% if value == rate_kind %}selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
+  {% if percentage_plan %}
+  <p>Programa porcentual activo: cambiar la tarifa directa modifica la base de los superiores para operaciones futuras.
+  El presupuesto fijo anterior no se aplica a este programa.</p>
+  {% else %}
   <p>La tarifa directa y el presupuesto de superiores son gastos adicionales entre sí. Una tarifa superior individual sigue limitada por el presupuesto de la red.</p>
+  {% endif %}
+  {% if percentage_plan_url %}<p><a href="{{ percentage_plan_url }}">Configurar porcentajes de la red IB</a></p>{% endif %}
   <div class="tr-section">
     <div class="tr-field">
       <label for="id_new_fixed_amount">New Rate ($/lot, required, &gt; 0)</label>

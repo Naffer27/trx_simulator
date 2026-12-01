@@ -1,6 +1,8 @@
 {% extends "admin/base_site.html" %}
 {% block title %}Broker Control Center{% endblock %}
 {% block content %}
+{% include "admin/book_b_scope.html" %}
+<p>Las alertas de salud y los eventos de auditoría abarcan todo el sistema; los importes y la exposición corresponden a {{ scope_label }}.</p>
 <style>
 :root{
   --bg:#0d0d0d;--panel:#141414;--border:#222;--gold:#e8c84a;
@@ -383,7 +385,7 @@ body,#content{background:var(--bg)!important;}
 <!-- ── Live Polling JS ─────────────────────────────────────── -->
 <script>
 (function(){
-  const DATA_URL    = "{{ data_url }}";
+  const DATA_URL    = "{{ data_url|escapejs }}";
   const POLL_MS     = 10000;
   const STALE_S     = 600;   // show stale badge if snap > 10 min old
 

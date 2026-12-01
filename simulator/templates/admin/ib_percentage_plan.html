@@ -1,0 +1,13 @@
+{% extends "admin/change_form.html" %}
+{% block form_top %}
+<p>El IB directo conserva el 100% de su comisión por lote. Estos cinco porcentajes
+se calculan sobre esa comisión y son gastos adicionales para Money.</p>
+<p>La tarifa por lote se modifica en el Directorio IB. Aquí puedes configurar
+el programa general o uno específico para un IB directo.</p>
+<p>Guardar crea una nueva versión desde este momento. Las comisiones ya calculadas
+y las operaciones anteriores conservan sus condiciones. No se abonan saldos al guardar.</p>
+<p>La suma de los superiores admite hasta 100%. Con 60/20/10/5/5 y todos los niveles
+habilitados, el costo total es el doble de la comisión directa. Un nivel ausente
+o congelado no se redistribuye.</p>
+{{ block.super }}
+{% endblock %}

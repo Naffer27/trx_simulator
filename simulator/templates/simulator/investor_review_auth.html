@@ -1,0 +1,18 @@
+{% load static %}<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acceso confidencial · Money</title><link rel="stylesheet" href="{% static 'simulator/crm/metrics.css' %}"><link rel="stylesheet" href="{% static 'simulator/crm/investor-review.css' %}"></head>
+<body><header class="topbar"><div class="top-inner"><div class="brand"><span class="logo">MB</span> Money Broker · Sala de revisión</div><span class="owner-badge">Solo lectura</span></div></header>
+<main><section class="auth-card"><h1>{% if stage == 'verify' %}Verifica tu acceso{% else %}Acceso confidencial{% endif %}</h1>
+{% if message %}<p class="subtitle">{{ message }}</p>{% else %}
+{% if stage == 'verify' %}<p class="subtitle">{% if qr %}Añade este código a tu autenticador y escribe el código de seis dígitos.{% else %}Escribe el código de tu autenticador.{% endif %}</p>{% endif %}
+{% if error %}<p class="auth-error" role="alert">{{ error }}</p>{% endif %}
+<form method="post">{% csrf_token %}
+{% if stage == 'login' %}
+<label for="access_id">Identificador de acceso</label><input id="access_id" name="access_id" autocomplete="username" maxlength="36" required>
+<label for="password">Contraseña</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+{% elif stage == 'verify' %}
+{% if qr %}<img class="qr" src="data:image/png;base64,{{ qr }}" alt="Código QR para configurar tu autenticador">{% endif %}
+<label for="code">Código del autenticador</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+{% endif %}
+<button class="button" type="submit"{% if stage == 'notice' %} name="accept" value="yes"{% endif %}>{% if stage == 'notice' %}Acepto y entrar{% else %}Continuar{% endif %}</button>
+</form>{% endif %}
+</section></main></body></html>

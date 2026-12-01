@@ -114,7 +114,21 @@ class BTCVenueTests(SimpleTestCase):
         q,t,r=self.run_stream(rows)
         selected=[c.args[2] for c in t.await_args_list]
         self.assertEqual(len(prices),222)
-        self.assertEqual(len(selected),162)
+        self.assertLess(len(selected),162)
         self.assertGreater(max(abs(a-b) for a,b in zip(prices,prices[1:])),100)
         self.assertLess(max(abs(a-b) for a,b in zip(selected,selected[1:])),40)
-        self.assertEqual(selected,[e['p'] for e in rows if e['x']==1])
+        expected = {}
+        for e in rows:
+            if e['x'] != 1:
+                continue
+            sec = e['t'] // 1000
+            expected.setdefault(sec, []).append(e)
+        self.assertEqual(len(selected), len(expected))
+        for call, (sec, events) in zip(t.await_args_list, expected.items()):
+            values = [e['p'] for e in events]
+            self.assertEqual(call.args[4], sec)
+            self.assertEqual(call.args[2], values[-1])
+            self.assertAlmostEqual(call.args[3], sum(e['s'] for e in events))
+            self.assertEqual(call.kwargs.get('open', values[-1]), values[0])
+            self.assertEqual(call.kwargs.get('high', values[-1]), max(values))
+            self.assertEqual(call.kwargs.get('low', values[-1]), min(values))

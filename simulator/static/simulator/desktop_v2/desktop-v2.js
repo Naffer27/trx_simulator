@@ -151,6 +151,9 @@
   }
   function totals() {
     var A = D.account || {};
+    if (A.valuation_available === false) {
+      return { balance: A.balance, pl: null, equity: null, used: null, free: null, level: null };
+    }
     if (A.equity !== null && A.equity !== undefined) {
       var plM = A.pnl_unreal !== null && A.pnl_unreal !== undefined ? A.pnl_unreal : A.equity - A.balance;
       return { balance: A.balance, pl: plM, equity: A.equity, used: A.margin_used, free: A.free_margin, level: A.margin_level };
@@ -193,7 +196,7 @@
       ['Balance', usd(T.balance), ''],
       ['Equity', usd(T.equity), ''],
       ['Profit / Loss', hasPos ? money(T.pl) : '$0.00', !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'],
-      ['Margen usado', usd(T.used), ''],
+      ['Margen usado', usd(T.used) + (D.account && D.account.valuation_available === false ? '<small> Pendiente de cotización</small>' : D.account && D.account.valuation_indicative ? '<small title="' + esc((D.account.valuation_marks || []).map(function (q) { return q.symbol + ' · ' + q.source + ' · ' + q.observed_at; }).join(' | ')) + '"> Mercado cerrado · valoración indicativa</small>' : ''), ''],
       ['Margen libre', usd(T.free), ''],
       ['Nivel de margen', T.level === null ? '—' : Math.round(T.level).toLocaleString('en-US') + '%', 'accent']
     ];

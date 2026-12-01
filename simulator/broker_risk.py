@@ -582,36 +582,15 @@ def _log_dealing_desk_exposure_usage(account_id, book, *, allowed, reason_code):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# O.6c-1b — LIVE RISK SCOPE INTEGRATION.
-#
-# Maps an order's account_type to the risk_scope validate_new_order()
-# should evaluate broker-wide exposure under. REAL money account types
-# (broker_exposure.REAL_MONEY_ACCOUNT_TYPES — RETAIL/ECN/STANDARD/CRYPTO)
-# get risk_scope="real": DEMO/CHALLENGE/FUNDED positions (open OR stale-
-# priced) can never contaminate their pricing coverage or broker-wide
-# limits again — this is the exact fix for the O.6a incident (a healthy
-# REAL BTCUSD order rejected with RISK_PRICING_INCOMPLETE because of
-# stale DEMO/CHALLENGE EUR/USD positions elsewhere in the book).
-#
-# Every OTHER account_type — DEMO, CHALLENGE, FUNDED, or None when a
-# caller doesn't supply one at all — gets None: the full legacy,
-# unscoped, whole-book evaluation, completely UNCHANGED. This is a
-# deliberate choice, not an oversight or a default nobody considered.
-# Two options existed for DEMO/CHALLENGE, per the O.6c-1b design brief:
-#   A. Keep the full legacy (unscoped) behavior, unchanged.
-#   B. Give them a new, separate risk_scope="simulated" (DEMO+CHALLENGE+
-#      FUNDED aggregated, excluding REAL).
-# (A) was chosen. There is no demonstrated incident of a DEMO/CHALLENGE
-# order being wrongly blocked by REAL noise — the only reported case is
-# the reverse — so inventing a second scope value here would be
-# unjustified speculative design. RISK-02's lot/notional limits are not
-# "financial risk protection" in a meaningful sense for accounts with no
-# real money at stake; they are the same broker-wide anti-abuse ceiling
-# these account types have always been evaluated against, left exactly
-# as-is. See the O.6c-1b report for the full analysis.
+# Real and demo orders evaluate their own books. This changes only which
+# positions count; pricing, margin, monetary and lot limits stay enforced.
+# CHALLENGE/FUNDED and callers without an account type retain their existing
+# unscoped policy; their classification is a separate product decision.
 def _risk_scope_for_account_type(account_type: "str | None") -> "str | None":
     if account_type in _exposure.REAL_MONEY_ACCOUNT_TYPES:
         return _exposure.RISK_SCOPE_REAL
+    if account_type == "DEMO":
+        return _exposure.RISK_SCOPE_DEMO
     return None
 
 
@@ -645,8 +624,8 @@ def validate_new_order(
     legacy unscoped evaluation, unchanged bit for bit. The live caller
     (consumers.py, inside _db_open_position_atomic) passes the account's
     own already-locked, already-loaded account_type — no extra query.
-    See _risk_scope_for_account_type()'s docstring above for the exact
-    mapping and the DEMO/CHALLENGE design decision.
+    Real accounts evaluate the real book; demos evaluate the demo book.
+    CHALLENGE/FUNDED keep their existing unscoped evaluation.
     """
     qty_d = qty if isinstance(qty, Decimal) else Decimal(str(qty))
     risk_scope = _risk_scope_for_account_type(account_type)
@@ -663,12 +642,15 @@ def validate_new_order(
     # the same scope — never a mix of scoped and unscoped reads.
     book = _resolve_broker_exposure_for_validation(account_id, risk_scope=risk_scope)
 
-    from .fx_conversion import quote_amount_usd, ConversionUnavailable
-    try:
-        if price is not None:
-            price = quote_amount_usd(symbol, price)
-    except ConversionUnavailable:
-        price = None  # existing pricing-incomplete branch rejects the order
+    # USD value of one base unit: supports quote-USD, base-USD and FX crosses
+    # through the same conversion rules as required margin. This is a local
+    # risk valuation only; the actual order/execution price is never changed.
+    from .pnl_engine import calculate_margin_notional_account_currency
+    if price is not None:
+        valuation = calculate_margin_notional_account_currency(
+            symbol, price, Decimal("1"), "USD", contract_size=Decimal("1"))
+        price = valuation.notional_account if valuation.converted else None
+    # Missing conversion follows the existing pricing-incomplete rejection.
     checks: list = []
     checks += validate_symbol_limit(symbol, qty_d, risk_scope=risk_scope)
     checks += validate_account_limit(account_id, qty_d, risk_scope=risk_scope)

@@ -1,0 +1,9 @@
+<form method="get" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0;padding:12px;border:1px solid #64748b;border-radius:8px;">
+  <label for="money-account-scope">Informe:</label>
+  <select id="money-account-scope" name="account_scope">
+    {% for key,label in account_scopes %}<option value="{{ key }}" {% if account_scope == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% if window %}<input type="hidden" name="window" value="{{ window }}">{% endif %}
+  <button type="submit">Ver informe</button>
+  <span><strong>{{ scope_label }}</strong> · Los totales corresponden solo a esta categoría. Los registros sin cuenta se consultan por separado.</span>
+</form>

@@ -1,0 +1,27 @@
+{% extends "admin/base_site.html" %}
+{% load tz %}
+{% block extrastyle %}{{ block.super }}
+<style>
+.deposit-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0}.deposit-filters label{display:grid;gap:5px}.deposit-filters input{min-width:240px}.deposit-list{overflow:auto}.deposit-list table{width:100%}.deposit-list td{vertical-align:top}.deposit-reference{min-width:180px;max-width:280px;overflow-wrap:anywhere}.deposit-reference small{display:block;margin-top:7px;color:var(--body-quiet-color)}.deposit-booked{white-space:nowrap}.deposit-count{margin:18px 0}.deposit-pager{display:flex;gap:16px;align-items:center}.deposit-status{font-weight:600}.deposit-note{color:var(--body-quiet-color)}
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Inicio</a> &rsaquo; Depósitos</div>{% endblock %}
+{% block content %}{% timezone "UTC" %}
+<p class="deposit-note">Pagos y solicitudes de todos los proveedores. «Abonado» muestra el importe registrado en el libro de Money. Las solicitudes sin abono no forman parte del saldo.</p>
+<form method="get" class="deposit-filters">
+<label>Buscar<input name="q" value="{{ search }}" placeholder="Usuario, referencia o transacción"></label>
+<label>Proveedor<select name="provider"><option value="">Todos</option><option value="nowpayments" {% if provider == 'nowpayments' %}selected{% endif %}>NowPayments</option>{% if luma_allowed %}<option value="luma" {% if provider == 'luma' %}selected{% endif %}>Luma</option>{% endif %}</select></label>
+<label>Estado<select name="state"><option value="">Todos</option>{% for code,label in states %}<option value="{{ code }}" {% if state == code %}selected{% endif %}>{{ label }} ({{ code }})</option>{% endfor %}</select></label>
+<button type="submit" class="button">Filtrar</button><a href="{{ overview_url }}">Limpiar</a>
+</form>
+<div class="deposit-list"><table><thead><tr><th>Proveedor</th><th>Usuario</th><th>Importe previsto USD</th><th>Abonado USD</th><th>Estado</th><th>Referencia / transacción</th><th>Creado</th><th>Abonado el</th><th>Libro Money</th></tr></thead><tbody>
+{% for row in page_obj %}<tr>
+<td><a href="{{ row.detail_url }}">{{ row.provider_label }}</a></td><td>{{ row.customer_name }}</td>
+<td>{{ row.expected_usd|floatformat:2 }}</td><td class="deposit-booked">{% if row.entry_id %}{{ row.booked_usd|floatformat:2 }}{% else %}—{% endif %}{% if row.entry_count > 1 %}<br><strong>Revisar: {{ row.entry_count }} abonos</strong>{% endif %}</td>
+<td class="deposit-status">{{ row.state_label }}</td><td class="deposit-reference"><a href="{{ row.detail_url }}">{{ row.reference }}</a>{% if row.chain_tx %}<small>TX: {{ row.chain_tx }}</small>{% endif %}</td>
+<td>{{ row.recorded_at|date:"d/m/Y H:i" }} UTC</td><td>{% if row.booked_at %}{{ row.booked_at|date:"d/m/Y H:i" }} UTC{% else %}—{% endif %}</td>
+<td>{% if row.ledger_url %}<a href="{{ row.ledger_url }}">Asiento #{{ row.entry_id }}</a>{% elif row.entry_id %}Asiento #{{ row.entry_id }}{% else %}Sin abono{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="9">No hay depósitos con estos filtros.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="deposit-count">{{ page_obj.paginator.count }} registros · página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</p>
+<nav class="deposit-pager">{% if page_obj.has_previous %}<a href="?{{ page_query }}&amp;p={{ page_obj.previous_page_number }}">Anterior</a>{% endif %}{% if page_obj.has_next %}<a href="?{{ page_query }}&amp;p={{ page_obj.next_page_number }}">Siguiente</a>{% endif %}<a href="{{ legacy_url }}">Administrar registros anteriores</a></nav>
+{% endtimezone %}{% endblock %}

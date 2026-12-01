@@ -1,0 +1,261 @@
+{% load static l10n crm_access %}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Métricas de clientes · Money Broker</title>
+<link rel="stylesheet" href="{% static 'simulator/crm/metrics.css' %}">
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+<header class="topbar">
+<div class="top-inner">
+<a class="brand" href="{% url 'simulator:crm_metrics' %}">
+<span class="logo">MB</span> Money Broker <span class="brand-muted">· Backoffice</span>
+</a>
+<nav aria-label="Navegación principal">
+<a href="#clientes">Clientes</a>
+<a class="active" aria-current="page" href="{% url 'simulator:crm_metrics' %}">Métricas</a>
+<a href="{% url 'simulator:support_panel_queue' %}">Soporte</a>
+<a href="#fuentes">IB</a>
+<a href="{% url 'simulator:ops_panel' %}">Ops</a>
+<span class="owner-badge">
+<span>
+</span> Propietario</span>
+</nav>
+</div>
+</header>
+<main id="main">
+{% if preview_mode %}<div class="preview-note">VISTA PREVIA LOCAL · Datos de prueba para mostrar el diseño. No son saldos de producción.</div>{% endif %}
+<div class="heading">
+<div>
+<p class="eyebrow">VISIÓN DEL NEGOCIO</p>
+<h1>Métricas de clientes</h1>
+<p class="subtitle">Embudo, valor y retención. Una vista de tus clientes, desde el primer registro.</p>
+<div class="status-line">
+<span class="status-dot">
+</span> Solo lectura <span class="separator">/</span> Actualizado {{ now|date:'d M Y · H:i' }} UTC</div>
+</div>
+</div>
+<form class="filters" method="get" aria-label="Filtros del informe">
+<div class="filter-fields">
+<label>Período de registro<select name="period">{% for key,label in periods.items %}<option value="{{ key }}" {% if period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+</label>
+<label>Fuente<select name="source">{% for key,label in source_options.items %}<option value="{{ key }}" {% if source == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+</label>
+<label>IB<select name="ib">
+<option value="">Todos</option>{% for row in ib_options %}<option value="{{ row.id }}" {% if ib == row.id|stringformat:'s' %}selected{% endif %}>{{ row.user__username }}</option>{% endfor %}</select>
+</label>
+<label>Actividad<select name="account_scope">{% for key,label in scopes.items %}<option value="{{ key }}" {% if account_scope == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+</label>
+</div>
+<div class="filter-actions">
+<a class="button secondary" href="{% url 'simulator:investor_review_preview' %}">Vista de revisión</a>
+<button class="button secondary" type="submit">Aplicar filtros</button>
+<button class="button" type="submit" name="format" value="csv">
+<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+<path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4" stroke="currentColor" stroke-width="1.6"/>
+</svg> Exportar CSV</button>
+</div>
+</form>
+{% if is_demo %}<p class="scope-note">Vista DEMO · Actividad simulada. Los depósitos y el valor monetario real no se incluyen.</p>{% endif %}
+<section class="kpis" aria-label="Indicadores de clientes">
+<article class="kpi">
+<p>Registros</p>
+<strong>{{ totals.registrations|crm_number }}</strong>
+<span>Clientes en el período</span>
+</article>
+<article class="kpi accent">
+<p>Primeros depósitos <abbr title="First-time deposit">FTD</abbr>
+</p>
+<strong>{{ totals.ftd|crm_number }}</strong>
+<span>Acreditados, sin duplicar</span>
+</article>
+<article class="kpi">
+<p>Conversión a FTD</p>
+<strong>{{ totals.conversion|crm_number:1 }}{% if totals.conversion != None %}<small>%</small>{% endif %}</strong>
+<span>FTD ÷ registros</span>
+</article>
+<article class="kpi">
+<p>Días hasta el FTD</p>
+<strong>{{ totals.days_to_ftd|crm_number:1 }}</strong>
+<span>Mediana de días</span>
+</article>
+<article class="kpi">
+<p>LTV observado</p>
+<strong>{% if totals.ltv != None %}<small>$</small>{% endif %}{{ totals.ltv|crm_number:2 }}</strong>
+<span>Libro del broker / cliente</span>
+</article>
+<article class="kpi">
+<p>Retención 30 días</p>
+<strong>{{ totals.retention|crm_number:1 }}{% if totals.retention != None %}<small>%</small>{% endif %}</strong>
+<span>{{ totals.mature }} clientes con ventana completa</span>
+</article>
+<article class="kpi">
+<p>Inactividad 30 días</p>
+<strong>{{ totals.churn|crm_number:1 }}{% if totals.churn != None %}<small>%</small>{% endif %}</strong>
+<span>Entre clientes con FTD ≥ 30 d</span>
+</article>
+</section>
+<div class="two-col">
+<section class="card funnel-card" id="clientes">
+<div class="card-head">
+<div>
+<h2>Embudo del cliente</h2>
+<p>Del registro a la siguiente oportunidad.</p>
+</div>
+<span class="tag">{{ totals.registrations|crm_number }} clientes</span>
+</div>
+<div class="funnel">{% for stage in funnel %}<div class="funnel-row">
+<span class="stage-label">{{ stage.label }}</span>
+<div class="track">
+<div class="bar bar-{{ forloop.counter }}" style="width:{{ stage.width|unlocalize }}%">
+</div>
+</div>
+<strong>{{ stage.count|crm_number }}</strong>
+<span class="stage-percent">{{ stage.percentage|crm_number:1 }}{% if stage.percentage != None %}%{% endif %}</span>
+</div>{% endfor %}</div>
+<p class="footnote">Mismos usuarios del período de registro. KYC actual y depósitos acreditados en Luma o en el proveedor histórico. Cada etapa se consulta por separado.</p>
+{% if not totals.registrations %}<p class="empty-inline">No hay registros con estos filtros. Prueba «Todo el historial».</p>{% endif %}</section>
+<section class="card alerts-card">
+<div class="card-head">
+<div>
+<h2>Atención de hoy</h2>
+<p>Para los clientes seleccionados.</p>
+</div>
+<span class="small-dot">
+</span>
+</div>
+<div class="alerts">{% for item in alerts %}<div class="alert-row">
+<div>
+<h3>{{ item.title }}</h3>
+<p>{{ item.detail }}</p>
+</div>
+<span class="badge {{ item.tone }}">{{ item.count|crm_number }}</span>
+</div>{% endfor %}</div>
+</section>
+</div>
+<section class="card source-card" id="fuentes">
+<div class="card-head">
+<div>
+<h2>Rendimiento por fuente e IB</h2>
+<p>Identifica de dónde viene el crecimiento.</p>
+</div>
+<span class="tag">{{ sources|length }} fuentes</span>
+</div>
+<div class="table-scroll">
+<table>
+<thead>
+<tr>
+<th>Fuente</th>
+<th>Registros</th>
+<th>FTD</th>
+<th>Conversión</th>
+<th>Depósito promedio</th>
+<th>LTV observado</th>
+<th>Retención 30 d</th>
+</tr>
+</thead>
+<tbody>{% for row in sources %}<tr>
+<th>{{ row.label }}</th>
+<td>{{ row.registrations|crm_number }}</td>
+<td>{{ row.ftd|crm_number }}</td>
+<td>{{ row.conversion|crm_number:1 }}{% if row.conversion != None %}%{% endif %}</td>
+<td>{% if row.deposit_average != None %}${% endif %}{{ row.deposit_average|crm_number:2 }}</td>
+<td>{% if row.ltv != None %}${% endif %}{{ row.ltv|crm_number:2 }}</td>
+<td>{{ row.retention|crm_number:1 }}{% if row.retention != None %}%{% endif %}</td>
+</tr>{% empty %}<tr>
+<td class="empty-cell" colspan="7">Sin clientes para estos filtros.</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>
+<p class="footnote">Sin atribución guardada se muestra «Sin información». No se presupone una campaña ni un origen directo.</p>
+{% if not is_demo %}<div class="ledger-strip">
+<span>Comisiones <strong>${{ commission|crm_number:2 }}</strong>
+</span>
+<span>Spread <strong>${{ spread|crm_number:2 }}</strong>
+</span>
+<span>Resultado de contraparte <strong>${{ counterparty|crm_number:2 }}</strong>
+</span>
+<span>Lotes de apertura registrados <strong>{{ lots|crm_number:2 }}</strong>
+</span>
+</div>{% endif %}</section>
+<div class="two-col bottom-grid">
+<section class="card">
+<div class="card-head">
+<div>
+<h2>Retención por cohorte de FTD</h2>
+<p>Actividad mensual después del primer depósito.</p>
+</div>
+</div>
+<div class="table-scroll">
+<table class="cohort-table">
+<thead>
+<tr>
+<th>Mes del FTD</th>
+<th>Clientes</th>
+<th>Mes 0</th>
+<th>Mes 1</th>
+<th>Mes 2</th>
+<th>Mes 3</th>
+</tr>
+</thead>
+<tbody>{% for cohort in cohorts %}<tr>
+<th>{{ cohort.month|date:'M Y' }}</th>
+<td>{{ cohort.count }}</td>{% for cell in cohort.cells %}<td>
+<span class="heat {% if cell.value == None %}pending{% else %}{{ cell.tone }}{% endif %}" {% if cell.pending %}title="Mes todavía incompleto"{% endif %}>{{ cell.value|crm_number:0 }}{% if cell.value != None %}%{% endif %}</span>
+</td>{% endfor %}</tr>{% empty %}<tr>
+<td colspan="6" class="empty-cell">{% if is_demo %}No aplica a cuentas DEMO.{% else %}Aún no hay primeros depósitos acreditados en esta selección.{% endif %}</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>
+<p class="footnote">Activo = abrió o cerró una operación, o depositó. Mes 0 incluye el FTD. «—» indica un mes aún incompleto. Últimas 6 cohortes disponibles.</p>
+</section>
+<section class="card">
+<div class="card-head">
+<div>
+<h2>Cuentas por clase de trader</h2>
+<p>Clasificación existente del motor.</p>
+</div>
+</div>
+<div class="classes">{% for row in classes %}<div>
+<span>{{ row.label }}</span>
+<strong>{{ row.count|crm_number }}</strong>
+</div>{% endfor %}</div>
+<div class="unclassified">
+<span>Sin clasificación</span>
+<strong>{{ unclassified|crm_number }}</strong>
+</div>
+<p class="footnote">Se cuentan cuentas, no personas. Un cliente puede tener varias cuentas. No se recalcula su clasificación.</p>
+</section>
+</div>
+<section class="phase">
+<div>
+<h3>Costo por lead y costo por FTD</h3>
+<p>Disponible cuando se registren el gasto de marketing y la atribución de campañas.</p>
+</div>
+<span class="tag">Próxima fase</span>
+</section>
+<details class="definitions">
+<summary>Cómo se calculan estas métricas</summary>
+<div>
+<p>
+<strong>Período:</strong> fecha de registro del usuario, en UTC. Los resultados incluyen su historial hasta la hora de consulta. Los registros incluyen usuarios antiguos y nuevos; no se crean clientes nuevos al abrir el panel.</p>
+<p>
+<strong>FTD:</strong> primer depósito acreditado de toda la historia del cliente, no el primero del mes. No se cuentan transferencias internas ni solicitudes sin acreditar. DEMO no tiene depósitos reales.</p>
+<p>
+<strong>LTV observado:</strong> suma con signo de los movimientos del libro del broker asociados a cuentas reales de estos clientes, dividida entre los clientes seleccionados. Incluye comisiones, spread, resultado de contraparte y costos asentados; excluye ajustes y registros sin cuenta asociada. No es una proyección ni una comprobación del efectivo de tesorería.</p>
+<p>
+<strong>Retención 30 días:</strong> actividad entre los días 30 y 59 desde el FTD, entre clientes que ya completaron 60 días. Inactividad 30 días mide la ausencia de actividad reciente entre clientes cuyo FTD tiene al menos 30 días; no implica que hayan abandonado definitivamente.</p>
+<p>
+<strong>Datos pendientes:</strong> «—» significa que no aplica o falta una ventana completa. Las alertas consultan registros actuales; una solicitud pendiente no prueba que exista dinero recibido. Las cifras se actualizan al aplicar filtros o recargar.</p>
+</div>
+</details>
+<footer>
+<span>
+<strong>MB</strong> Money Broker · Backoffice</span>
+<span>Acceso exclusivo del propietario · Solo lectura</span>
+</footer>
+</main>
+</body>
+</html>

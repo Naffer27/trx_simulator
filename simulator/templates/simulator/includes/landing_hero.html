@@ -1,0 +1,50 @@
+{% load ui_language static %}{% ui_language as hero_lang %}
+<section class="money-hero" data-home-design="gold-20261127" aria-labelledby="money-hero-title">
+  <img class="money-hero__background" src="{% get_static_prefix %}simulator/landing/hero-gold-20261127.webp" width="1672" height="941" alt="" fetchpriority="high" decoding="async">
+  <input class="money-hero__pause" type="checkbox" id="money-motion-pause" aria-label="{% if hero_lang == 'es' %}Pausar animaciones{% else %}Pause animations{% endif %}">
+  <label class="money-hero__pause-label" for="money-motion-pause" title="{% if hero_lang == 'es' %}Pausar animaciones{% else %}Pause animations{% endif %}"><span aria-hidden="true">Ⅱ</span></label>
+  <svg class="money-hero__motion" viewBox="0 0 1672 941" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="none" stroke="#fff2bc" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="1.1 102.9"><path class="money-hero__trail" pathLength="100" d="M750 645 Q887 538 1049 491"/><path class="money-hero__trail second" pathLength="100" d="M1374 399 Q1504 293 1639 247"/></g><g fill="#ffdc87"><circle class="money-hero__spark" cx="1374" cy="399" r="3.4"/><circle class="money-hero__spark" cx="1162" cy="167" r="2.3"/><circle class="money-hero__spark" cx="750" cy="645" r="2.9"/><circle class="money-hero__spark" cx="1168" cy="670" r="2.4"/></g></svg>
+  <nav class="money-hero__nav" aria-label="{% if hero_lang == 'es' %}Navegación principal{% else %}Main navigation{% endif %}">
+    <a class="money-hero__brand" href="{% url 'simulator:landing' %}" aria-label="Money Broker — {% if hero_lang == 'es' %}Inicio{% else %}Home{% endif %}"><b>MB</b><span>MONEY<em>BROKER</em></span></a>
+    <div class="money-hero__links">
+      <a href="#stats">{% if hero_lang == 'es' %}Mercados{% else %}Markets{% endif %}</a>
+      <a href="#accounts">{% ui 'Accounts' %}</a><a href="#platform">{% ui 'Platform' %}</a>
+      <a href="#affiliates">{% if hero_lang == 'es' %}Partners{% else %}Partners{% endif %}</a><a href="#why">{% ui 'About Us' %}</a>
+    </div>
+    <div class="money-hero__access">
+      <div class="money-hero__language">{% include 'simulator/includes/language_switch.html' %}</div>
+      {% if user.is_authenticated %}<a class="money-hero__login" href="{% url 'simulator:home' %}">{% ui 'Dashboard' %}</a>
+      <a class="money-hero__button money-hero__gold money-hero__nav-cta" href="{% url 'simulator:deposit' %}">{% ui 'Deposit' %}</a>
+      {% else %}<a class="money-hero__login" href="{% url 'simulator:login' %}">{% ui 'Login' %}</a>
+      <a class="money-hero__button money-hero__gold money-hero__nav-cta" href="{% url 'simulator:register' %}">{% ui 'Open Account' %}</a>{% endif %}
+    </div>
+    <details class="money-hero__menu"><summary aria-label="{% if hero_lang == 'es' %}Abrir menú{% else %}Open menu{% endif %}"><span aria-hidden="true">☰</span></summary><div class="money-hero__menu-panel">
+      <a href="#stats">{% if hero_lang == 'es' %}Mercados{% else %}Markets{% endif %}</a><a href="#accounts">{% ui 'Accounts' %}</a><a href="#platform">{% ui 'Platform' %}</a><a href="#affiliates">{% ui 'IB Program' %}</a><a href="#why">{% ui 'About Us' %}</a>
+      {% if user.is_authenticated %}<a href="{% url 'simulator:deposit' %}">{% ui 'Deposit' %}</a><a href="{% url 'simulator:history' %}">{% ui 'History' %}</a>{% else %}<a href="{% url 'simulator:register' %}">{% ui 'Open Account' %}</a>{% endif %}
+      {% include 'simulator/includes/language_switch.html' %}
+    </div></details>
+  </nav>
+  <div class="money-hero__copy">
+    <p class="money-hero__eyebrow">{% ui 'Your Global Trading Partner' %}</p>
+    <h1 id="money-hero-title"><span>{% ui 'Trade the' %}</span><span class="money-hero__yellow">{% ui "World's Markets." %}</span><span>{% ui 'From One Account.' %}</span></h1>
+    <p class="money-hero__intro">{% if hero_lang == 'es' %}Opera divisas, criptomonedas, oro y plata desde una sola plataforma. Sigue los mercados desde tu móvil o escritorio.{% else %}Trade forex, crypto, gold and silver from one platform. Follow the markets on mobile or desktop.{% endif %}</p>
+    <div class="money-hero__actions">
+      <a class="money-hero__button money-hero__gold" href="{% if user.is_authenticated %}{% url 'simulator:home' %}{% else %}{% url 'simulator:register' %}{% endif %}">{% if user.is_authenticated %}{% ui 'Dashboard' %} →{% else %}{% ui 'Open Account →' %}{% endif %}</a>
+      <a class="money-hero__button money-hero__outline" href="#accounts">{% ui 'View Account Types' %}</a>
+    </div>
+  </div>
+  <div class="money-hero__markets" aria-label="{% if hero_lang == 'es' %}Instrumentos disponibles en la plataforma{% else %}Instruments available on the platform{% endif %}">
+    <div class="money-hero__card eur"><span class="money-hero__icon" aria-hidden="true">€</span><div><strong>EUR/USD</strong><span>{% if hero_lang == 'es' %}Euro / Dólar{% else %}Euro / Dollar{% endif %}</span><small>Forex</small></div></div>
+    <div class="money-hero__card btc"><span class="money-hero__icon" aria-hidden="true">₿</span><div><strong>BTC/USD</strong><span>Bitcoin</span><small>{% if hero_lang == 'es' %}Cripto{% else %}Crypto{% endif %}</small></div></div>
+    <div class="money-hero__card xau"><span class="money-hero__icon" aria-hidden="true">▰</span><div><strong>XAU/USD</strong><span>{% if hero_lang == 'es' %}Oro{% else %}Gold{% endif %}</span><small>{% if hero_lang == 'es' %}Metales{% else %}Metals{% endif %}</small></div></div>
+    <div class="money-hero__card eth"><span class="money-hero__icon" aria-hidden="true">♦</span><div><strong>ETH/USD</strong><span>Ethereum</span><small>{% if hero_lang == 'es' %}Cripto{% else %}Crypto{% endif %}</small></div></div>
+    <div class="money-hero__card gbp"><span class="money-hero__icon" aria-hidden="true">£</span><div><strong>GBP/USD</strong><span>{% if hero_lang == 'es' %}Libra / Dólar{% else %}Pound / Dollar{% endif %}</span><small>Forex</small></div></div>
+    <div class="money-hero__card jpy"><span class="money-hero__icon" aria-hidden="true">¥</span><div><strong>USD/JPY</strong><span>{% if hero_lang == 'es' %}Dólar / Yen{% else %}Dollar / Yen{% endif %}</span><small>Forex</small></div></div>
+  </div>
+  <div class="money-hero__features">
+    <div><b>Forex</b><span>{% if hero_lang == 'es' %}Principales y cruces{% else %}Majors & crosses{% endif %}</span></div>
+    <div><b>{% if hero_lang == 'es' %}Cripto{% else %}Crypto{% endif %}</b><span>Bitcoin · Ethereum · Solana</span></div>
+    <div><b>{% if hero_lang == 'es' %}Metales{% else %}Metals{% endif %}</b><span>{% if hero_lang == 'es' %}Oro y plata{% else %}Gold & silver{% endif %}</span></div>
+    <div><b>Web + {% if hero_lang == 'es' %}Móvil{% else %}Mobile{% endif %}</b><span>{% if hero_lang == 'es' %}Tu plataforma Money{% else %}Your Money platform{% endif %}</span></div>
+  </div>
+</section>

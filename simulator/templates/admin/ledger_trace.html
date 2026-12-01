@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Trazabilidad del libro</h1>
+<p>Consulta de solo lectura. El saldo registrado conserva el historial original; el reconstruido suma el saldo inicial y cada movimiento. Una diferencia intermedia no implica por sí sola que el saldo actual esté descuadrado.</p>
+{% include "admin/book_b_scope.html" %}
+<form method="get">
+  <input type="hidden" name="account_scope" value="{{ account_scope }}">
+  <label for="trace-account">Cuenta:</label>
+  <select id="trace-account" name="account_id"><option value="">Selecciona una cuenta</option>
+    {% for account in trace_accounts %}<option value="{{ account.pk }}" {% if trace_account.pk == account.pk %}selected{% endif %}>#{{ account.pk }} · {{ account.account_type }} · {{ account.user }}</option>{% endfor %}
+  </select><button type="submit">Consultar movimientos</button>
+</form>
+{% if trace_account %}
+<p><strong>Cuenta #{{ trace_account.pk }} · {{ trace_account.currency }}</strong></p>
+<table><tbody>
+<tr><th>Saldo inicial</th><td>{{ trace_account.initial_balance|default_if_none:"No establecido" }}</td></tr>
+<tr><th>Suma de movimientos</th><td>{{ movement_total }}</td></tr>
+<tr><th>Saldo actual registrado</th><td>{{ trace_account.balance }}</td></tr>
+<tr><th>Saldo final reconstruido</th><td>{{ reconstructed_final|default_if_none:"No verificable sin saldo inicial" }}</td></tr>
+<tr><th>Diferencia final</th><td>{{ final_difference|default_if_none:"No verificable" }}</td></tr>
+</tbody></table>
+<p>Los cargos conjuntos históricos pueden repetir el saldo al finalizar la operación. Se muestran ambos valores sin modificar ningún asiento.</p>
+<table id="result_list"><thead><tr><th>ID</th><th>Fecha</th><th>Evento</th><th>Movimiento</th><th>Saldo registrado</th><th>Saldo reconstruido</th><th>Diferencia intermedia</th></tr></thead><tbody>
+{% for entry in page_obj %}<tr><td>{{ entry.pk }}</td><td>{{ entry.created_at }}</td><td>{{ entry.event_type }}</td><td>{{ entry.amount }}</td><td>{{ entry.balance_after }}</td><td>{{ entry.reconstructed_balance|default_if_none:"—" }}</td><td>{{ entry.trace_difference|default_if_none:"—" }}</td></tr>{% empty %}<tr><td colspan="7">Sin movimientos.</td></tr>{% endfor %}
+</tbody></table>
+<p>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} · {{ page_obj.paginator.count }} movimientos.
+{% if page_obj.has_previous %}<a href="?account_scope={{ account_scope }}&amp;account_id={{ trace_account.pk }}&amp;page={{ page_obj.previous_page_number }}">Anterior</a>{% endif %}
+{% if page_obj.has_next %}<a href="?account_scope={{ account_scope }}&amp;account_id={{ trace_account.pk }}&amp;page={{ page_obj.next_page_number }}">Siguiente</a>{% endif %}</p>
+{% endif %}
+{% endblock %}

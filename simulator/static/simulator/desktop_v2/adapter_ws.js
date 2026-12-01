@@ -20,6 +20,36 @@
    ===================================================================== */
 window.MB_API = (function () {
   'use strict';
+/* One display-only stream; never creates a trading connection or sends orders. */
+function createDesktopWatchQuotes(options) {
+  'use strict';
+  const quotes=new Map(), symbols=new Set(options.symbols);
+  let socket=null, retry=null, heartbeat=null, paused=false, destroyed=false;
+  function clearQuotes(){const old=Array.from(quotes.keys());quotes.clear();old.forEach(s=>options.changed(s));}
+  function open(){
+    if(paused||destroyed||socket)return;
+    const url=new URL(options.url());
+    if(!/^\/ws\/trading\/\d+\/$/.test(url.pathname))return;
+    url.pathname=url.pathname.replace('/ws/trading/','/ws/watchlist/');url.search='';
+    const current=new WebSocket(url.toString());socket=current;
+    current.onopen=()=>{if(socket!==current)return;heartbeat=setInterval(()=>{if(current.readyState===WebSocket.OPEN)current.send(JSON.stringify({action:'ping'}));},15000);};
+    current.onmessage=(event)=>{
+      if(socket!==current)return;
+      let m;try{m=JSON.parse(event.data);}catch(_){return;}
+      if(m.type!=='tick'||!symbols.has(m.symbol))return;
+      const bid=Number(m.bid),ask=Number(m.ask),at=Number(m.time)*1000,age=Date.now()-at;
+      if(m.bid==null||m.ask==null||!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<bid||!Number.isFinite(at)||age>15000||age< -5000||m.source==='sim')return;
+      quotes.set(m.symbol,{bid,ask,at});options.changed(m.symbol);
+    };
+    current.onclose=(event={})=>{if(socket!==current)return;socket=null;clearInterval(heartbeat);clearQuotes();if(!paused&&!destroyed&&![4401,4403].includes(event.code))retry=setTimeout(open,3000);};
+  }
+  function pause(){paused=true;clearTimeout(retry);clearInterval(heartbeat);const old=socket;socket=null;if(old)old.close();clearQuotes();}
+  const expiry=setInterval(()=>{quotes.forEach((q,s)=>{if(Date.now()-q.at>15000){quotes.delete(s);options.changed(s);}});},1000);
+  open();
+  return {get(s){const q=quotes.get(s);return q&&Date.now()-q.at<=15000?q:null;},setActive(){},pause,
+    resume(){if(destroyed)return;paused=false;open();},destroy(){destroyed=true;pause();clearInterval(expiry);}};
+};
+
   var BOOT = window.MB_V2_BOOT || {};
   var LABELS = { max_positions: 'Límite de posiciones alcanzado', insufficient_margin: 'Margen insuficiente',
     min_qty_violation: 'Tamaño mínimo no alcanzado', rate_limited: 'Demasiadas órdenes', extreme_risk: 'Riesgo extremo',
@@ -53,7 +83,7 @@ window.MB_API = (function () {
   var liveMid = null;
   var account = { id: BOOT.accountId || null, type: BOOT.accountType || '', balance: Number(BOOT.balance || 0),
     leverage: BOOT.leverage || null, server: 'LIVE', connected: false,
-    equity: null, margin_used: null, free_margin: null, margin_level: null, pnl_unreal: null };
+    valuation_available: false, equity: null, margin_used: null, free_margin: null, margin_level: null, pnl_unreal: null };
   var positions = [], orders = [], history = [];
   var candles = {};            // 'BTCUSD|15m' -> [{t,o,h,l,c,v}]
   var esperando = {};          // key -> [resolve]
@@ -247,6 +277,10 @@ window.MB_API = (function () {
       history = m.trades.map(mapClosed).filter(Boolean).sort(function (x, y) { return y.time - x.time; }); refrescar(); return;
     }
     if (t === 'account:update' || t === 'account:snapshot') {
+      account.valuation_available = m.valuation_available !== false;
+      account.valuation_reason = m.valuation_reason || '';
+      account.valuation_indicative = m.valuation_indicative === true;
+      account.valuation_marks = m.valuation_marks || [];
       ['balance', 'equity', 'margin_used', 'free_margin', 'margin_level', 'leverage', 'pnl_unreal'].forEach(function (f) { if (m[f] !== undefined) account[f] = num(m[f]); });
       if (m.account_type) account.type = m.account_type;
       refrescar(); return;
@@ -445,10 +479,8 @@ window.MB_API = (function () {
     if (syms !== null) visiblePanelSymbols = syms || [];
     var visible = {}; visiblePanelSymbols.forEach(function (sym) { if (real[sym]) visible[real[sym]] = true; });
     var quiero = {};
-    // Keep every allowed watchlist symbol subscribed, even with a single chart.
-    // Reuse existing readers: never one additional reader per layout or refresh.
-    simbolos.forEach(function (r) { if (r !== cur.sym) quiero[r] = 1; });
-    (syms || []).forEach(function (s) { var r = real[s]; if (r && r !== cur.sym) quiero[r] = 1; });   // la interfaz nunca incluye el gráfico activo
+    // Only visible extra charts need a trading reader. The list uses one sampled stream.
+    visiblePanelSymbols.slice(0, 3).forEach(function (s) { var r = real[s]; if (r && r !== cur.sym) quiero[r] = 1; });   // la interfaz nunca incluye el gráfico activo
     Object.keys(lectores).forEach(function (r) { if (!quiero[r]) { lectores[r].cerrar(); delete lectores[r]; } });
     Object.keys(quiero).forEach(function (r) {
       if (lectores[r]) { if (visible[r]) lectores[r].setTF(tf); }
@@ -580,6 +612,19 @@ window.MB_API = (function () {
   }
 
   conectar();
+  var watchQuotes = createDesktopWatchQuotes({
+    symbols: simbolos,
+    url: function () { return wsUrl(cur.tf); },
+    changed: function (symbol) {
+      // Never turn display quotes into authorization to trade the active instrument.
+      if (symbol === cur.sym || !watchQuotes) return;
+      var q = bySym[v2(symbol)], fresh = watchQuotes.get(symbol);
+      if (!q) return;
+      q.bid = fresh ? fresh.bid : null; q.ask = fresh ? fresh.ask : null;
+      q.quoteAt = fresh ? fresh.at : null;
+      emitirTick();
+    }
+  });
   setPanelFeeds([], cur.tf);
   // Presentation freshness follows the existing shared price cache's 60s TTL.
   // Missing/stale quotes are not replaced with simulated or candle-close prices.

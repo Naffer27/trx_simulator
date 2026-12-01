@@ -1,5 +1,10 @@
 # simulator/broker_exposure.py
 """
+B-BOOK-USD-20261127 — current valuation uses pnl_engine's base/quote-aware
+USD conversion for both notional and margin. Stored execution terms remain
+unchanged. Failed conversion or PnL counts as unpriced; it is never zero profit
+with full coverage. The prior-art notes below describe the historical audit.
+
 RISK-01 — single source of truth for the broker's LIVE open-position risk
 and exposure. Companion to simulator/broker_pnl.py (BOOK-03, which covers
 REALIZED broker economics from BrokerLedger); this module covers the
@@ -49,7 +54,7 @@ not fixed here.
     net_notional      = sum(signed notional_exposure)
     trader_unrealized_pnl            = sum of each position's own
                                         pnl_engine-computed unrealized PnL
-                                        (account-currency, Decimal)
+                                        (USD reporting currency, Decimal)
     broker_unrealized_counterparty_pnl = -trader_unrealized_pnl
         (positive = broker gains, negative = broker loses — same
         perspective convention as BOOK-03's broker_pnl.py)
@@ -145,7 +150,8 @@ _ZERO = Decimal("0")
 REAL_MONEY_ACCOUNT_TYPES = frozenset({"RETAIL", "ECN", "STANDARD", "CRYPTO"})
 
 RISK_SCOPE_REAL = "real"
-_VALID_RISK_SCOPES = frozenset({RISK_SCOPE_REAL})
+RISK_SCOPE_DEMO = "demo"
+_VALID_RISK_SCOPES = frozenset({RISK_SCOPE_REAL, RISK_SCOPE_DEMO})
 
 
 def _d(v) -> Decimal:
@@ -300,9 +306,12 @@ def _resolve_symbol_prices(symbols: set) -> dict:
             session = evaluate_market_session_for_symbol(sym)
             if session.order_policy == OrderPolicy.MARKET_CLOSED:
                 row = durable_rows.get(sym)
-                if row is not None and row.source in LastKnownMarketPrice.VALID_SOURCES:
-                    resolved[sym] = (_d(row.mid), "MARKET_CLOSED_FROZEN")
-                else:
+                from .closed_market_valuation import closed_quote
+                from .fx_conversion import ConversionUnavailable
+                try:
+                    quote = closed_quote(sym, row=row)
+                    resolved[sym] = (quote['mid'], "MARKET_CLOSED_FROZEN")
+                except ConversionUnavailable:
                     resolved[sym] = (None, "UNAVAILABLE")
             else:
                 # OPEN / PRE_MARKET / AFTER_HOURS / UNKNOWN — a live feed
@@ -359,20 +368,11 @@ def calculate_broker_exposure(
     accepted temporarily — see broker_risk_shadow.py's own module
     docstring for where that duplication was retired).
 
-    risk_scope (O.6c-1, added 2026-08-14): optional, defaults to None —
-    every existing caller (broker_risk.py, broker_alerts.py, admin.py,
-    broker_risk_shadow.py, and the wrappers below) never passes it, so
-    this filter never runs for them — behavior is unchanged, bit for
-    bit, for every caller that predates this parameter. This is
-    deliberate: O.6c-1 only builds the scoping CAPABILITY, it does not
-    migrate any live caller onto it (that is a separate, future block).
-    risk_scope="real" restricts the aggregate to REAL_MONEY_ACCOUNT_TYPES
-    (RETAIL/ECN/STANDARD/CRYPTO) — DEMO, CHALLENGE, and FUNDED accounts
-    are excluded, so their positions (open OR stale-priced) can never
-    contaminate a "real" broker-exposure/pricing-coverage read. Any
-    other value raises ValueError — an unrecognized scope must never be
-    silently ignored (that would mean "no filter" — the exact opposite
-    of an explicit scope's contract).
+    risk_scope defaults to None, preserving the unfiltered reporting and
+    legacy caller contract. "real" includes RETAIL/ECN/STANDARD/CRYPTO;
+    "demo" includes only DEMO accounts. Positions in another scope cannot
+    affect pricing coverage or exposure limits. CHALLENGE/FUNDED are not
+    implicitly classified as demo. Unknown scope values raise ValueError.
     """
     from . import pnl_engine
 
@@ -398,6 +398,8 @@ def calculate_broker_exposure(
         qs = qs.filter(account__trader_score__trader_class=trader_class)
     if risk_scope == RISK_SCOPE_REAL:
         qs = qs.filter(account__account_type__in=REAL_MONEY_ACCOUNT_TYPES)
+    elif risk_scope == RISK_SCOPE_DEMO:
+        qs = qs.filter(account__account_type="DEMO")
 
     positions = list(qs)
     if exclude_position_ids:
@@ -424,7 +426,10 @@ def calculate_broker_exposure(
     for pos in positions:
         sym = pos.symbol
         spec = specs.get(sym)
-        contract_size = _d(crypto_terms.contract(pos)) if spec is not None else Decimal("1")
+        try:
+            contract_size = _d(crypto_terms.contract(pos)) if spec is not None else None
+        except (TypeError, ValueError, ArithmeticError):
+            contract_size = None
         qty = _d(pos.qty)
         avg_price = _d(pos.avg_price)
         side = pos.side
@@ -458,19 +463,37 @@ def calculate_broker_exposure(
         # ── margin_used — mirrors consumers.py::_margin_used_total()
         # exactly (entry avg_price, per-position leverage cap). Read-only
         # reproduction of the real formula, not a new margin policy.
-        account_lev = max(1, int(acc.leverage or 50))
-        pos_lev = crypto_terms.position_leverage(pos, account_lev) if spec is not None else account_lev
-        from .fx_conversion import quote_amount_usd, ConversionUnavailable
-        try:
-            pos_margin = abs(quote_amount_usd(sym, avg_price * qty * contract_size)) / Decimal(pos_lev)
-        except ConversionUnavailable:
-            # Exclude this position from priced coverage so broker risk fails closed.
+        def mark_unpriced(state="UNAVAILABLE"):
+            # A missing contract/conversion/PnL is incomplete valuation, not zero.
+            nonlocal unpriced_count
             unpriced_count += 1
             sb.unpriced_position_count += 1
             ab.unpriced_position_count += 1
             stale_or_missing_symbols_set.add(sym)
-            unavailable_symbols_set.add(sym)
+            (unavailable_symbols_set if state == "UNAVAILABLE" else stale_symbols_set).add(sym)
+
+        if (contract_size is None or not contract_size.is_finite() or contract_size <= 0
+                or not qty.is_finite() or qty <= 0 or not avg_price.is_finite() or avg_price <= 0):
+            mark_unpriced()
             continue
+        account_lev = max(1, int(acc.leverage or 50))
+        try:
+            pos_lev = crypto_terms.position_leverage(pos, account_lev)
+            if not _d(pos_lev).is_finite() or pos_lev <= 0:
+                raise ValueError("Invalid position leverage")
+        except (TypeError, ValueError, ArithmeticError):
+            mark_unpriced()
+            continue
+        # Use the same base/quote-aware valuation as the execution margin engine.
+        # USD/JPY notional is base USD units, not a JPY amount labelled USD.
+        # Broker-wide totals are consistently USD, even for a non-USD account.
+        margin_result = pnl_engine.calculate_margin_notional_account_currency(
+            sym, avg_price, qty, "USD", contract_size=contract_size, allow_closed=True,
+        )
+        if not margin_result.converted or margin_result.notional_account is None:
+            mark_unpriced()
+            continue
+        pos_margin = abs(margin_result.notional_account) / Decimal(pos_lev)
         total_margin += pos_margin
         ab.margin_used += pos_margin
 
@@ -479,16 +502,20 @@ def calculate_broker_exposure(
         # are excluded, exactly like the old "no fresh price" branch was.
         price, price_status = price_resolution.get(sym, (None, "UNAVAILABLE"))
         if price is None:
-            unpriced_count += 1
-            sb.unpriced_position_count += 1
-            ab.unpriced_position_count += 1
-            stale_or_missing_symbols_set.add(sym)
-            if price_status == "UNAVAILABLE":
-                unavailable_symbols_set.add(sym)
-            else:
-                stale_symbols_set.add(sym)
+            mark_unpriced(price_status)
             continue
 
+        notional_result = pnl_engine.calculate_margin_notional_account_currency(
+            sym, price, qty, "USD", contract_size=contract_size, allow_closed=True,
+        )
+        pnl_result = pnl_engine.calculate_position_pnl(
+            side, avg_price, price, qty, sym, account_currency="USD",
+            contract_size=contract_size, allow_closed=True,
+        )
+        if (not notional_result.converted or notional_result.notional_account is None
+                or not pnl_result.converted or pnl_result.pnl_account is None):
+            mark_unpriced()
+            continue
         priced_count += 1
         sb.priced_position_count += 1
         ab.priced_position_count += 1
@@ -497,7 +524,7 @@ def calculate_broker_exposure(
         else:
             market_closed_frozen_symbols_set.add(sym)
 
-        notional = quote_amount_usd(sym, qty * price * contract_size)
+        notional = notional_result.notional_account
         signed_notional = notional if side == "BUY" else -notional
         if side == "BUY":
             sb.long_notional += notional
@@ -512,12 +539,7 @@ def calculate_broker_exposure(
         sb.net_notional += signed_notional
         ab.net_notional += signed_notional
 
-        account_currency = getattr(acc, "currency", "USD") or "USD"
-        pnl_result = pnl_engine.calculate_position_pnl(
-            side, avg_price, price, qty, sym, account_currency=account_currency,
-            contract_size=crypto_terms.contract(pos),
-        )
-        upnl = pnl_result.pnl_account if pnl_result.pnl_account is not None else _ZERO
+        upnl = pnl_result.pnl_account
         sb.trader_unrealized_pnl += upnl
         ab.trader_unrealized_pnl += upnl
         total_trader_upnl += upnl

@@ -608,6 +608,9 @@
     <form method="POST" action="{% url 'simulator:create_account' %}">
       {% csrf_token %}
       <input type="hidden" name="product_id" id="demoProductId">
+      <label for="demoInitialBalance">{% ui "Saldo virtual inicial (USD)" %}</label>
+      <input type="number" id="demoInitialBalance" name="demo_initial_balance" min="50" max="9999999999.99" step="0.01" value="10000" required style="width:100%;box-sizing:border-box;padding:12px;margin:8px 0 20px">
+      <p>{% ui "Elige un importe desde 50 USD. Es dinero virtual de práctica." %}</p>
       <button type="submit" class="btn-submit btn-submit-demo">
         <i class="fa-solid fa-flask"></i> {% ui "Confirmar — Abrir Cuenta Demo" %}
       </button>
@@ -640,6 +643,7 @@ function openRealModal(productId, name, minDeposit, platform, leverage, spread, 
 
 function openDemoModal(productId, name, defaultBalance, platform, leverage, spread, commPerLot) {
   document.getElementById('demoProductId').value = productId;
+  document.getElementById('demoInitialBalance').value = defaultBalance;
   document.getElementById('demoSummary').innerHTML =
     '<strong>' + name + '</strong> — ' + platform + '<br>' +
     'Balance virtual: <strong>$' + parseFloat(defaultBalance).toLocaleString() + '</strong> · ' +

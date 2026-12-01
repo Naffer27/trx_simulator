@@ -32,7 +32,6 @@ EQUITY_LOSS_WARN_PCT =  10.0   # equity loss vs initial — warn
 EQUITY_LOSS_CRIT_PCT =  25.0   # equity loss vs initial — critical
 CONC_WARN_PCT        =  25.0   # single-symbol net exposure > X% of total — concentration warning
 
-# Notional: qty * price for all symbols (confirmed by exposure_engine.py convention)
 _ZERO = Decimal("0")
 
 
@@ -46,136 +45,70 @@ def _f(v) -> float:
         return 0.0
 
 
-def _notional(qty: Decimal, price: Decimal) -> Decimal:
-    """USD notional — consistent with exposure_engine convention."""
-    return qty * price
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. Exposure by symbol
 # ─────────────────────────────────────────────────────────────────────────────
-def symbol_exposure() -> list[dict]:
-    """
-    Per-symbol gross and net exposure across ALL open positions.
-    net_qty > 0  →  traders net LONG  (broker net short)
-    net_qty < 0  →  traders net SHORT (broker net long)
-    Uses avg_price as proxy for current notional (no live feed call).
-    """
-    rows = list(
-        Position.objects.values("symbol", "side", "qty", "avg_price")
-    )
-
-    by_symbol: dict[str, dict] = {}
-    for r in rows:
-        sym = r["symbol"]
-        if sym not in by_symbol:
-            by_symbol[sym] = {
-                "symbol":        sym,
-                "buy_qty":       _ZERO,
-                "sell_qty":      _ZERO,
-                "buy_count":     0,
-                "sell_count":    0,
-                "buy_notional":  _ZERO,
-                "sell_notional": _ZERO,
-            }
-        qty   = Decimal(str(r["qty"]))
-        price = Decimal(str(r["avg_price"]))
-        n     = _notional(qty, price)
-        d     = by_symbol[sym]
-        if r["side"] == "BUY":
-            d["buy_qty"]      += qty
-            d["buy_count"]    += 1
-            d["buy_notional"] += n
-        else:
-            d["sell_qty"]      += qty
-            d["sell_count"]    += 1
-            d["sell_notional"] += n
-
+def symbol_exposure(account_scope="real", *, snapshot=None) -> list[dict]:
+    """Live USD valuation from the shared engine; partial coverage is explicit."""
+    from .reporting_scope import reporting_exposure
+    book = snapshot if snapshot is not None else reporting_exposure(account_scope)
+    counts = {(r['symbol'], r['side']): r['count'] for r in
+        _positions(account_scope).values('symbol', 'side').annotate(count=Count('pk'))}
     result = []
-    for sym, d in by_symbol.items():
-        net_qty      = d["buy_qty"]      - d["sell_qty"]
-        net_notional = d["buy_notional"] - d["sell_notional"]
+    for sym, e in book.by_symbol.items():
         result.append({
-            "symbol":            sym,
-            "buy_qty":           _f(d["buy_qty"]),
-            "sell_qty":          _f(d["sell_qty"]),
-            "buy_count":         d["buy_count"],
-            "sell_count":        d["sell_count"],
-            "total_positions":   d["buy_count"] + d["sell_count"],
-            "net_qty":           _f(net_qty),
-            "net_direction":     "LONG" if net_qty > 0 else ("SHORT" if net_qty < 0 else "FLAT"),
-            "buy_notional_usd":  _f(d["buy_notional"]),
-            "sell_notional_usd": _f(d["sell_notional"]),
-            "net_notional_usd":  _f(net_notional),
+            'symbol': sym, 'buy_qty': _f(e.long_quantity), 'sell_qty': _f(e.short_quantity),
+            'buy_count': counts.get((sym, 'BUY'), 0), 'sell_count': counts.get((sym, 'SELL'), 0),
+            'total_positions': e.position_count, 'net_qty': _f(e.net_quantity),
+            'net_direction': 'LONG' if e.net_quantity > 0 else ('SHORT' if e.net_quantity < 0 else 'FLAT'),
+            'buy_notional_usd': _f(e.long_notional), 'sell_notional_usd': _f(e.short_notional),
+            'net_notional_usd': _f(e.net_notional), 'gross_notional_usd': _f(e.gross_notional),
+            'concentration_pct': _f(e.concentration_pct),
+            'unpriced_position_count': e.unpriced_position_count,
         })
-
-    result.sort(key=lambda x: abs(x["net_notional_usd"]), reverse=True)
-    return result
+    return sorted(result, key=lambda row: row['gross_notional_usd'], reverse=True)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 2. Net broker exposure (aggregate)
-# ─────────────────────────────────────────────────────────────────────────────
-def net_broker_exposure() -> dict:
-    """
-    Aggregate across all symbols. Logs a warning if any symbol exceeds
-    the concentration threshold.
-    """
-    exposures = symbol_exposure()
-    total_net_abs = sum(abs(e["net_notional_usd"]) for e in exposures)
-
-    for e in exposures:
-        pct = abs(e["net_notional_usd"]) / total_net_abs * 100 if total_net_abs else 0
-        e["concentration_pct"] = round(pct, 1)
-        if pct > CONC_WARN_PCT:
-            log.warning(
-                "[exposure.concentration] symbol=%s net_pct=%.1f%% net_notional=%.2f",
-                e["symbol"], pct, e["net_notional_usd"],
-            )
-
-    # RISK-01 — correctly-computed figures (qty * price * contract_size,
-    # fresh-price-only, never fabricated for an unpriced position), added
-    # alongside the fields above rather than replacing them. The old
-    # gross_long_notional/gross_short_notional/total_net_abs_notional
-    # above are qty * avg_price (NO contract_size) — understated by orders
-    # of magnitude for any instrument with contract_size != 1 (every FX
-    # pair here). Kept unrenamed/unchanged for any existing caller; see
-    # simulator/broker_exposure.py's module docstring for the full audit.
-    from .broker_exposure import broker_exposure_snapshot
-    risk01 = broker_exposure_snapshot()
-
+def net_broker_exposure(account_scope="real") -> dict:
+    """One coherent USD snapshot for legacy and current report fields."""
+    from .reporting_scope import reporting_exposure
+    risk01 = reporting_exposure(account_scope)
+    exposures = symbol_exposure(account_scope, snapshot=risk01)
     return {
-        "total_open_positions": sum(e["total_positions"] for e in exposures),
-        "gross_long_notional":  round(sum(e["buy_notional_usd"]  for e in exposures), 2),
-        "gross_short_notional": round(sum(e["sell_notional_usd"] for e in exposures), 2),
-        "total_net_abs_notional": round(total_net_abs, 2),
-        "symbol_count":         len(exposures),
-        "by_symbol":            exposures,
-        # RISK-01 — single source of truth (correct contract_size, explicit
-        # pricing coverage). Positive risk01_broker_unrealized_counterparty_pnl
-        # means the broker is currently ahead.
-        "risk01_gross_notional":  float(risk01.gross_notional),
-        "risk01_net_notional":    float(risk01.net_notional),
-        "risk01_long_notional":   float(risk01.long_notional),
-        "risk01_short_notional":  float(risk01.short_notional),
+        "total_open_positions": risk01.open_position_count,
+        "gross_long_notional": float(risk01.long_notional),
+        "gross_short_notional": float(risk01.short_notional),
+        "total_net_abs_notional": sum(abs(e['net_notional_usd']) for e in exposures),
+        "symbol_count": risk01.symbol_count, "by_symbol": exposures,
+        "risk01_gross_notional": float(risk01.gross_notional),
+        "risk01_net_notional": float(risk01.net_notional),
+        "risk01_long_notional": float(risk01.long_notional),
+        "risk01_short_notional": float(risk01.short_notional),
         "risk01_broker_unrealized_counterparty_pnl": float(risk01.broker_unrealized_counterparty_pnl),
         "risk01_trader_unrealized_pnl": float(risk01.trader_unrealized_pnl),
         "risk01_pricing_coverage_pct": float(risk01.pricing_coverage_pct),
         "risk01_unpriced_position_count": risk01.unpriced_position_count,
+        "frozen_symbols": risk01.market_closed_frozen_symbols,
+        "missing_symbols": risk01.stale_or_missing_symbols,
+        "risk01_by_symbol": [{"symbol": e.symbol, "net_quantity": float(e.net_quantity),
+            "long_notional": float(e.long_notional), "short_notional": float(e.short_notional),
+            "concentration_pct": float(e.concentration_pct),
+            "unpriced_position_count": e.unpriced_position_count}
+            for e in risk01.by_symbol.values()],
     }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. Risk concentration by trader
 # ─────────────────────────────────────────────────────────────────────────────
-def trader_risk_concentration(top_n: int = 20) -> list[dict]:
+def trader_risk_concentration(top_n: int = 20, account_scope="real") -> list[dict]:
     """
     Ranks active accounts by equity loss %.
     Emits operational WARNING/INFO logs for threshold breaches.
     Returns top_n sorted by highest equity loss.
     """
     accounts = list(
-        TradingAccount.objects
+        _accounts(account_scope)
         .filter(status="Activo", initial_balance__gt=0)
         .select_related("user")
         .values(
@@ -234,80 +167,85 @@ def trader_risk_concentration(top_n: int = 20) -> list[dict]:
 # ─────────────────────────────────────────────────────────────────────────────
 # 4. Critical margin level accounts (RETAIL / ECN / STANDARD / DEMO / CRYPTO)
 # ─────────────────────────────────────────────────────────────────────────────
-def critical_margin_accounts() -> list[dict]:
-    """
-    Approximates margin_level = equity / (position_notional / leverage) × 100
-    for MARGIN engine accounts that have open positions.
-    Uses avg_price as proxy for current price.
-    READ-ONLY — no liquidation, no mutation.
-    """
-    margin_types = list(MARGIN_ENGINE_TYPES)
-    accounts = {
-        a["id"]: a
-        for a in TradingAccount.objects
-        .filter(status="Activo", account_type__in=margin_types)
-        .select_related("user")
-        .values("id", "user__username", "account_type", "equity", "balance",
-                "initial_balance", "leverage")
-    }
-    if not accounts:
-        return []
+def critical_margin_accounts(account_scope="real") -> list[dict]:
+    """Read-only live margin using each position's stored contract and leverage.
 
-    # Sum position notional per account
-    notional_by_acc: dict[int, Decimal] = {}
-    for pos in Position.objects.filter(account_id__in=list(accounts)).values(
-        "account_id", "qty", "avg_price"
-    ):
-        aid = pos["account_id"]
-        n   = _notional(Decimal(str(pos["qty"])), Decimal(str(pos["avg_price"])))
-        notional_by_acc[aid] = notional_by_acc.get(aid, _ZERO) + n
+    Equity is indicative at the reference mid, not a liquidation/execution quote.
+    Missing prices, conversions or terms produce INCOMPLETE, never a green zero.
+    All values in a row use that account's currency. No position/account is saved.
+    """
+    from . import crypto_runtime, pnl_engine
+    from .broker_exposure import _resolve_symbol_prices
+    positions = list(_positions(account_scope).filter(
+        account__status="Activo", account__account_type__in=MARGIN_ENGINE_TYPES,
+    ).select_related('account', 'account__user'))
+    prices = _resolve_symbol_prices({p.symbol for p in positions})
+    grouped = {}
+    for pos in positions:
+        acc = pos.account
+        row = grouped.setdefault(acc.pk, {'account': acc, 'margin': _ZERO,
+            'pnl': _ZERO, 'margin_missing': set(), 'price_missing': set(),
+            'frozen': set(), 'count': 0})
+        row['count'] += 1
+        currency = acc.currency or 'USD'
+        try:
+            contract = Decimal(str(crypto_runtime.contract(pos)))
+            leverage = crypto_runtime.position_leverage(pos, max(1, int(acc.leverage or 50)))
+            if not contract.is_finite() or contract <= 0 or leverage <= 0:
+                raise ValueError('Invalid execution terms')
+            margin = pnl_engine.calculate_margin_notional_account_currency(
+                pos.symbol, pos.avg_price, pos.qty, currency, contract_size=contract, allow_closed=True)
+            if not margin.converted or margin.notional_account is None:
+                row['margin_missing'].add(pos.symbol)
+            else:
+                row['margin'] += abs(margin.notional_account) / Decimal(leverage)
+            price, state = prices.get(pos.symbol, (None, 'UNAVAILABLE'))
+            if price is None:
+                row['price_missing'].add(pos.symbol)
+                continue
+            pnl = pnl_engine.calculate_position_pnl(pos.side, pos.avg_price, price,
+                pos.qty, pos.symbol, currency, contract_size=contract, allow_closed=True)
+            if not pnl.converted or pnl.pnl_account is None:
+                row['price_missing'].add(pos.symbol)
+            else:
+                row['pnl'] += pnl.pnl_account
+                if state == 'MARKET_CLOSED_FROZEN': row['frozen'].add(pos.symbol)
+        except (ValueError, TypeError, ArithmeticError, KeyError):
+            row['margin_missing'].add(pos.symbol)
+            row['price_missing'].add(pos.symbol)
 
     result = []
-    for aid, acc in accounts.items():
-        notional = notional_by_acc.get(aid, _ZERO)
-        if notional <= 0:
-            continue
-        leverage            = acc["leverage"] or 50
-        margin_used_approx  = notional / Decimal(str(leverage))
-        equity              = Decimal(str(acc["equity"] or 0))
-        if margin_used_approx <= 0:
-            continue
-        margin_level = float(equity / margin_used_approx * 100)
-
-        risk_level = "ok"
-        if margin_level <= MARGIN_CRIT_PCT:
-            risk_level = "critical"
-            log.warning(
-                "[margin.level] CRITICAL account_id=%d user=%s margin_level=%.1f%%",
-                aid, acc["user__username"], margin_level,
-            )
-        elif margin_level <= MARGIN_WARN_PCT:
-            risk_level = "warning"
-            log.info(
-                "[margin.level] WARNING account_id=%d user=%s margin_level=%.1f%%",
-                aid, acc["user__username"], margin_level,
-            )
-
+    for aid, row in grouped.items():
+        acc = row['account']
+        complete = not (row['margin_missing'] or row['price_missing'])
+        equity = Decimal(str(acc.balance)) + row['pnl'] if complete else None
+        margin = row['margin'] if not row['margin_missing'] else None
+        level = equity / margin * 100 if complete and margin and margin > 0 else None
+        risk = ('incomplete' if level is None else 'critical' if level <= MARGIN_CRIT_PCT
+                else 'warning' if level <= MARGIN_WARN_PCT else 'ok')
         result.append({
-            "account_id":           aid,
-            "username":             acc["user__username"] or "—",
-            "account_type":         acc["account_type"],
-            "equity":               round(_f(equity), 2),
-            "notional_approx":      round(_f(notional), 2),
-            "margin_used_approx":   round(_f(margin_used_approx), 2),
-            "margin_level_approx":  round(margin_level, 1),
-            "leverage":             leverage,
-            "risk_level":           risk_level,
+            'account_id': aid, 'username': acc.user.username, 'account_type': acc.account_type,
+            'currency': acc.currency or 'USD', 'open_positions': row['count'],
+            'equity': float(equity) if equity is not None else None,
+            'recorded_equity': float(acc.equity),
+            'margin_used': float(margin) if margin is not None else None,
+            'margin_level_pct': float(level) if level is not None else None,
+            'free_margin': float(equity - margin) if level is not None else None,
+            'valuation_complete': complete and level is not None,
+            'missing_symbols': sorted(row['margin_missing'] | row['price_missing']),
+            'frozen_symbols': sorted(row['frozen']), 'risk_level': risk,
+            # Compatibility names contain the same corrected values, never the old formula.
+            'margin_used_approx': float(margin) if margin is not None else None,
+            'margin_level_approx': float(level) if level is not None else None,
         })
-
-    result.sort(key=lambda x: x["margin_level_approx"])
-    return result
+    return sorted(result, key=lambda r: (r['risk_level'] != 'incomplete',
+        r['margin_level_pct'] if r['margin_level_pct'] is not None else 0))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. Broker PnL summary
 # ─────────────────────────────────────────────────────────────────────────────
-def broker_pnl_summary() -> dict:
+def broker_pnl_summary(account_scope="real") -> dict:
     """
     Aggregated PnL and AUM metrics.
     Realized PnL sourced from LedgerEntry (REALIZED_PNL events).
@@ -326,7 +264,7 @@ def broker_pnl_summary() -> dict:
     """
     # Realized PnL — all time
     realized_all = (
-        LedgerEntry.objects
+        _ledger(account_scope)
         .filter(event_type=LedgerEntry.EV_REALIZED)
         .aggregate(total=Coalesce(Sum("amount"), _ZERO))
     )["total"]
@@ -334,7 +272,7 @@ def broker_pnl_summary() -> dict:
     # Realized PnL — last 24h
     cutoff_24h = timezone.now() - timedelta(hours=24)
     realized_24h = (
-        LedgerEntry.objects
+        _ledger(account_scope)
         .filter(event_type=LedgerEntry.EV_REALIZED, created_at__gte=cutoff_24h)
         .aggregate(total=Coalesce(Sum("amount"), _ZERO))
     )["total"]
@@ -342,20 +280,20 @@ def broker_pnl_summary() -> dict:
     # Realized PnL — last 7 days
     cutoff_7d = timezone.now() - timedelta(days=7)
     realized_7d = (
-        LedgerEntry.objects
+        _ledger(account_scope)
         .filter(event_type=LedgerEntry.EV_REALIZED, created_at__gte=cutoff_7d)
         .aggregate(total=Coalesce(Sum("amount"), _ZERO))
     )["total"]
 
     # Commission revenue
     commissions = (
-        LedgerEntry.objects
+        _ledger(account_scope)
         .filter(event_type=LedgerEntry.EV_COMMISSION)
         .aggregate(total=Coalesce(Sum("amount"), _ZERO))
     )["total"]
 
     # AUM from active accounts
-    aum = TradingAccount.objects.filter(status="Activo").aggregate(
+    aum = _accounts(account_scope).filter(status="Activo").aggregate(
         count=Count("id"),
         total_balance=Coalesce(Sum("balance"),         _ZERO),
         total_equity=Coalesce(Sum("equity"),           _ZERO),
@@ -384,11 +322,12 @@ def broker_pnl_summary() -> dict:
     # a rolling 7-day window (matching realized_pnl_7d above) rather than
     # PERIOD_WEEK (calendar week) — same rolling semantics, not a change.
     from .broker_pnl import calculate_broker_pnl, PERIOD_LIFETIME, PERIOD_LAST_24H, PERIOD_CUSTOM
-    broker_lifetime = calculate_broker_pnl(period=PERIOD_LIFETIME)
-    broker_24h      = calculate_broker_pnl(period=PERIOD_LAST_24H)
-    broker_7d       = calculate_broker_pnl(period=PERIOD_CUSTOM, start=cutoff_7d, end=None)
+    broker_lifetime = calculate_broker_pnl(period=PERIOD_LIFETIME, account_scope=account_scope)
+    broker_24h      = calculate_broker_pnl(period=PERIOD_LAST_24H, account_scope=account_scope)
+    broker_7d       = calculate_broker_pnl(period=PERIOD_CUSTOM, start=cutoff_7d, end=None, account_scope=account_scope)
 
     return {
+        "capital_flows_scope": "global_cash_not_trading_pnl",
         "realized_pnl_all_time": round(_f(realized_all),  2),
         "realized_pnl_7d":       round(_f(realized_7d),   2),
         "realized_pnl_24h":      round(_f(realized_24h),  2),
@@ -415,15 +354,15 @@ def broker_pnl_summary() -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # 6. Active position metrics
 # ─────────────────────────────────────────────────────────────────────────────
-def position_metrics() -> dict:
+def position_metrics(account_scope="real") -> dict:
     """
     Summary of all open positions by side, account type, and symbol.
     """
-    total = Position.objects.count()
+    total = _positions(account_scope).count()
 
     by_side = {
         r["side"]: {"count": r["count"], "total_qty": _f(r["total_qty"])}
-        for r in Position.objects
+        for r in _positions(account_scope)
         .values("side")
         .annotate(count=Count("id"), total_qty=Sum("qty"))
     }
@@ -434,7 +373,7 @@ def position_metrics() -> dict:
             "count":        r["count"],
             "total_qty":    _f(r["total_qty"]),
         }
-        for r in Position.objects
+        for r in _positions(account_scope)
         .select_related("account")
         .values("account__account_type")
         .annotate(count=Count("id"), total_qty=Sum("qty"))
@@ -447,7 +386,7 @@ def position_metrics() -> dict:
             "count":     r["count"],
             "total_qty": _f(r["total_qty"]),
         }
-        for r in Position.objects
+        for r in _positions(account_scope)
         .values("symbol")
         .annotate(count=Count("id"), total_qty=Sum("qty"))
         .order_by("-count")[:10]
@@ -464,37 +403,37 @@ def position_metrics() -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # 7. Account operational summary
 # ─────────────────────────────────────────────────────────────────────────────
-def account_summary() -> dict:
+def account_summary(account_scope="real") -> dict:
     """
     Account counts by type and status. Active trader count (last 24h).
     """
     cutoff = timezone.now() - timedelta(hours=24)
     active_traders_24h = (
-        Trade.objects
+        _trades(account_scope)
         .filter(opened_at__gte=cutoff)
         .values("account_id")
         .distinct()
         .count()
     )
     by_status = list(
-        TradingAccount.objects
+        _accounts(account_scope)
         .values("status")
         .annotate(count=Count("id"))
         .order_by("status")
     )
     by_type = list(
-        TradingAccount.objects
+        _accounts(account_scope)
         .values("account_type", "status")
         .annotate(count=Count("id"))
         .order_by("account_type", "status")
     )
-    total  = TradingAccount.objects.count()
-    active = TradingAccount.objects.filter(status="Activo").count()
+    total  = _accounts(account_scope).count()
+    active = _accounts(account_scope).filter(status="Activo").count()
 
     # Violations / suspensions (recent)
     cutoff_48h = timezone.now() - timedelta(hours=48)
     recent_suspended = (
-        LedgerEntry.objects
+        _ledger(account_scope)
         .filter(event_type=LedgerEntry.EV_ADJUST, created_at__gte=cutoff_48h)
         .filter(meta__msg__icontains="suspendida")
         .count()
@@ -520,6 +459,7 @@ def alerts_summary(
     concentration: list[dict],
     margin: list[dict],
     exposure: dict,
+    errors=None,
 ) -> dict:
     """
     Cross-section alert counts — no DB queries, pure in-memory aggregation.
@@ -531,11 +471,17 @@ def alerts_summary(
     conc_symbols    = [e for e in exposure.get("by_symbol", [])
                        if e.get("concentration_pct", 0) > CONC_WARN_PCT]
 
+    incomplete_accounts = [m for m in margin if m['risk_level'] == 'incomplete']
+    incomplete = bool(errors or incomplete_accounts or not exposure
+        or exposure.get('risk01_unpriced_position_count', 0)
+        or exposure.get('risk01_pricing_coverage_pct', 0) < 100)
     has_critical = bool(critical_margin or critical_conc)
     has_warning  = bool(warn_margin or warn_conc or conc_symbols)
 
     return {
-        "overall_status":           "critical" if has_critical else ("warning" if has_warning else "ok"),
+        "overall_status":           "critical" if has_critical else ("incomplete" if incomplete else "warning" if has_warning else "ok"),
+        "valuation_complete": not incomplete,
+        "incomplete_margin_count": len(incomplete_accounts),
         "critical_margin_count":    len(critical_margin),
         "warning_margin_count":     len(warn_margin),
         "critical_equity_loss":     len(critical_conc),
@@ -550,11 +496,13 @@ def alerts_summary(
 # ─────────────────────────────────────────────────────────────────────────────
 # Full report
 # ─────────────────────────────────────────────────────────────────────────────
-def full_report() -> dict:
+def full_report(account_scope="real") -> dict:
     """
     All broker monitoring sections in one call.
     Each section runs independently — failure in one does not block others.
     """
+    from .reporting_scope import normalize_scope, ACCOUNT_SCOPES
+    account_scope = normalize_scope(account_scope)
     def _timed(fn, *args, **kwargs):
         t0 = _t.monotonic()
         try:
@@ -566,19 +514,12 @@ def full_report() -> dict:
 
     t_start = _t.monotonic()
 
-    pnl_data,    pnl_ms,    pnl_err    = _timed(broker_pnl_summary)
-    exp_data,    exp_ms,    exp_err     = _timed(net_broker_exposure)
-    pos_data,    pos_ms,    pos_err     = _timed(position_metrics)
-    acc_data,    acc_ms,    acc_err     = _timed(account_summary)
-    conc_data,   con_ms,    con_err     = _timed(trader_risk_concentration)
-    marg_data,   marg_ms,   marg_err   = _timed(critical_margin_accounts)
-
-    # Alerts cross-section (no DB queries)
-    alerts = alerts_summary(
-        concentration=conc_data or [],
-        margin=marg_data or [],
-        exposure=exp_data or {},
-    )
+    pnl_data,    pnl_ms,    pnl_err    = _timed(broker_pnl_summary, account_scope=account_scope)
+    exp_data,    exp_ms,    exp_err     = _timed(net_broker_exposure, account_scope=account_scope)
+    pos_data,    pos_ms,    pos_err     = _timed(position_metrics, account_scope=account_scope)
+    acc_data,    acc_ms,    acc_err     = _timed(account_summary, account_scope=account_scope)
+    conc_data,   con_ms,    con_err     = _timed(trader_risk_concentration, account_scope=account_scope)
+    marg_data,   marg_ms,   marg_err   = _timed(critical_margin_accounts, account_scope=account_scope)
 
     # RISK-03 — structured broker-wide alert engine, single source of
     # truth (simulator/broker_alerts.py). Additive: kept entirely
@@ -596,6 +537,7 @@ def full_report() -> dict:
         "broker_alerts": ba_err,
     }.items() if v}
 
+    alerts = alerts_summary(conc_data or [], marg_data or [], exp_data or {}, errors=errors)
     if alerts["overall_status"] == "critical":
         log.warning(
             "[broker_monitoring] CRITICAL STATE — "
@@ -604,6 +546,8 @@ def full_report() -> dict:
         )
 
     return {
+        "account_scope": account_scope, "scope_label": ACCOUNT_SCOPES[account_scope],
+        "broker_alerts_scope": "global",
         "generated_at": timezone.now().isoformat(),
         "elapsed_ms":   round((_t.monotonic() - t_start) * 1000, 1),
         "section_ms":   {
@@ -624,3 +568,23 @@ def full_report() -> dict:
         "broker_alerts":       broker_alerts_data,
         "errors":              errors,
     }
+
+
+def _accounts(scope):
+    from .reporting_scope import scope_accounts
+    return scope_accounts(TradingAccount.objects.all(), scope)
+
+
+def _positions(scope):
+    from .reporting_scope import scope_accounts
+    return scope_accounts(Position.objects.all(), scope, "account__")
+
+
+def _ledger(scope):
+    from .reporting_scope import scope_accounts
+    return scope_accounts(LedgerEntry.objects.all(), scope, "account__")
+
+
+def _trades(scope):
+    from .reporting_scope import scope_accounts
+    return scope_accounts(Trade.objects.all(), scope, "account__")

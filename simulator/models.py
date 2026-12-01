@@ -5132,6 +5132,7 @@ class IBNetworkCarry(models.Model):
 
 
 class IBNetworkAccrual(models.Model):
+    percentage_plan = models.ForeignKey('simulator.IBNetworkPercentagePlan', null=True, blank=True, on_delete=models.PROTECT)
     execution = models.ForeignKey(IBNetworkExecution, on_delete=models.PROTECT, related_name='accruals')
     referral = models.ForeignKey(Referral, on_delete=models.PROTECT)
     rule = models.ForeignKey(IBCommissionRule, on_delete=models.PROTECT)
@@ -5178,3 +5179,9 @@ class LoginPasskeyChallenge(models.Model):
 
 # Independent, disabled-by-default Lumayra payment integration.
 from .luma_models import LumaQuote  # noqa: E402,F401
+
+
+# Prospective IB percentage schedules; no automatic activation.
+from .ib_percentage_models import IBNetworkPercentagePlan  # noqa: E402,F401
+
+from .investor_review_models import InvestorReviewAccess, InvestorReviewEvent  # noqa: E402,F401
