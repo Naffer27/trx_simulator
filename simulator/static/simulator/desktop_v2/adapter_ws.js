@@ -57,6 +57,18 @@ function createDesktopWatchQuotes(options) {
     invalid_trigger_price: 'Precio de disparo inválido', close_failed: 'No se pudo cerrar la posición' };
   function textoError(m) { return (m && (LABELS[m.code] || m.message || m.code)) || 'Error del motor'; }
 
+  // Display only: 80 mirrors risk_engine._MARGIN_THRESHOLDS.DANGER.
+  // Tests and installation verify this value; this helper never decides eligibility.
+  function textoRechazoRiesgo(m) {
+    if (m.code !== 'extreme_risk') return textoError(m);
+    if (m.engine === 'margin') {
+      var used = num(m.used_margin_pct);
+      var total = used !== null && used >= 0 ? used.toFixed(2).replace('.', ',') + '% del patrimonio' : 'no disponible';
+      return 'Orden rechazada. Margen total tras la orden: ' + total + '. Límite de margen: 80% del patrimonio.';
+    }
+    return 'Riesgo extremo: exposición ' + m.exposure_pct + '%. Reduce el tamaño.';
+  }
+
   /* --------------------------- Símbolos --------------------------- */
   var NOMBRES = { 'BTC/USD': ['Bitcoin', '₿'], 'ETH/USD': ['Ethereum', 'Ξ'], 'EUR/USD': ['Euro / Dólar', '€'],
     'GBP/USD': ['Libra / Dólar', '£'], 'USD/JPY': ['Dólar / Yen', '¥'], 'AUD/USD': ['Aussie / Dólar', 'A$'],
@@ -189,7 +201,7 @@ function createDesktopWatchQuotes(options) {
         else { enCurso = null; terminar(o3); o3.reject(new Error('Orden cancelada')); }
         return true;
       }
-      if (t === 'order_rejected') { var o4 = enCurso; enCurso = null; terminar(o4); o4.reject(new Error(m.code === 'extreme_risk' ? 'Riesgo extremo: exposición ' + m.exposure_pct + '%. Reduce el tamaño.' : textoError(m))); return true; }
+      if (t === 'order_rejected') { var o4 = enCurso; enCurso = null; terminar(o4); o4.reject(new Error(textoRechazoRiesgo(m))); return true; }
       if (t === 'error') { var o5 = enCurso; enCurso = null; terminar(o5); o5.reject(new Error('Orden rechazada: ' + textoError(m))); return true; }
     }
     if (enCurso && enCurso.tipo === 'pendiente') {

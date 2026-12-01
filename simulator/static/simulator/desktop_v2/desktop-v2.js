@@ -196,12 +196,12 @@
       ['Balance', usd(T.balance), ''],
       ['Equity', usd(T.equity), ''],
       ['Profit / Loss', hasPos ? money(T.pl) : '$0.00', !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'],
-      ['Margen usado', usd(T.used) + (D.account && D.account.valuation_available === false ? '<small> Pendiente de cotización</small>' : D.account && D.account.valuation_indicative ? '<small title="' + esc((D.account.valuation_marks || []).map(function (q) { return q.symbol + ' · ' + q.source + ' · ' + q.observed_at; }).join(' | ')) + '"> Mercado cerrado · valoración indicativa</small>' : ''), ''],
+      ['Margen usado', usd(T.used) + (D.account && D.account.valuation_available === false ? '<small> Pendiente de cotización</small>' : ''), '', D.account && D.account.valuation_available !== false && D.account.valuation_indicative ? 'Mercado cerrado · valoración indicativa. ' + (D.account.valuation_marks || []).map(function (q) { return q.symbol + ' · ' + q.source + ' · ' + q.observed_at; }).join(' | ') : ''],
       ['Margen libre', usd(T.free), ''],
       ['Nivel de margen', T.level === null ? '—' : Math.round(T.level).toLocaleString('en-US') + '%', 'accent']
     ];
     el.className = 'v2-acct--' + (el.dataset.variant || 'strip');
-    el.innerHTML = items.map(function (i) { return '<div class="v2-metric"><span>' + i[0] + '</span><b class="num ' + i[2] + '">' + i[1] + '</b></div>'; }).join('');
+    el.innerHTML = items.map(function (i) { return '<div class="v2-metric"><span>' + i[0] + '</span><b class="num ' + i[2] + '"' + (i[3] ? ' title="' + esc(i[3]) + '"' : '') + '>' + i[1] + '</b></div>'; }).join('');
     var a = $('#v2-account-label'); if (a && D.account) a.textContent = 'Cuenta ' + D.account.id + ' · ' + D.account.type;
     var c = $('#v2-conn'); if (c && D.account) { c.classList.toggle('off', !D.account.connected); }
     seguro('cabecera', renderHeader);
