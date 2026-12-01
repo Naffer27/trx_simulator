@@ -142,6 +142,25 @@
 .pos{color:var(--bull)!important;} .neg{color:var(--bear)!important;} .warn{color:var(--warn)!important;}
 .txt-muted{color:var(--muted);}
 .w-full{width:100%;}
+.dd-print-only{display:none;}
+@media print{
+  @page{size:landscape;margin:12mm;}
+  :root{
+    --bg:#fff;--panel:#fff;--panel2:#f2f2f2;--border:#bbb;
+    --text:#171717;--muted:#4a4a4a;--gold:#604900;--bull:#176238;
+  }
+  #header,#nav-sidebar,#toggle-nav-sidebar,.breadcrumbs,.messagelist,
+  #footer,.dd-back,.dd-print-button,.dd-actions,.dd-table form,.dd-card-hdr a{
+    display:none!important;
+  }
+  #content{padding:0!important;}
+  .dd-print-only{display:block;}
+  .dd-cols{display:block;}
+  .dd-card{margin-bottom:12px;overflow:visible;}
+  .dd-header,.dd-metric,.dd-table tr{break-inside:avoid;}
+  .dd-section,.dd-card-hdr{break-after:avoid;}
+  .dd-table td,.dd-table th{border-bottom:1px solid var(--border);}
+}
 </style>
 {% endblock %}
 
@@ -155,10 +174,14 @@
 {% endif %}
 
 <a class="dd-back" href="{% url 'admin:simulator_tradingaccount_change' account.id %}">← Volver a cuenta</a>
+<button class="qa qa-gold dd-print-button" type="button" onclick="window.print()">Guardar como PDF</button>
+{% if account.account_type == "DEMO" %}
+<p class="dd-print-only">Cuenta de simulación</p>
+{% endif %}
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    HEADER BAR
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 <div class="dd-header">
   <div class="dd-header-left">
     <div>
@@ -199,9 +222,9 @@
   </div>
 </div>
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    METRIC CARDS ROW
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 {% with bal=account.balance|floatformat:2 eq=account.equity|floatformat:2 peak=account.peak_balance|floatformat:2 %}
 <div class="dd-metrics">
 
@@ -260,9 +283,9 @@
 </div>
 {% endwith %}
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    RETAIL MARGIN ENGINE (solo visible para cuentas RETAIL)
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 {% if retail_margin %}
 <div class="dd-card" style="margin-bottom:16px;border-top:2px solid #3498db;">
   <div class="dd-card-hdr" style="background:#0a1a2a;">
@@ -327,10 +350,10 @@
           {{ retail_margin.margin_level|floatformat:0 }}%
         </span>
       </div>
-      {# Level bar: cap display at 300%. Stop-Out zone and Margin Call marker
+      {% comment %} Level bar: cap display at 300%. Stop-Out zone and Margin Call marker
          are derived from this account's real snapshot (retail_margin.stopout_level /
          retail_margin.margin_call_level) — FIX-04 removed the old fixed-50%
-         hardcode. The 150% mark (if shown) is a non-enforcement buffer reference. #}
+         hardcode. The 150% mark (if shown) is a non-enforcement buffer reference. {% endcomment %}
       <div style="position:relative;background:rgba(255,255,255,.05);border-radius:4px;height:6px;overflow:hidden;">
         <div style="position:absolute;left:0;top:0;height:6px;background:#e74c3c;opacity:.2;
              width:{% widthratio retail_margin.stopout_level 300 100 %}%;" title="Stop-Out zone"></div>
@@ -354,9 +377,9 @@
 </div>
 {% endif %}
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    RISK RULE + TRADER SCORE
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 <div class="dd-cols">
 
   {# Risk Rule #}
@@ -466,9 +489,9 @@
   </div>
 </div>
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    OPEN POSITIONS
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 <div class="dd-section">Posiciones Abiertas ({{ open_positions|length }})</div>
 <div class="dd-card" style="margin-bottom:16px;">
   <div class="dd-card-hdr">
@@ -508,9 +531,9 @@
   </table>
 </div>
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    EXPOSURE SUMMARY + FORCE CLOSE ALL
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 {% if exposure %}
 <div class="dd-section">Exposición por Símbolo</div>
 <div class="dd-card" style="margin-bottom:16px;">
@@ -541,9 +564,9 @@
 </div>
 {% endif %}
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    VIOLATIONS
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 <div class="dd-section">Violations ({{ violations|length }}{% if violations|length == 15 %}+{% endif %})</div>
 <div class="dd-card" style="margin-bottom:16px;">
   <div class="dd-card-hdr">
@@ -581,9 +604,9 @@
   </table>
 </div>
 
-{# ══════════════════════════════════════════════════════════
+{% comment %} ══════════════════════════════════════════════════════════
    DRAWDOWN HISTORY
-══════════════════════════════════════════════════════════ #}
+══════════════════════════════════════════════════════════ {% endcomment %}
 <div class="dd-section">Drawdown History</div>
 <div class="dd-card" style="margin-bottom:24px;">
   <div class="dd-card-hdr">

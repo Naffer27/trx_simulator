@@ -1114,9 +1114,14 @@ class TradingAccountAdmin(admin.ModelAdmin):
             _mg["stopout_level"] = sol
             retail_margin = _mg
 
+        title = f"Dealing Desk — {account.user} / #{account.id}"
+        account_label = account.tier or account.account_type
+        if account_label and account_label.upper() != "DEMO":
+            title = f"{title} / {account_label}"
+
         context = dict(
             self.admin_site.each_context(request),
-            title=f"Dealing Desk — {account.user} / #{account.id} / {account.tier or account.account_type}",
+            title=title,
             account=account,
             upnl=upnl,
             open_positions=open_positions,
