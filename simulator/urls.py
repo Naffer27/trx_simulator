@@ -122,6 +122,9 @@ from .observer_quotes import observer_quotes
 
 urlpatterns = [
     path("pamm/adelanto/", pamm_demo_views.preview, name="pamm_adelanto"),
+    path("pamm/adelanto/inversion/", pamm_demo_views.preview, {"page": "inversion"}, name="pamm_adelanto_inversion"),
+    path("pamm/adelanto/master/", pamm_demo_views.preview, {"page": "master"}, name="pamm_adelanto_master"),
+    path("pamm/adelanto/ops/", pamm_demo_views.preview, {"page": "ops"}, name="pamm_adelanto_ops"),
     path("pamm/", pamm_demo_views.customer_screen, {"page": "explorar"}, name="pamm_explorar"),
     path("pamm/inversion/", pamm_demo_views.customer_screen, {"page": "inversion"}, name="pamm_inversion"),
     path("pamm/master/", pamm_demo_views.customer_screen, {"page": "master"}, name="pamm_master"),

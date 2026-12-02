@@ -12,7 +12,7 @@ from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
-from .pamm_demo import FEE_RATE, MARKS, OPENING_NAV, demo_close, max_drawdown
+from .pamm_demo import FEE_RATE, MARKS, OPENING, OPENING_NAV, close_period, demo_close, max_drawdown
 from .pamm_execution import get_pamm_a_book_adapter
 from .permission_levels import is_ops_admin
 from .two_factor import staff_require_2fa
@@ -44,33 +44,21 @@ def demo_only(view):
     return wrapper
 
 
-@never_cache
-@login_required
-@require_GET
-def preview(request):
-    # Investor preview uses only the same fictitious period as the local demo.
-    close = demo_close()
-    context = {
-        "opening_pool": sum(row.stake.units for row in close.rows) * OPENING_NAV,
-        "opening_nav": OPENING_NAV,
-        "fee_pct": FEE_RATE * 100,
-        "close": close,
-        "closing_units": sum(row.next_stake.units for row in close.rows),
-        "active_section": "pamm",
-    }
-    return render(request, "simulator/pamm_demo/adelanto.html", context)
+# Independent illustrations of the three profiles in the investor mockups.
+STRATEGIES = (
+    ("atlas", "Atlas FX", "FX", "Forex mayores · intradía", "Bajo", MARKS),
+    ("oro", "Oro Swing", "AU", "Oro · swing", "Medio",
+     (("Inicio", 100), ("Semana 1", 105), ("Semana 2", 101), ("Semana 3", 108), ("Cierre", 106))),
+    ("cripto", "Cripto Tendencia", "CT", "Cripto · tendencia", "Alto",
+     (("Inicio", 100), ("Semana 1", 109), ("Semana 2", 95), ("Semana 3", 103), ("Cierre", 98))),
+)
 
 
-def screen(request, page):
-    ops = pamm_ops_access(request.user)
-    master = ops or request.user.groups.filter(name=MASTER_GROUP).exists()
-    if (page == "master" and not master) or (page == "ops" and not ops):
-        raise PermissionDenied
-    close = demo_close()
+def period_context(close, marks):
     investor = close.rows[0]
     opening_pool = sum(row.stake.units * OPENING_NAV for row in close.rows)
-    context = {
-        "page": page, "can_master": master, "can_ops": ops, "close": close,
+    return {
+        "close": close,
         "investor": investor, "master": close.rows[-1], "opening_nav": OPENING_NAV,
         "opening_pool": opening_pool, "gain": close.gross - opening_pool,
         "opening_investment": investor.stake.units * OPENING_NAV,
@@ -80,26 +68,84 @@ def screen(request, page):
         "investor_count": sum(not row.stake.master for row in close.rows),
         "fee_pct": FEE_RATE * 100, "gross_pct": 100 * (close.gross / opening_pool - 1),
         "master_total": close.rows[-1].net + close.master_wallet,
-        "marks": MARKS, "drawdown": max_drawdown(),
+        "marks": marks, "drawdown": max_drawdown(marks),
+        "share_pct": 100 * investor.net / close.pool,
         "net_gain": investor.net - investor.stake.units * OPENING_NAV,
     }
+
+
+def chart_points(marks):
+    values = [price for _, price in marks]
+    floor, ceiling = min(values), max(values)
+    return " ".join(
+        f"{i * 400 // (len(values) - 1)},{56 - 50 * (value - floor) // max(ceiling - floor, 1)}"
+        for i, value in enumerate(values)
+    )
+
+
+def add_quote(context, request):
+    form = QuoteForm(request.GET if "importe" in request.GET or "movimiento" in request.GET else None)
+    context["form"] = form
+    if form.is_bound and form.is_valid():
+        amount = Fraction(form.cleaned_data["importe"])
+        if form.cleaned_data["movimiento"] == "retiro" and amount > context["investor"].net:
+            form.add_error("importe", "El retiro supera el valor de tu participación simulada.")
+        else:
+            context.update(quote_units=amount / context["close"].nav, quote_amount=amount,
+                           quote_side=form.cleaned_data["movimiento"])
+
+
+@never_cache
+@login_required
+@require_GET
+def preview(request, page="explorar"):
+    # Every customer sees the same fictitious role examples, including Ops.
+    # The preview never dispatches to the privileged operational views.
+    catalog = []
+    units = sum(stake.units for stake in OPENING)
+    for key, name, initials, market, risk, marks in STRATEGIES:
+        close = close_period(OPENING, units * marks[-1][1])
+        strategy = period_context(close, marks)
+        strategy.update(key=key, name=name, initials=initials, market=market, risk=risk,
+                        chart_points=chart_points(marks))
+        catalog.append(strategy)
+    key = request.GET.get("estrategia", "atlas")
+    selected = next((item for item in catalog if item["key"] == key), None)
+    if selected is None:
+        raise Http404
+    context = {
+        **selected, "page": page, "active_section": "pamm", "catalog": catalog,
+        "catalog_pool": sum(item["close"].pool for item in catalog),
+    }
+    if page == "ops":
+        context["high_drawdown_count"] = sum(item["drawdown"] > 10 for item in catalog)
     if page == "explorar":
-        values = [price for _, price in MARKS]
-        floor, ceiling = min(values), max(values)
-        context["chart_points"] = " ".join(
-            f"{i * 400 // (len(values) - 1)},{56 - 50 * (value - floor) // max(ceiling - floor, 1)}"
-            for i, value in enumerate(values)
-        )
+        risks = [item["risk"] for item in catalog]
+        risk = request.GET.get("riesgo", "")
+        risk = risk if risk in risks else ""
+        funds = [item for item in catalog if not risk or item["risk"] == risk]
+        order = request.GET.get("orden", "")
+        if order == "rendimiento":
+            funds.sort(key=lambda item: item["gross_pct"], reverse=True)
+        elif order == "drawdown":
+            funds.sort(key=lambda item: item["drawdown"])
+        context.update(risks=risks, risk_filter=risk, order=order, visible_funds=funds)
     if page == "inversion":
-        form = QuoteForm(request.GET if "importe" in request.GET or "movimiento" in request.GET else None)
-        context["form"] = form
-        if form.is_bound and form.is_valid():
-            amount = Fraction(form.cleaned_data["importe"])
-            if form.cleaned_data["movimiento"] == "retiro" and amount > investor.net:
-                form.add_error("importe", "El retiro supera el valor de tu participación simulada.")
-            else:
-                context.update(quote_units=amount / close.nav, quote_amount=amount,
-                               quote_side=form.cleaned_data["movimiento"])
+        add_quote(context, request)
+    return render(request, f"simulator/pamm_demo/adelanto/{page}.html", context)
+
+
+def screen(request, page):
+    ops = pamm_ops_access(request.user)
+    master = ops or request.user.groups.filter(name=MASTER_GROUP).exists()
+    if (page == "master" and not master) or (page == "ops" and not ops):
+        raise PermissionDenied
+    context = period_context(demo_close(), MARKS)
+    context.update(page=page, can_master=master, can_ops=ops)
+    if page == "explorar":
+        context["chart_points"] = chart_points(MARKS)
+    if page == "inversion":
+        add_quote(context, request)
     if page == "ops":
         context["liquidity_integration"] = get_pamm_a_book_adapter().integration_label
         context["replayed"] = request.GET.get("vista") == "cierre"

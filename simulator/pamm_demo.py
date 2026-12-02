@@ -70,10 +70,10 @@ def demo_close():
     return close_period(OPENING, sum(s.units for s in OPENING) * MARKS[-1][1])
 
 
-def max_drawdown():
-    peak = MARKS[0][1]
+def max_drawdown(marks=MARKS):
+    peak = marks[0][1]
     largest = Fraction(0)
-    for _, price in MARKS:
+    for _, price in marks:
         peak = max(peak, price)
         largest = max(largest, Fraction(peak - price, peak))
     return largest * 100

@@ -33,22 +33,47 @@ class InvestorPreviewTests(TestCase):
         dashboard = self.client.get(reverse("simulator:home"))
         self.assertContains(dashboard, f'href="{self.url}"', count=2)
 
-    def test_preview_only_shows_sample_performance_and_cannot_process_orders(self):
+    def test_four_read_only_previews_are_linked_for_an_ordinary_customer(self):
+        names = ("pamm_adelanto", "pamm_adelanto_inversion", "pamm_adelanto_master", "pamm_adelanto_ops")
+        headings = ("Explorar estrategias PAMM", "Mis inversiones PAMM", "Panel del master", "Ops PAMM")
+        urls = [reverse("simulator:" + name) for name in names]
+        for url in urls:
+            self.assertRedirects(self.client.get(url), reverse("simulator:login") + "?next=" + url,
+                                 fetch_redirect_response=False)
         self.client.force_login(self.user)
         with CaptureQueriesContext(connection) as queries:
-            page = self.client.get(self.url, {"importe": "99999", "movimiento": "aporte"})
-            self.assertContains(page, "cifras ficticias")
-            self.assertContains(page, "$16.000,00")
-            self.assertContains(page, "$17.300,00")
-            self.assertContains(page, "$300,00")
-            preview = page.content.decode().split('aria-label="Adelanto PAMM">', 1)[1].split("</main>", 1)[0]
-            self.assertNotIn("99999", preview)
-            self.assertNotIn("<form", preview)
-            self.assertTemplateUsed(page, "simulator/base_app.html")
-            for route in ("pamm_explorar", "pamm_inversion", "pamm_master", "pamm_ops"):
-                self.assertNotContains(page, 'href="' + reverse("simulator:" + route) + '"')
-            for method in ("post", "put", "delete"):
-                self.assertEqual(getattr(self.client, method)(self.url).status_code, 405)
+            for url, heading in zip(urls, headings):
+                with self.subTest(panel=url):
+                    page = self.client.get(url)
+                    self.assertContains(page, f"<h1>{heading}</h1>")
+                    self.assertTemplateUsed(page, "simulator/base_app.html")
+                    self.assertContains(page, "cifras ficticias")
+                    nav = page.content.decode().split('aria-label="Paneles del adelanto PAMM">')[1].split("</nav>")[0]
+                    self.assertEqual(nav.count('aria-current="page"'), 1)
+                    for destination in urls:
+                        self.assertRegex(nav, 'href="' + destination + r'(?:\?|")')
+                    for route in ("pamm_explorar", "pamm_inversion", "pamm_master", "pamm_ops"):
+                        self.assertNotContains(page, 'href="' + reverse("simulator:" + route) + '"')
+                    for method in ("post", "put", "delete"):
+                        self.assertEqual(getattr(self.client, method)(url).status_code, 405)
         for entry in queries:
             self.assertNotRegex(entry["sql"].lower(), r"simulator_(position|trade|deposit|wallettransaction|brokerledger)\b")
             self.assertTrue(entry["sql"].lstrip().upper().startswith("SELECT"))
+
+    def test_catalog_filters_and_strategy_links(self):
+        self.client.force_login(self.user)
+        page = self.client.get(self.url, {"riesgo": "Medio", "orden": "drawdown"})
+        self.assertContains(page, "<h2>Oro Swing</h2>")
+        self.assertNotContains(page, "<h2>Atlas FX</h2>")
+        self.assertContains(page, reverse("simulator:pamm_adelanto_inversion") + "?estrategia=oro")
+        self.assertEqual(self.client.get(self.url, {"estrategia": "otro"}).status_code, 404)
+
+    def test_sample_calculator_and_close(self):
+        self.client.force_login(self.user)
+        investor_url = reverse("simulator:pamm_adelanto_inversion")
+        ops_url = reverse("simulator:pamm_adelanto_ops")
+        quote = self.client.get(investor_url, {"estrategia": "oro", "movimiento": "aporte", "importe": "106"})
+        self.assertContains(quote, "1,000000 unidades")
+        self.assertContains(self.client.get(investor_url, {"movimiento": "retiro", "importe": "10800.01"}), "supera")
+        self.assertContains(self.client.get(ops_url), "Fondo $17.300,00 + billetera del master $300,00 = $17.600,00.")
+        self.assertContains(self.client.get(ops_url, {"estrategia": "cripto"}), "Fondo $15.680,00 + billetera del master $0,00")

@@ -1,0 +1,11 @@
+{% extends "simulator/pamm_demo/adelanto.html" %}
+{% load pamm_demo %}
+{% block panel_title %}Ops PAMM{% endblock %}
+{% block panel %}
+<div class="pm-heading"><div><h1>Ops PAMM</h1><p>Vista de operaciones con cuentas y cierres ficticios. Las aprobaciones están deshabilitadas.</p></div></div>
+<div class="pm-stats"><div class="pm-stat"><small>Cuentas del ejemplo</small><strong>{{ catalog|length }}</strong></div><div class="pm-stat"><small>Capital total al cierre</small><strong>{{ catalog_pool|usd }}</strong></div><div class="pm-stat"><small>Solicitudes de master</small><strong>1</strong></div><div class="pm-stat"><small>Cierres por aprobar</small><strong>0</strong></div></div>
+<div class="pm-columns"><section class="pm-card"><h2>Solicitudes para ser master</h2><div class="table-wrap"><table><thead><tr><th>Solicitud</th><th>Revisión</th><th>Estado</th></tr></thead><tbody><tr><th>Gestor de ejemplo</th><td>Historial simulado</td><td>Pendiente</td></tr></tbody></table></div><small>Solicitud ficticia, visible solo para ilustrar el flujo de revisión.</small></section><section class="pm-card"><h2>Alertas PAMM</h2><dl class="pm-lines"><dt>Drawdown superior al 10 %</dt><dd>{{ high_drawdown_count }}</dd><dt>Retiros solicitados</dt><dd>0</dd><dt>Cambios de condiciones</dt><dd>0</dd></dl></section></div>
+<section class="pm-card"><h2>Todas las cuentas PAMM</h2><div class="table-wrap"><table><thead><tr><th>Estrategia</th><th>Capital</th><th>Inversores</th><th>Rendimiento</th><th>Drawdown</th><th>Cierre</th></tr></thead><tbody>{% for fund in catalog %}<tr><th>{{ fund.name }}</th><td>{{ fund.close.pool|usd }}</td><td>{{ fund.investor_count }}</td><td>{{ fund.gross_pct|pamm_number }} %</td><td>{{ fund.drawdown|pamm_number }} %</td><td><a class="pm-link" href="{% url 'simulator:pamm_adelanto_ops' %}?estrategia={{ fund.key }}#cierre">Ver reparto</a></td></tr>{% endfor %}</tbody></table></div></section>
+<section class="pm-card" id="cierre"><h2>Cierre del período · {{ name }}</h2><p>Fondo inicial {{ opening_pool|usd }} · Patrimonio bruto al cierre {{ close.gross|usd }}</p>{% include "simulator/pamm_demo/reparto.html" %}
+<p class="pm-result">Fondo {{ close.pool|usd }} + billetera del master {{ close.master_wallet|usd }} = {{ reconciled|usd }}.</p><small>Conexión A-Book pendiente · Ejecución real desactivada</small></section>
+{% endblock %}
