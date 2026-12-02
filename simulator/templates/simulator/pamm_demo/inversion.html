@@ -1,0 +1,17 @@
+{% extends "simulator/pamm_demo/base.html" %}
+{% load pamm_demo %}
+{% block title %}Mi inversión PAMM{% endblock %}
+{% block content %}
+<div class="heading"><p class="over">Atlas FX · Inversor A</p><h1>Mi inversión</h1></div>
+<div class="metrics"><div><span>Capital aportado</span><strong>{{ opening_investment|usd }}</strong></div><div><span>Valor neto al cierre</span><strong>{{ investor.net|usd }}</strong></div><div><span>Ganancia neta</span><strong class="positive">+{{ net_gain|usd }}</strong></div></div>
+<div class="split">
+<section class="card"><h2>Mi participación</h2><dl class="details"><dt>Unidades iniciales</dt><dd>{{ investor.stake.units|pamm_number:0 }}</dd><dt>Valor bruto al cierre</dt><dd>{{ investor.gross|usd }}</dd><dt>Comisión del master</dt><dd>{{ investor.fee|usd }}</dd><dt>Unidades después del cierre</dt><dd>{{ investor.next_stake.units|pamm_number:6 }}</dd><dt>Máximo por unidad actualizado</dt><dd>{{ investor.next_stake.high_water|usd }}</dd></dl></section>
+<section class="card" id="cotizacion"><h2>Simular aporte o retiro</h2><p class="note">Cotiza al NAV de cierre de {{ close.nav|usd }} por unidad. La consulta no genera una orden.</p>
+<form method="get" action="{% url 'simulator:pamm_inversion' %}#cotizacion">
+<label for="{{ form.movimiento.id_for_label }}">Movimiento</label>{{ form.movimiento }}{{ form.movimiento.errors }}
+<label for="{{ form.importe.id_for_label }}">Importe en USD</label>{{ form.importe }}{{ form.importe.errors }}
+<button class="button">Calcular unidades</button></form>
+{% if quote_units %}<p class="result" role="status">{{ quote_side|capfirst }} simulado de <strong>{{ quote_amount|usd }}</strong> · {{ quote_units|pamm_number:6 }} unidades.</p>{% endif %}
+</section></div>
+<section class="card"><h2>Historial del período</h2><dl class="details"><dt>Entrada a {{ opening_nav|usd }} por unidad</dt><dd>{{ opening_investment|usd }}</dd><dt>Cierre a {{ close.nav|usd }} por unidad, después de comisión</dt><dd>{{ investor.net|usd }}</dd></dl></section>
+{% endblock %}

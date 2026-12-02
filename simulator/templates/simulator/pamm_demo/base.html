@@ -1,0 +1,26 @@
+{% load static %}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{% block title %}PAMM{% endblock %} · Money Broker</title>
+  <link rel="stylesheet" href="{% static 'simulator/pamm_demo/demo.css' %}">
+</head>
+<body>
+<a href="#principal" class="skip">Saltar al contenido</a>
+<header><div class="shell mast">
+  <a class="brand" href="{% url 'simulator:pamm_explorar' %}"><b aria-hidden="true">MB</b><span>Money Broker</span></a>
+  <span class="mode">Simulación local · USD</span>
+</div></header>
+<nav aria-label="Navegación PAMM"><div class="shell tabs">
+  <a href="{% url 'simulator:pamm_explorar' %}" {% if page == 'explorar' %}aria-current="page"{% endif %}>Explorar estrategias</a>
+  <a href="{% url 'simulator:pamm_inversion' %}" {% if page == 'inversion' %}aria-current="page"{% endif %}>Mi inversión</a>
+  {% if can_master %}<a href="{% url 'simulator:pamm_master' %}" {% if page == 'master' %}aria-current="page"{% endif %}>Panel del master</a>{% endif %}
+  {% if can_ops %}<a href="{% url 'simulator:pamm_ops' %}" {% if page == 'ops' %}aria-current="page"{% endif %}>Ops PAMM</a>{% endif %}
+</div></nav>
+<main id="principal" class="shell">
+  {% block content %}{% endblock %}
+</main>
+<footer class="shell">Money Broker PAMM · Datos ficticios de un período de ejemplo</footer>
+</body></html>

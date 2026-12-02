@@ -1,0 +1,9 @@
+{% extends "simulator/pamm_demo/base.html" %}
+{% load pamm_demo %}
+{% block title %}Panel del master PAMM{% endblock %}
+{% block content %}
+<div class="heading"><p class="over">Atlas FX · Gestión de estrategia</p><h1>Panel del master</h1></div>
+<div class="metrics"><div><span>Capital propio en el fondo</span><strong>{{ master.net|usd }}</strong></div><div><span>Comisión en billetera simulada</span><strong class="positive">{{ close.master_wallet|usd }}</strong></div><div><span>Total del master</span><strong>{{ master_total|usd }}</strong></div></div>
+<section class="card"><h2>Participaciones al cierre</h2>{% include "simulator/pamm_demo/reparto.html" %}</section>
+<section class="card"><h2>Comisión del período</h2><p>La estrategia cobra {{ fee_pct|pamm_number:0 }} % sobre la ganancia nueva de cada inversor. El capital propio del master está exento.</p><dl class="details">{% for row in close.rows %}{% if not row.stake.master %}<dt>{{ row.stake.name }}</dt><dd>{{ row.fee|usd }}</dd>{% endif %}{% endfor %}<dt>Máximo por unidad al cierre</dt><dd>{{ master.next_stake.high_water|usd }}</dd><dt>Total en billetera simulada</dt><dd>{{ close.master_wallet|usd }}</dd></dl></section>
+{% endblock %}

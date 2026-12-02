@@ -1,0 +1,5 @@
+{% load pamm_demo %}
+<div class="table-wrap" role="region" aria-label="Reparto por participante" tabindex="0">
+<table><thead><tr><th scope="col">Participante</th><th scope="col">Bruto</th><th scope="col">Comisión</th><th scope="col">Capital en el fondo</th><th scope="col">Unidades finales</th></tr></thead>
+<tbody>{% for row in close.rows %}<tr><th scope="row">{{ row.stake.name }}</th><td>{{ row.gross|usd }}</td><td>{{ row.fee|usd }}</td><td><strong>{{ row.net|usd }}</strong></td><td>{{ row.next_stake.units|pamm_number:6 }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th scope="row">Total</th><td>{{ close.gross|usd }}</td><td>{{ close.master_wallet|usd }}</td><td><strong>{{ close.pool|usd }}</strong></td><td>{{ closing_units|pamm_number:6 }}</td></tr></tfoot></table></div>

@@ -1,0 +1,19 @@
+{% extends "simulator/pamm_demo/base.html" %}
+{% load pamm_demo %}
+{% block title %}Ops PAMM{% endblock %}
+{% block content %}
+<div class="heading"><p class="over">Operaciones · Atlas FX</p><h1>Cierre del período</h1></div>
+<div class="metrics"><div><span>Fondo inicial</span><strong>{{ opening_pool|usd }}</strong></div><div><span>Ganancia bruta</span><strong class="positive">+{{ gain|usd }}</strong></div><div><span>Patrimonio bruto al cierre</span><strong>{{ close.gross|usd }}</strong></div></div>
+<section class="card"><div class="section-head"><h2>Reparto del cierre</h2><span class="unit">NAV {{ close.nav|usd }}</span></div>{% include "simulator/pamm_demo/reparto.html" %}</section>
+<div class="split"><section class="card"><h2>Conciliación</h2><dl class="details"><dt>Capital que queda en el fondo</dt><dd>{{ close.pool|usd }}</dd><dt>Comisión en billetera del master</dt><dd>{{ close.master_wallet|usd }}</dd><dt>Total conciliado</dt><dd>{{ reconciled|usd }}</dd></dl></section>
+<section class="card"><h2>Reproducir el cierre</h2><p>Recalcula el ejemplo desde los aportes iniciales. Puedes repetirlo para comprobar el reparto.</p>
+<a class="button" href="{% url 'simulator:pamm_ops' %}?vista=cierre#resultado">Reproducir cierre</a>
+{% if replayed %}<p id="resultado" class="result" role="status">Cierre reproducido. Fondo {{ close.pool|usd }} + billetera {{ close.master_wallet|usd }} = {{ reconciled|usd }}.</p>{% endif %}
+</section></div>
+<section class="card"><h2>Cuenta PAMM del ejemplo</h2>
+<dl class="details">
+<dt>Ejecución de órdenes en esta demo</dt><dd>Desactivada</dd>
+<dt>Ruta exigida para PAMM real</dt><dd>A-Book con proveedor externo</dd>
+<dt>Conexión a liquidez real</dt><dd>Pendiente de integración</dd>
+<dt>Estrategia</dt><dd>Atlas FX</dd><dt>Inversores externos</dt><dd>{{ investor_count }}</dd><dt>Drawdown máximo del período</dt><dd>{{ drawdown|pamm_number }} %</dd></dl></section>
+{% endblock %}

@@ -1,5 +1,5 @@
 {% load ui_language %}
-{% load static crm_access %}
+{% load static crm_access pamm_demo %}
 <!DOCTYPE html>
 {% ui_language as ui_lang %}
 <html lang="{{ ui_lang }}">
@@ -751,12 +751,13 @@
         <span class="sb-badge sb-badge-new">{% ui "New" %}</span>
       </a>
 
-      <!-- PAMM — código preservado, próximamente -->
-      <a href="#" class="sb-link sb-hidden" data-sb-future="pamm">
+      {% pamm_enabled as show_pamm_demo %}
+      {% if show_pamm_demo %}
+      <a href="{% url 'simulator:pamm_explorar' %}" class="sb-link">
         <span class="sb-icon"><i class="fa-solid fa-people-group"></i></span>
-        <span class="sb-text">PAMM</span>
-        <span class="sb-badge sb-badge-soon">{% ui "Pronto" %}</span>
+        <span class="sb-text">PAMM · Demo</span>
       </a>
+      {% endif %}
 
       <!-- Archivos -->
       <a href="{% url 'simulator:documents' %}"

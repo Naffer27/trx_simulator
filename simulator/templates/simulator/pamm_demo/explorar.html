@@ -1,0 +1,21 @@
+{% extends "simulator/pamm_demo/base.html" %}
+{% load pamm_demo %}
+{% block title %}Explorar estrategias PAMM{% endblock %}
+{% block content %}
+<div class="heading"><p class="over">Catálogo PAMM</p><h1>Explorar estrategias</h1></div>
+<div class="split">
+<section class="card feature"><div class="fund-tag">FX</div><h2>Atlas FX</h2><p>Estrategia de divisas con dos inversores y capital propio del master.</p>
+<div class="hero-number">+{{ gross_pct|pamm_number:0 }} %</div><div>Rentabilidad bruta del período</div>
+<a class="button" href="{% url 'simulator:pamm_inversion' %}">Ver mi inversión <span aria-hidden="true">→</span></a></section>
+<section class="card"><h2>Condiciones de la estrategia</h2>
+<dl class="details"><dt>Capital inicial del fondo</dt><dd>{{ opening_pool|usd }}</dd><dt>Aporte del master</dt><dd>{{ opening_master|usd }}</dd><dt>Comisión de rendimiento</dt><dd>{{ fee_pct|pamm_number:0 }} %</dd><dt>Drawdown máximo del ejemplo</dt><dd>{{ drawdown|pamm_number }} %</dd></dl>
+<p class="note">El master cobra sobre las ganancias que superan el máximo anterior por unidad de cada inversor.</p></section>
+</div>
+<section class="card"><div class="section-head"><h2>Evolución del valor por unidad</h2><span class="unit">NAV en USD</span></div>
+<svg class="nav-chart" viewBox="-2 0 404 62" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <path d="M0 6 H400 M0 31 H400 M0 56 H400" fill="none" stroke="#e7e8e2" vector-effect="non-scaling-stroke"/>
+  <polyline points="{{ chart_points }}" fill="none" stroke="#977400" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+</svg>
+<div class="timeline">{% for label,value in marks %}<div><span>{{ label }}</span><strong>{{ value|usd }}</strong></div>{% endfor %}</div>
+</section>
+{% endblock %}

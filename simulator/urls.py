@@ -2,7 +2,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from .crm_views import crm_metrics_view
-from . import investor_review_views
+from . import investor_review_views, pamm_demo_views
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
 from . import session_security, passkey_login
@@ -121,6 +121,10 @@ app_name = 'simulator'
 from .observer_quotes import observer_quotes
 
 urlpatterns = [
+    path("pamm/", pamm_demo_views.customer_screen, {"page": "explorar"}, name="pamm_explorar"),
+    path("pamm/inversion/", pamm_demo_views.customer_screen, {"page": "inversion"}, name="pamm_inversion"),
+    path("pamm/master/", pamm_demo_views.customer_screen, {"page": "master"}, name="pamm_master"),
+    path("staff/ops/pamm/", pamm_demo_views.ops_screen, name="pamm_ops"),
     path("api/observer-quotes/", observer_quotes, name="observer_quotes"),
     # Landing pública
     path("", landing_view, name="landing"),
