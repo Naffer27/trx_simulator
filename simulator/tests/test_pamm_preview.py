@@ -1,8 +1,13 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.template.loader import render_to_string
+from django.test import RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+
+from simulator.models import OpsAdminProfile, OwnerRoot, TOTPDevice
+from simulator.pamm_demo_views import MASTER_GROUP, OPS_PREVIEW_GROUP
 
 
 @override_settings(APP_ENV="production", PAMM_ENABLED=False, INTERACTIVE_SESSION_ENABLED=False,
@@ -33,16 +38,19 @@ class InvestorPreviewTests(TestCase):
         dashboard = self.client.get(reverse("simulator:home"))
         self.assertContains(dashboard, f'href="{self.url}"', count=2)
 
-    def test_four_read_only_previews_are_linked_for_an_ordinary_customer(self):
+    def test_customer_sees_only_investor_views_and_direct_urls_are_guarded(self):
         names = ("pamm_adelanto", "pamm_adelanto_inversion", "pamm_adelanto_master", "pamm_adelanto_ops")
         headings = ("Explorar estrategias PAMM", "Mis inversiones PAMM", "Panel del master", "Ops PAMM")
         urls = [reverse("simulator:" + name) for name in names]
-        for url in urls:
+        legacy_ops = reverse("simulator:pamm_adelanto_ops_legacy")
+        for url in [*urls, legacy_ops]:
             self.assertRedirects(self.client.get(url), reverse("simulator:login") + "?next=" + url,
                                  fetch_redirect_response=False)
         self.client.force_login(self.user)
         with CaptureQueriesContext(connection) as queries:
-            for url, heading in zip(urls, headings):
+            for private_url in [*urls[2:], legacy_ops]:
+                self.assertEqual(self.client.get(private_url).status_code, 403)
+            for url, heading in zip(urls[:2], headings[:2]):
                 with self.subTest(panel=url):
                     page = self.client.get(url)
                     self.assertContains(page, f"<h1>{heading}</h1>")
@@ -50,7 +58,11 @@ class InvestorPreviewTests(TestCase):
                     self.assertContains(page, "cifras ficticias")
                     nav = page.content.decode().split('aria-label="Paneles del adelanto PAMM">')[1].split("</nav>")[0]
                     self.assertEqual(nav.count('aria-current="page"'), 1)
-                    for destination in urls:
+                    for private_url in [*urls[2:], legacy_ops]:
+                        self.assertNotContains(page, private_url)
+                    self.assertNotContains(page, "Panel del master")
+                    self.assertNotContains(page, "Ops PAMM")
+                    for destination in urls[:2]:
                         self.assertRegex(nav, 'href="' + destination + r'(?:\?|")')
                     for route in ("pamm_explorar", "pamm_inversion", "pamm_master", "pamm_ops"):
                         self.assertNotContains(page, 'href="' + reverse("simulator:" + route) + '"')
@@ -59,6 +71,63 @@ class InvestorPreviewTests(TestCase):
         for entry in queries:
             self.assertNotRegex(entry["sql"].lower(), r"simulator_(position|trade|deposit|wallettransaction|brokerledger)\b")
             self.assertTrue(entry["sql"].lstrip().upper().startswith("SELECT"))
+
+    def test_master_only_sees_and_can_open_assigned_strategies(self):
+        master = reverse("simulator:pamm_adelanto_master")
+        ops = reverse("simulator:pamm_adelanto_ops")
+        self.user.groups.add(Group.objects.create(name=MASTER_GROUP))
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(master).status_code, 403)
+        self.user.groups.add(Group.objects.create(name=f"{MASTER_GROUP}: oro"))
+        html = self.client.get(self.url)
+        self.assertContains(html, f'{master}?estrategia=oro')
+        self.assertNotContains(html, f'{master}?estrategia=atlas')
+        self.assertNotContains(html, ops)
+        self.assertContains(self.client.get(master), "Oro Swing")
+        self.assertEqual(self.client.get(master, {"estrategia": "atlas"}).status_code, 403)
+        self.assertEqual(self.client.get(ops).status_code, 403)
+
+    def test_internal_menu_and_both_ops_urls_require_authorized_staff(self):
+        ops = reverse("simulator:pamm_adelanto_ops")
+        legacy = reverse("simulator:pamm_adelanto_ops_legacy")
+        group = Group.objects.create(name=OPS_PREVIEW_GROUP)
+        users = get_user_model().objects
+        owner = users.create_user(username="owner", is_staff=True)
+        OwnerRoot.objects.create(user=owner, established_by="test")
+        admin = users.create_user(username="ops", is_staff=True)
+        OpsAdminProfile.objects.create(user=admin, assigned_by=owner)
+        reader = users.create_user(username="reader", is_staff=True)
+        reader.groups.add(group)
+        staff = users.create_user(username="other-staff", is_staff=True, is_superuser=True)
+        self.user.groups.add(group)
+        for actor, allowed in ((owner, True), (admin, True), (reader, True), (staff, False), (self.user, False)):
+            with self.subTest(actor=actor.username):
+                self.client.force_login(actor)
+                request = RequestFactory().get(reverse("simulator:ops_panel"))
+                request.user = actor
+                menu = render_to_string("simulator/ops_panel.html", {"request": request})
+                self.assertEqual(f'href="{ops}"' in menu, allowed)
+                if allowed:
+                    self.assertLess(menu.index("Money Ops"), menu.index(f'href="{ops}"'))
+                self.assertNotContains(self.client.get(self.url), 'aria-current="page">Ops PAMM')
+                for path in (ops, legacy):
+                    page = self.client.get(path)
+                    self.assertEqual(page.status_code, 200 if allowed else 403)
+                    if allowed:
+                        self.assertContains(page, "Volver a Operaciones")
+                        self.assertContains(page, "Cierre del período")
+                        self.assertEqual(self.client.post(path).status_code, 405)
+
+    @override_settings(TOTP_STAFF_REQUIRED=True)
+    def test_internal_and_bookmarked_ops_page_use_staff_second_factor(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_staff"])
+        self.user.groups.add(Group.objects.create(name=OPS_PREVIEW_GROUP))
+        TOTPDevice.objects.create(user=self.user, confirmed=True, secret="fixture")
+        self.client.force_login(self.user)
+        for name in ("pamm_adelanto_ops", "pamm_adelanto_ops_legacy"):
+            self.assertRedirects(self.client.get(reverse("simulator:" + name)),
+                                 reverse("simulator:totp_verify"), fetch_redirect_response=False)
 
     def test_catalog_filters_and_strategy_links(self):
         self.client.force_login(self.user)
@@ -75,5 +144,8 @@ class InvestorPreviewTests(TestCase):
         quote = self.client.get(investor_url, {"estrategia": "oro", "movimiento": "aporte", "importe": "106"})
         self.assertContains(quote, "1,000000 unidades")
         self.assertContains(self.client.get(investor_url, {"movimiento": "retiro", "importe": "10800.01"}), "supera")
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_staff"])
+        OwnerRoot.objects.create(user=self.user, established_by="test")
         self.assertContains(self.client.get(ops_url), "Fondo $17.300,00 + billetera del master $300,00 = $17.600,00.")
         self.assertContains(self.client.get(ops_url, {"estrategia": "cripto"}), "Fondo $15.680,00 + billetera del master $0,00")

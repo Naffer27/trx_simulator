@@ -2,14 +2,14 @@
 {% load pamm_demo %}
 {% block panel_title %}Explorar estrategias{% endblock %}
 {% block panel %}
-<div class="pm-heading"><div><h1>Explorar estrategias PAMM</h1><p>Compara tres estrategias de ejemplo y recorre sus inversiones, el panel del master y el cierre del período.</p></div>
+<div class="pm-heading"><div><h1>Explorar estrategias PAMM</h1><p>Compara tres estrategias de ejemplo y consulta cómo evoluciona tu participación.</p></div>
 <form method="get" class="pm-filters"><label>Riesgo<select name="riesgo"><option value="">Todos</option>{% for risk_name in risks %}<option {% if risk_name == risk_filter %}selected{% endif %}>{{ risk_name }}</option>{% endfor %}</select></label>
 <label>Ordenar por<select name="orden"><option value="">Catálogo</option><option value="rendimiento" {% if order == 'rendimiento' %}selected{% endif %}>Mayor rendimiento</option><option value="drawdown" {% if order == 'drawdown' %}selected{% endif %}>Menor drawdown</option></select></label><button class="pm-btn">Filtrar</button></form></div>
 <div class="pm-cards">{% for fund in visible_funds %}<article class="pm-card">
 <div class="pm-top"><div class="pm-brand"><span class="pm-symbol">{{ fund.initials }}</span><div><h2>{{ fund.name }}</h2><small>{{ fund.market }}</small></div></div><span class="pm-risk {{ fund.risk }}">Riesgo {{ fund.risk|lower }}</span></div>
 <svg class="pm-chart" viewBox="-6 0 412 62" preserveAspectRatio="none" role="img" aria-label="Valor por unidad simulado, de {{ opening_nav|usd }} a {{ fund.close.nav|usd }}"><path d="M0 54 H400 M0 28 H400" stroke="#e0e3d9" fill="none"/><polyline points="{{ fund.chart_points }}" fill="none" stroke="{% if fund.gross_pct < 0 %}#a24a43{% else %}#3b7852{% endif %}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
 <dl class="pm-values"><div><dt>Rend. del período</dt><dd>{{ fund.gross_pct|pamm_number }} %</dd></div><div><dt>Drawdown máx.</dt><dd>{{ fund.drawdown|pamm_number }} %</dd></div><div><dt>Capital al cierre</dt><dd>{{ fund.close.pool|usd }}</dd></div><div><dt>Inversores</dt><dd>{{ fund.investor_count }}</dd></div><div><dt>Valor por unidad</dt><dd>{{ fund.close.nav|usd }}</dd></div><div><dt>Comisión de éxito</dt><dd>{{ fund.fee_pct|pamm_number:0 }} %</dd></div></dl>
-<div class="pm-actions"><a class="pm-btn gold" href="{% url 'simulator:pamm_adelanto_inversion' %}?estrategia={{ fund.key }}">Ver inversión</a><a class="pm-btn" href="{% url 'simulator:pamm_adelanto_master' %}?estrategia={{ fund.key }}">Ver estrategia</a></div>
+<div class="pm-actions"><a class="pm-btn gold" href="{% url 'simulator:pamm_adelanto_inversion' %}?estrategia={{ fund.key }}">Ver inversión</a>{% if fund.key in master_keys %}<a class="pm-btn" href="{% url 'simulator:pamm_adelanto_master' %}?estrategia={{ fund.key }}">Panel del master</a>{% endif %}</div>
 </article>{% endfor %}</div>
 <aside class="pm-card"><div class="pm-notes"><div><h3>Períodos</h3><p>El valor de cada unidad se calcula al cierre del período.</p></div><div><h3>Comisión de rendimiento</h3><p>Se aplica a las ganancias que superan el máximo anterior del inversor.</p></div><div><h3>Simulación</h3><p>Los importes y las curvas son ficticios. La operativa real está cerrada.</p></div></div></aside>
 {% endblock %}
