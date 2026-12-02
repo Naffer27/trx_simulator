@@ -13,6 +13,7 @@ DATABASES = {"default": {
 }}
 APP_ENV = "development"
 PAMM_ENABLED = False
+PAMM_CERTIFICATION_ADAPTERS = {}
 PAMM_REHEARSAL_ADAPTER_FACTORY = "pamm_wallet.fictitious_venue.make_venue"
 SECRET_KEY = secrets.token_urlsafe(64)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]

@@ -77,3 +77,39 @@ class ProviderContractTests(TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(PammExecutionUnavailable):
                 self.venue.read_pool_valuation.return_value = replace(self.statement, **invalid)
                 close(pair)
+
+    def test_manifest_accounts_for_partial_cancellation_and_rejection_costs(self):
+        from simulator.pamm_execution import PeriodOrderList, reconcile_provider_cutoff
+        # Five bought before cancellation, five sold, and a separate rejection with a one-dollar fee.
+        buy = replace(self.buy, quantity_units=Decimal(10))
+        sell = replace(self.sell, quantity_units=Decimal(5))
+        rejected = replace(self.buy, client_order_id="rejected")
+        manifest = PeriodOrderList("pool", 2, "reference", True, (sell, rejected, buy))
+        reports = {
+            buy.client_order_id: replace(self.fill, status="cancelled", filled_units=Decimal(5),
+                                         cash_delta_before_cost_usd=Decimal(-500)),
+            sell.client_order_id: replace(self.sale, filled_units=Decimal(5), cash_delta_before_cost_usd=Decimal(505)),
+            rejected.client_order_id: VenueOrderReport("rejected", "r-1", "rejected", Decimal(0), None,
+                                                       Decimal(0), Decimal(1)),
+        }
+        self.venue.environment = "sandbox"
+        self.venue.read_period_orders = Mock(return_value=manifest)
+        self.venue.lookup_order.side_effect = lambda account, key: reports[key]
+        self.venue.read_pool_valuation.return_value = replace(self.statement, equity=Decimal(16000), withdrawable_cash=Decimal(16000))
+        nav, fees, orders = reconcile_provider_cutoff(self.venue, "pool", 2, Decimal(16000))
+        self.assertTrue(nav.reconciled)
+        self.assertEqual(fees, Decimal(5))
+        self.assertEqual(len(orders), 3)
+        self.venue.submit_market_order.assert_not_called()
+        for bad in (replace(manifest, complete=False), replace(manifest, orders=(sell, sell)),
+                    replace(manifest, pool_account="elsewhere"), replace(manifest, statement_reference="next")):
+            self.venue.read_period_orders.return_value = bad
+            with self.assertRaises(PammExecutionUnavailable):
+                reconcile_provider_cutoff(self.venue, "pool", 2, Decimal(16000))
+
+    def test_contradictory_absence_does_not_send_an_order(self):
+        self.venue.lookup_order.return_value = VenueOrderReport(
+            self.buy.client_order_id, None, "not_found", Decimal(0), Decimal("1.50"))
+        with self.assertRaises(PammExecutionUnavailable):
+            list(order_reports(self.venue, self.buy, allow_submit=True))
+        self.venue.submit_market_order.assert_not_called()

@@ -177,3 +177,74 @@ class VenueRehearsalTests(TestCase):
         self.assertRedirects(self.post(OPS, action="approve", period=2, revision=1), OPS)
         draft.refresh_from_db()
         self.assertEqual(Decimal(draft.statement["equity"]) + Decimal(draft.statement["fee"]), Decimal(17605))
+
+    def test_partial_outage_keeps_the_same_fill_across_requests_and_approval_retries(self):
+        from .models import TrialVenueOrder
+        scenario = "partial_outage"
+        book = TrialVenueOrder.objects.filter(pool=self.pool, period=2)
+        before = WalletTransaction.objects.count()
+        first = self.exercise(scenario)
+        self.assertContains(first, "Cierre bloqueado")
+        buy = book.get()
+        self.assertEqual((buy.side, buy.initial_fill, buy.filled), ("buy", 4, 4))
+        for _ in range(2):
+            self.assertContains(self.exercise(scenario), "Cierre bloqueado")
+            self.assertEqual(self.exercise(scenario, "prepare").status_code, 400)
+        self.assertEqual(self.exercise("normal", "prepare").status_code, 400)
+        self.assertEqual(self.post(OPS, action="prepare", period=2, revision=1, gross=17600, free_cash=17600).status_code, 400)
+        self.assertFalse(self.pool.periods.filter(number=2).exists())
+        self.assertEqual(WalletTransaction.objects.count(), before)
+        self.assertEqual(self.exercise(scenario, "reconnect", period=3).status_code, 400)
+        self.assertContains(self.exercise(scenario, "reconnect"), "Enviar valoración a segunda firma")
+        ids = list(book.order_by("side").values_list("venue_id", flat=True))
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual(ids[0], buy.venue_id)
+        buy.refresh_from_db()
+        self.assertEqual((buy.initial_fill, buy.filled), (4, 10))
+        self.assertContains(self.exercise(scenario, "reconnect"), "Enviar valoración a segunda firma")
+        for _ in range(2):
+            self.assertRedirects(self.exercise(scenario, "prepare"), OPS)
+        self.browser.force_login(self.people["revisor"])
+        for _ in range(2):
+            self.assertRedirects(self.post(OPS, action="approve", period=2, revision=1), OPS)
+        self.assertEqual(list(book.order_by("side").values_list("venue_id", flat=True)), ids)
+        self.assertEqual(WalletTransaction.objects.count(), before+1)
+        self.assertEqual(self.pool.periods.filter(number=2, approved_by=self.people["revisor"]).count(), 1)
+        self.assertContains(self.browser.get(VENUE), str(buy.venue_id))
+
+    def test_executed_buy_with_lost_reply_is_only_looked_up_on_retry(self):
+        from .models import TrialVenueOrder
+        from .outage_venue import OutageVenue
+
+        book = TrialVenueOrder.objects.filter(pool=self.pool, period=2)
+        scenario = "delayed_ack"
+        before = WalletTransaction.objects.count()
+        with patch.object(OutageVenue, "submit_market_order", autospec=True,
+                          side_effect=OutageVenue.submit_market_order) as sent:
+            first = self.exercise(scenario)
+            self.assertContains(first, "Cierre bloqueado")
+            self.assertContains(first, "pendiente de confirmación")
+            buy = book.get()
+            self.assertEqual((buy.side, buy.initial_fill, buy.filled), ("buy", 10, 10))
+            self.assertIsNotNone(buy.completed_at)
+            self.assertEqual(sent.call_count, 1)
+            self.assertEqual(self.exercise("normal", "prepare").status_code, 400)
+            self.assertEqual(self.exercise(scenario, "prepare").status_code, 400)
+            self.assertFalse(self.pool.periods.filter(number=2).exists())
+            self.assertEqual(WalletTransaction.objects.count(), before)
+            for _ in range(2):
+                self.assertContains(self.exercise(scenario), str(buy.venue_id))
+            for _ in range(2):
+                self.assertRedirects(self.exercise(scenario, "prepare"), OPS)
+            self.assertEqual([c.args[1].side for c in sent.call_args_list], ["buy", "sell"])
+        draft = self.pool.periods.get(number=2)
+        events = draft.fictitious_execution["events"]
+        self.assertEqual([(e["side"], e["id"], e["venue_id"]) for e in events],
+                         [(row.side, row.client_id, str(row.venue_id)) for row in book.order_by("side")])
+        self.assertEqual(book.get(side="buy").completed_at, buy.completed_at)
+        self.assertEqual(WalletTransaction.objects.count(), before)
+        self.browser.force_login(self.people["revisor"])
+        for _ in range(2):
+            self.assertRedirects(self.post(OPS, action="approve", period=2, revision=1), OPS)
+        self.assertEqual(WalletTransaction.objects.count(), before+1)
+        self.assertEqual(book.count(), 2)

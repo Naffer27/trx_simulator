@@ -50,7 +50,10 @@ def rehearse(account, period, opening, scenario, *, prepare=False):
             for report in order_reports(venue, order, allow_submit=allow_submit):
                 result.record(order, report)
             if report.status != "filled" or report.filled_units != order.quantity_units:
-                result.reason = "La orden fue rechazada." if report.status == "rejected" else "La orden sigue incompleta."
+                if report.status == "unknown":
+                    result.reason = "La ejecución está pendiente de confirmación. Vuelve a consultar la orden."
+                else:
+                    result.reason = "La orden fue rechazada." if report.status == "rejected" else "La orden sigue incompleta."
                 return result
             completed.append((order, report))
         result.valuation, result.cost_usd = reconcile_flat_period(venue, account, period, opening, completed)

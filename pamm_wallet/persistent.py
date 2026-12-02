@@ -71,6 +71,20 @@ def load_profile(directory, *, create):
 def configure(directory, profile):
     from django.conf import settings
     # django.setup() has not run yet. Keep the test DB temporary as in the isolated settings.
+    config = directory / "pamm-certificacion.json"
+    adapters = {}
+    if config.exists() or config.is_symlink():
+        import stat
+        info = config.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("La configuración del proveedor debe ser un archivo privado del ensayo.")
+        adapters = json.loads(config.read_text(encoding="utf-8"))
+        if not isinstance(adapters, dict) or any(
+                not isinstance(name, str) or not name.strip() or not isinstance(path, str)
+                or not path or not all(part.isidentifier() for part in path.split(".")) or "." not in path
+                for name, path in adapters.items()):
+            raise ValueError("Asigna cada cuenta de certificación a la función de su conector.")
+    settings.PAMM_CERTIFICATION_ADAPTERS = adapters
     settings.PAMM_LOCAL_DATABASE_DIR = directory
     settings.DATABASES["default"]["NAME"] = str(directory / DATABASE)
     settings.SECRET_KEY = profile["secret"]

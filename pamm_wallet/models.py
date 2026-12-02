@@ -84,3 +84,35 @@ class TrialPayment(models.Model):
                        | models.Q(deposit__isnull=True, withdrawal__isnull=False)),
             name="pamm_trial_payment_one_record",
         )]
+
+
+class TrialVenueOrder(models.Model):
+    """Durable order book for provider failure rehearsals."""
+    scenario = models.CharField(max_length=32, default="partial_outage")
+    delay_next_lookup = models.BooleanField(default=False)
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT)
+    period = models.PositiveIntegerField()
+    side = models.CharField(max_length=4)
+    client_id = models.CharField(max_length=160, unique=True)
+    venue_id = models.UUIDField(unique=True)
+    initial_fill = models.PositiveIntegerField()
+    filled = models.PositiveIntegerField()
+    received_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["pool", "period", "side"], name="pamm_trial_venue_side_once")]
+
+
+class MasterInstruction(models.Model):
+    key = models.UUIDField(primary_key=True)
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="instructions")
+    period = models.PositiveIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    adapter = models.TextField()
+    symbol = models.CharField(max_length=80)
+    side = models.CharField(max_length=4)
+    quantity = models.DecimalField(max_digits=24, decimal_places=8)
+    status = models.CharField(max_length=20, default="unknown")
+    venue_id = models.CharField(max_length=180, blank=True)
+    filled = models.DecimalField(max_digits=24, decimal_places=8, default=Decimal(0))

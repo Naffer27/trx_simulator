@@ -9,9 +9,11 @@ SCENARIOS = {
     "normal": "Ejecución completa",
     "flat": "Resultado neto cero para probar un rescate",
     "partial": "Ejecución parcial y completada",
+    "partial_outage": "Ejecución parcial, caída y reconexión",
     "pending": "Ejecución parcial pendiente",
     "rejected": "Orden rechazada",
     "offline": "Proveedor desconectado",
+    "delayed_ack": "Confirmación perdida y consulta posterior",
     "lost_ack": "Ejecución con confirmación perdida",
     "mismatch": "Diferencia en el extracto",
     "margin": "Efectivo libre menor que el conciliado",
@@ -95,6 +97,9 @@ class FictitiousVenue:
 
 
 def make_venue(context):
+    if context.scenario in ("partial_outage", "delayed_ack"):
+        from .outage_venue import OutageVenue
+        return OutageVenue(context)
     return FictitiousVenue(context.pool_account, context.period, context.opening_equity, context.scenario)
 
 

@@ -31,7 +31,7 @@ Las firmas de cierre y de retiro son acciones distintas. Los extremos de depósi
 
 Entra como `operador` y abre **Ops → PAMM → Atlas FX → Probar proveedor ficticio**. Elige un escenario y pulsa **Ejecutar prueba**. Puedes repetirlo para ver los informes de compra y venta. Con USD 16.000 de apertura, el escenario de ejecución completa devuelve USD 17.600 después de dos costes de USD 5. Si cuadra el extracto, pulsa **Enviar valoración a segunda firma**. Entra como `revisor` para confirmar el cierre en Ops. El borrador conserva los informes ficticios y su referencia.
 
-Para probar un rescate completo, solicítalo como `inversor-a` en **Mi inversión** durante el período siguiente. Prepara ese cierre con **Resultado neto cero para probar un rescate** y repite la segunda firma. El escenario de ejemplo abona USD 10.800 y deja USD 6.500 en el fondo. Los escenarios de rechazo, desconexión, parcial pendiente y diferencias en el extracto bloquean el envío a firma. Las órdenes del ejercicio se simulan en memoria cada vez que se pulsa el botón.
+Para probar un rescate completo, solicítalo como `inversor-a` en **Mi inversión** durante el período siguiente. Prepara ese cierre con **Resultado neto cero para probar un rescate** y repite la segunda firma. El escenario de ejemplo abona USD 10.800 y deja USD 6.500 en el fondo. Los escenarios de rechazo, desconexión, parcial pendiente y diferencias en el extracto bloquean el envío a firma. Los escenarios de caída tras un llenado parcial y de confirmación perdida con consulta posterior conservan las referencias en la base del ensayo. Los escenarios rápidos se recrean en memoria.
 
 ## Sustituir el conector en pruebas
 
@@ -47,6 +47,37 @@ En la prueba de sustitución, un segundo adaptador conserva el estado entre cons
 
 Para la certificación se necesitan el acceso al *sandbox*, la documentación de autenticación y reintentos, la cuenta autorizada, las especificaciones de instrumentos y un extracto de muestra. El adaptador debe aplicar el multiplicador y las conversiones de divisa del instrumento al normalizar el efecto de caja. Las credenciales pertenecen a la configuración privada del entorno. Este ensayo cubre una compra y una venta con el fondo en USD y sin posiciones abiertas al inicio ni al cierre. La operación continua del master y la valoración de posiciones abiertas requieren pruebas distintas con el proveedor elegido.
 
+## Certificación de la API de liquidez
+
+Para conectar la cuenta de pruebas del proveedor, implementa la interfaz `PammCertificationAdapter` de `simulator.pamm_execution`. La fábrica recibe el identificador `Pool.execution_account` y debe comprobar con el proveedor que la cuenta pertenece a su sandbox antes de declarar `environment = "sandbox"`. Configura el destino y las credenciales en el almacén privado de esa integración.
+
+En una instancia persistente ya inicializada, el archivo privado `pamm-certificacion.json` se guarda junto a `instancia-pamm.json`, con el mismo propietario y modo `0600`. Asocia cada cuenta autorizada con la función instalada. Ejemplo de formato, con una ruta de módulo que reemplazará el integrador:
+
+```json
+{"ensayo-atlas-usd": "integracion_del_proveedor.pamm.crear_sandbox"}
+```
+
+Reinicia el servicio de ensayo para cargar la asignación. El ajuste afecta al fondo seleccionado. Las solicitudes de clientes conservan sus permisos, su billetera y sus firmas.
+
+| Entrada del proveedor | Comportamiento en el portal de certificación |
+| --- | --- |
+| `sandbox_instruments` | El master opera con los símbolos autorizados, mínimo, máximo y paso en unidades. El adaptador aplica las reglas del contrato, margen y riesgo de la cuenta y normaliza las unidades. |
+| `submit_market_order` y `lookup_order` | El panel del master guarda la instrucción antes de enviarla. El adaptador conserva la misma clave de cliente en sus reintentos y distingue una ausencia definitiva de una ejecución aún sin confirmar. |
+| `read_period_orders` | El adaptador entrega una `PeriodOrderList` completa para el corte, incluida la última página. La referencia debe identificar el mismo extracto que devuelve `read_pool_valuation`. |
+| `read_pool_valuation` | Ops contrasta órdenes, identificadores, unidades, costes, efecto de caja, margen retenido y patrimonio. Al firmar se compara otra vez el mismo corte, incluida su fecha original. Un cambio requiere revisar el borrador. |
+
+**Recorrido.** El master abre su fondo, introduce el instrumento y las unidades y envía la orden de prueba. Para una confirmación pendiente usa **Reintentar esta referencia**. Ops abre **Conciliar extracto del proveedor**, revisa el detalle y envía el cierre a segunda firma. El revisor consulta el mismo extracto antes del abono. Una segunda firma repetida sobre el cierre confirmado recupera el resultado guardado.
+
+**Alcance contable.** Esta versión admite fondos en USD que empiezan y terminan el corte sin posiciones abiertas. Acepta múltiples instrumentos y órdenes, incluidas cancelaciones definitivas con ejecución parcial y costes conocidos. Para mantener posiciones de un período a otro se requiere valoración de apertura y cierre por instrumento y conciliación del P&L no realizado. El adaptador también debe conciliar el efectivo de aportes, rescates y comisiones en la cuenta del proveedor con el patrimonio de apertura del fondo.
+
+**Material para el alta.** Solicita al proveedor documentación y acceso a su sandbox, identificación de la cuenta, reglas de negociación y margen por símbolo, alcance de su clave idempotente, consulta de ejecuciones y un extracto completo con costes, moneda y hora de corte. Verifica la recepción de órdenes, la recuperación tras una confirmación perdida y el circuito de efectivo con su sandbox antes de decidir sobre producción.
+
+La regresión independiente de proveedor se ejecuta en una base temporal del ensayo:
+
+```sh
+DJANGO_SETTINGS_MODULE=pamm_wallet.settings ./.venv/bin/python -B -m django test pamm_wallet.test_certification simulator.tests.test_pamm_execution --noinput
+```
+
 ## Portal privado de pruebas en el VPS
 
 El servicio `money-pamm-pruebas.service` ejecuta `python -m pamm_wallet.stage_server /var/lib/money-pamm-pruebas` en loopback, puerto 18765. El código y las dependencias se instalan en una versión independiente bajo `/opt/money-pamm-pruebas`. El directorio persistente contiene la base SQLite y el perfil privado de cuentas de prueba. Las actualizaciones deben conservar ambos. El portal usa cookies propias y el proveedor ficticio.
@@ -54,3 +85,17 @@ El servicio `money-pamm-pruebas.service` ejecuta `python -m pamm_wallet.stage_se
 Con el túnel SSH abierto, visita `http://localhost:18765/`. El usuario `operador` entra por **Ops → PAMM → Atlas FX**, ejecuta la prueba del proveedor y prepara el cierre. El usuario `revisor` entra por el mismo menú y confirma con la segunda firma. El historial muestra quién preparó y quién aprobó cada cierre. **Money Ops** muestra la cola de retiros ficticios.
 
 La instalación verifica el archivo del commit, prepara copias independientes de las bibliotecas de Python, ejecuta la suite PAMM y registra un servicio de systemd con usuario dinámico y acceso de red limitado a loopback. `deploy/verify_close.py` recorre los enlaces con sesiones de inversor, operador y revisor. Solo prepara el período 2 del ensayo inicial o comprueba el cierre ya firmado. Con `--read-only` únicamente verifica el historial.
+
+## Interrumpir y reintentar un cierre de pruebas
+
+Prepara un borrador en **Ops → PAMM**. La herramienta de ensayo usa el fondo, período, versión, solicitudes y valoración del borrador. Para observar un abono interrumpido, prepara un cierre con un rescate positivo o una comisión. El revisor debe ser una cuenta autorizada distinta de quien lo preparó.
+
+En el VPS de pruebas, con los dos archivos de `deploy` juntos, ejecuta:
+
+```bash
+bash run_interrupt_trial.sh --reviewer revisor
+```
+
+Si hay varios borradores, añade `--fund "Atlas FX"`. Para repetir una ejecución concreta, conserva `--period N --revision R` con los valores del borrador. Una ejecución que apunta a una versión ya firmada muestra su estado y termina.
+
+La herramienta respalda la base y el perfil antes del corte. Abre un proceso independiente con el usuario de pruebas, lo detiene entre la escritura de la segunda firma y el commit, y compara el estado contable desde una conexión nueva. Después aprueba el mismo borrador, reenvía la aprobación y comprueba abonos, firmas, unidades, billeteras y registros de pagos. El informe y el respaldo quedan juntos en un subdirectorio privado de la instancia.

@@ -7,6 +7,15 @@
 <input type="hidden" name="period" value="{{ pool.next_period }}"><input type="hidden" name="revision" value="{{ revision }}">
 <label>Escenario<select name="scenario">{% for key, label in scenarios.items %}<option value="{{ key }}"{% if key == scenario %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <button class="button">Ejecutar prueba</button></form></section>
+{% if outage_book %}
+<section class="card"><h2>Órdenes registradas por el proveedor</h2>
+<div class="table-wrap"><table><thead><tr><th>Orden</th><th>Referencia del proveedor</th><th>Primer llenado</th><th>Total ejecutado</th></tr></thead><tbody>
+{% for order in outage_book %}<tr><td>{% if order.side == "buy" %}Compra{% else %}Venta{% endif %}</td><td>{{ order.venue_id }}</td><td>{{ order.initial_fill }}</td><td>{{ order.filled }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if can_reconnect %}<form method="post" action="{% fund_url 'venue_rehearsal' %}">{% csrf_token %}
+<input type="hidden" name="scenario" value="partial_outage"><input type="hidden" name="action" value="reconnect">
+<input type="hidden" name="period" value="{{ pool.next_period }}"><input type="hidden" name="revision" value="{{ revision }}">
+<button class="button">Reconectar proveedor ficticio y consultar órdenes</button></form>{% endif %}</section>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if result %}<section class="card"><h2>Resultado del ensayo</h2>
 {% if result.events %}<div class="table-wrap"><table><thead><tr><th>Orden del master</th><th>Estado</th><th>Unidades ejecutadas acumuladas</th><th>Precio medio (USD)</th></tr></thead>
@@ -17,5 +26,6 @@
 <input type="hidden" name="action" value="prepare"><input type="hidden" name="scenario" value="{{ scenario }}"><input type="hidden" name="period" value="{{ pool.next_period }}"><input type="hidden" name="revision" value="{{ revision }}">
 <button class="button">Enviar valoración a segunda firma</button></form>{% endif %}
 {% else %}<p role="status"><strong>Cierre bloqueado.</strong> {{ result.reason }}</p>{% endif %}</section>{% endif %}
-{% if last_signed.fictitious_execution %}<section class="card"><h2>Último cierre firmado</h2><p>Período {{ last_signed.number }}, versión {{ last_signed.revision }} · {{ last_signed.fictitious_execution.label }} · {{ last_signed.approved_by.username }}</p><p>Referencia del ensayo: {{ last_signed.valuation_ref }}</p></section>{% endif %}
+{% if last_signed.fictitious_execution %}<section class="card"><h2>Último cierre firmado</h2><p>Período {{ last_signed.number }}, versión {{ last_signed.revision }} · {{ last_signed.fictitious_execution.label }} · {{ last_signed.approved_by.username }}</p><p>Referencia del ensayo: {{ last_signed.valuation_ref }}</p>
+{% for order in signed_book %}<p>{% if order.side == "buy" %}Compra{% else %}Venta{% endif %} · {{ order.venue_id }} · Primer llenado {{ order.initial_fill }} · Total ejecutado {{ order.filled }}</p>{% endfor %}</section>{% endif %}
 <p><a href="{% fund_url 'ops' %}">Volver a Ops PAMM</a></p>{% endblock %}

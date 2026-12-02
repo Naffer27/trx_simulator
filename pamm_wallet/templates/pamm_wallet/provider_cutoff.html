@@ -1,0 +1,21 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_portal pamm_demo %}
+{% block content %}
+{% include "pamm_wallet/ops_nav.html" %}
+<div class="heading"><p class="over">{{ pool.name }} · Período {{ pool.next_period }}</p><h1>Extracto del proveedor de pruebas</h1></div>
+<section class="card">
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{% fund_url 'venue_rehearsal' %}">{% csrf_token %}
+<input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="period" value="{{ pool.next_period }}">
+<button class="button" name="action" value="preview">Consultar y conciliar</button></form></section>
+{% if cutoff %}<section class="card"><h2>{{ cutoff.valuation.reference }}</h2>
+<dl class="details"><dt>Patrimonio</dt><dd>{{ cutoff.valuation.equity|usd }}</dd>
+<dt>Efectivo libre</dt><dd>{{ cutoff.valuation.withdrawable_cash|usd }}</dd>
+<dt>Costes de ejecución</dt><dd>{{ cutoff.receipt.cost_usd|usd }}</dd></dl>
+<div class="table-wrap"><table><thead><tr><th>Orden del proveedor</th><th>Instrumento</th><th>Sentido</th><th>Unidades</th><th>Precio medio</th></tr></thead>
+<tbody>{% for order in cutoff.receipt.events %}<tr><td>{{ order.venue_id }}</td><td>{{ order.symbol }}</td><td>{{ order.side }}</td><td>{{ order.quantity }}</td><td>{{ order.price }}</td></tr>
+{% empty %}<tr><td colspan="5">El proveedor confirmó un período sin órdenes.</td></tr>{% endfor %}</tbody></table></div>
+{% if not draft_pending %}<form method="post" action="{% fund_url 'venue_rehearsal' %}">{% csrf_token %}
+<input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="period" value="{{ pool.next_period }}">
+<button class="button" name="action" value="prepare">Enviar a segunda firma</button></form>{% endif %}</section>{% endif %}
+<a href="{% fund_url 'ops' %}">Volver a Ops PAMM</a>
+{% endblock %}

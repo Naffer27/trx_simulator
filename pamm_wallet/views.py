@@ -1,7 +1,7 @@
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from simulator.pamm_demo import OPENING_NAV
 from simulator.wallet_ledger import InsufficientFunds
-from . import services
+from . import certification, master_orders, outage_venue, services
 from .fictitious_venue import SCENARIOS
 from .venue_rehearsal import rehearse
 from .models import Movement, Period, Pool
@@ -53,6 +53,14 @@ def dashboard(request, page="explorar", pool_id=None):
             elif page == "inversion" and action == "request":
                 services.request_movement(pool.pk, actor, int(request.POST["period"]), request.POST["kind"],
                                           request.POST["value"], request.POST["key"])
+            elif page == "master" and action in ("send_order", "retry_order"):
+                if action == "retry_order":
+                    ticket = get_object_or_404(pool.instructions, pk=UUID(request.POST["key"]), actor=actor)
+                    master_orders.instruct(pool, actor, ticket.period, ticket.key, ticket.symbol, ticket.side,
+                                           ticket.quantity, retry=True)
+                else:
+                    master_orders.instruct(pool, actor, int(request.POST["period"]), request.POST["key"],
+                                           request.POST["symbol"].strip(), request.POST["side"], request.POST["quantity"])
             elif page == "ops" and action == "prepare":
                 services.prepare(pool.pk, actor, int(request.POST["period"]), request.POST["gross"],
                                  request.POST["free_cash"], revision=int(request.POST.get("revision", 1)))
@@ -79,7 +87,7 @@ def dashboard(request, page="explorar", pool_id=None):
     draft = latest if latest and latest.withdrawn_at is None else None
     context = dict(pool=pool, scoped_pool_id=pool.pk, nav=nav, page=page, last=last, draft=draft, is_ops=is_ops,
                    is_master=is_master, can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
-                   error=error)
+                   certification_mode=bool(certification.adapter_path(pool)), error=error)
     if page == "inversion":
         from simulator.models import Wallet
         wallet = get_object_or_404(Wallet, user=actor, currency="USD")
@@ -87,6 +95,8 @@ def dashboard(request, page="explorar", pool_id=None):
         context.update(wallet=wallet, value=units*nav, units=units, key=uuid4(),
                        movements=pool.movements.filter(wallet=wallet).order_by("-pk"),
                        entries=wallet.transactions.order_by("-pk"))
+    if page == "master" and certification.adapter_path(pool):
+        context.update(instruction_key=uuid4(), instructions=pool.instructions.filter(period=pool.next_period).order_by("symbol", "key"))
     if page in ("ops", "master"):
         context["periods"] = (pool.periods.filter(approved_at__isnull=False)
                               .select_related("prepared_by", "approved_by").order_by("-number"))
@@ -114,7 +124,11 @@ def current_revision(pool):
 def venue_rehearsal(request, pool_id=None):
     services.local_only()
     pool = select_pool(request.user, "ops", pool_id)
-    scenario = request.POST.get("scenario", "normal")
+    if certification.adapter_path(pool):
+        return provider_cutoff_view(request, pool, pool_id)
+    book = outage_venue.orders(pool, pool.next_period)
+    booked_scenario = book.values_list("scenario", flat=True).first()
+    scenario = request.POST.get("scenario") or booked_scenario or "normal"
     result = None
     error = ""
     if request.method == "POST":
@@ -125,6 +139,11 @@ def venue_rehearsal(request, pool_id=None):
             if number != pool.next_period or revision != expected_revision:
                 raise ValueError("El período o su revisión cambió. Vuelve a probar el escenario.")
             action = request.POST.get("action")
+            if booked_scenario and scenario != booked_scenario:
+                raise ValueError("Continúa con el escenario de las órdenes ya registradas para este período.")
+            if action == "reconnect" and scenario == outage_venue.SCENARIO:
+                outage_venue.reconnect(pool, number)
+                action = "preview"
             if action not in ("preview", "prepare"):
                 raise ValueError("Selecciona una acción del ensayo.")
             opening = pool.equity
@@ -148,8 +167,36 @@ def venue_rehearsal(request, pool_id=None):
         except (ValueError, TypeError) as exc:
             error = str(exc)
     revision, draft_pending = current_revision(pool)
+    last_signed = pool.periods.filter(approved_at__isnull=False).order_by("-number").first()
+    signed_book = outage_venue.orders(pool, last_signed.number).order_by("received_at") if last_signed else ()
     return render(request, "pamm_wallet/venue.html", {
         "pool": pool, "scoped_pool_id": pool.pk, "page": "ops", "is_ops": True, "scenarios": SCENARIOS, "scenario": scenario,
+        "outage_book": book.order_by("received_at"), "can_reconnect": book.filter(side="buy", completed_at__isnull=True).exists(),
         "result": result, "error": error, "draft_pending": draft_pending, "revision": revision,
-        "last_signed": pool.periods.filter(approved_at__isnull=False).order_by("-number").first(),
+        "last_signed": last_signed, "signed_book": signed_book,
+    }, status=400 if error else 200)
+
+
+def provider_cutoff_view(request, pool, pool_id):
+    revision, frozen = current_revision(pool)
+    cutoff = None
+    error = ""
+    if request.method == "POST":
+        try:
+            number = int(request.POST.get("period", 0))
+            requested_revision = int(request.POST.get("revision", 0))
+            action = request.POST.get("action")
+            if (number != pool.next_period or requested_revision != revision or "scenario" in request.POST
+                    or action not in ("preview", "prepare")):
+                raise ValueError("Actualiza la página y consulta el corte vigente del proveedor.")
+            cutoff = certification.read_cutoff(pool, number)
+            if action == "prepare":
+                valuation = replace(cutoff.valuation, reference=f"{cutoff.valuation.reference}:r{revision}")
+                services.prepare_valuation(pool.pk, request.user, number, valuation, revision=revision, certified=cutoff)
+                return redirect("ops", *([pool_id] if pool_id is not None else []))
+        except (TypeError, ValueError) as exc:
+            error = str(exc)
+    return render(request, "pamm_wallet/provider_cutoff.html", {
+        "pool": pool, "page": "ops", "is_ops": True, "scoped_pool_id": pool.pk, "revision": revision,
+        "draft_pending": frozen, "cutoff": cutoff, "error": error,
     }, status=400 if error else 200)

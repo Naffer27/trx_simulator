@@ -1,3 +1,4 @@
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from pathlib import Path
@@ -13,6 +14,7 @@ from simulator.models import Wallet, WalletTransaction
 from simulator.pamm_execution import PoolValuation
 from simulator.permission_levels import is_ops_admin
 from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet
+from . import certification
 from .models import Lot, Movement, Period, Pool
 from .settlement import statement
 
@@ -122,15 +124,32 @@ def prepare(pool_id, actor, number, gross, free_cash, *, revision=1):
 
 
 @transaction.atomic
-def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revision=1):
+def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revision=1, certified=None):
     pool = locked_pool(pool_id)
     if not ops(actor):
         raise PermissionDenied
+    path = certification.adapter_path(pool)
+    if path or certified is not None or pool.instructions.filter(period=number).exists():
+        if (not path or certified is None or certified.receipt["adapter"] != path
+                or certified.receipt["opening"] != certification.decimal_text(pool.equity)
+                or replace(certified.valuation, reference=f"{certified.valuation.reference}:r{revision}") != valuation):
+            raise ValueError("Este fondo requiere el extracto de su proveedor de certificación.")
+        certification.check_instructions(pool, number, certified.receipt)
+        if pool.periods.exclude(number=number).filter(
+                fictitious_execution__source="provider_sandbox",
+                fictitious_execution__source_reference=certified.valuation.reference).exists():
+            raise ValueError("Este extracto ya pertenece a otro período.")
     if (valuation.pool_account != pool.execution_account or valuation.period != number
             or valuation.currency != "USD" or not valuation.reconciled
             or not valuation.reference.strip() or len(valuation.reference) > 180
             or timezone.is_naive(valuation.as_of) or valuation.as_of > timezone.now()):
         raise ValueError("La valoración no corresponde al cierre conciliado de esta cuenta en USD.")
+    from .outage_venue import orders, reference
+    book = orders(pool, number)
+    scenario = book.values_list("scenario", flat=True).first()
+    if scenario and (valuation.reference != f"{reference(pool, number, scenario)}:r{revision}"
+                     or book.filter(completed_at__isnull=False).count() != 2):
+        raise ValueError("El cierre requiere el extracto de las órdenes registradas por el proveedor ficticio.")
     gross, free_cash = valuation.equity, valuation.withdrawable_cash
     gross, free_cash = money(gross, zero=True), money(free_cash, zero=True)
     if free_cash > gross:
@@ -142,6 +161,8 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
         if (existing.prepared_by_id, existing.gross, existing.free_cash, existing.valuation_ref) != (
                 actor.pk, gross, free_cash, valuation.reference):
             raise ValueError("Ya existe un cierre con otra valoración o firma.")
+        if certified is not None and existing.fictitious_execution != certified.receipt:
+            raise ValueError("Cambió el detalle del extracto. Retira el borrador y prepara una nueva versión.")
         return existing
     next_revision = existing.revision + 1 if existing else 1
     if pool.next_period != number or revision != next_revision:
@@ -155,7 +176,8 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
     report = statement(pool, gross, free_cash, pending(pool, number))
     return Period.objects.create(pool=pool, number=number, revision=revision, gross=gross, free_cash=free_cash,
                                  prepared_by=actor, statement=report, valued_at=valuation.as_of,
-                                 valuation_ref=valuation.reference)
+                                 valuation_ref=valuation.reference,
+                                 fictitious_execution=certified.receipt if certified else {})
 
 
 @transaction.atomic
@@ -180,8 +202,22 @@ def withdraw_draft(pool_id, actor, number, *, revision, reason):
     return period
 
 
-@transaction.atomic
 def approve(pool_id, actor, number, *, revision=1):
+    local_only()
+    if not ops(actor):
+        raise PermissionDenied
+    draft = Period.objects.select_related("pool").get(pool_id=pool_id, number=number, revision=revision)
+    if draft.prepared_by_id == actor.pk:
+        raise PermissionDenied("La segunda firma debe ser de otra persona.")
+    checked = None
+    if not draft.approved_at and not draft.withdrawn_at and (
+            certification.adapter_path(draft.pool) or draft.fictitious_execution.get("source") == "provider_sandbox"):
+        checked = certification.read_cutoff(draft.pool, number).receipt
+    return _post_approval(pool_id, actor, number, revision, checked)
+
+
+@transaction.atomic
+def _post_approval(pool_id, actor, number, revision, checked):
     pool = locked_pool(pool_id)
     if not ops(actor):
         raise PermissionDenied
@@ -192,6 +228,9 @@ def approve(pool_id, actor, number, *, revision=1):
         raise PermissionDenied("La segunda firma debe ser de otra persona.")
     if period.approved_at:
         return period
+    if (certification.adapter_path(pool) or period.fictitious_execution.get("source") == "provider_sandbox") and (
+            checked is None or checked != period.fictitious_execution):
+        raise ValueError("El extracto difiere de la primera firma. Retira el borrador y revisa el corte.")
     movements = pending(pool, number)
     report = statement(pool, period.gross, period.free_cash, movements)
     if pool.next_period != number or report != period.statement:

@@ -65,6 +65,36 @@ class PammABookAdapter(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class PeriodOrderList:
+    """The entire order list for the same immutable cutoff as read_pool_valuation."""
+    pool_account: str
+    period: int
+    statement_reference: str
+    complete: bool
+    orders: tuple[PoolMarketOrder, ...]
+
+
+@dataclass(frozen=True)
+class InstrumentLimits:
+    minimum: Decimal
+    maximum: Decimal
+    step: Decimal
+
+
+class PammCertificationAdapter(PammABookAdapter, Protocol):
+    # Fail closed unless the adapter has positively identified a provider sandbox account.
+    environment: Literal["sandbox"]
+
+    def sandbox_instruments(self, pool_account: str) -> dict[str, InstrumentLimits]:
+        """Allowed symbols, account limits and zero-based quantity increments in units."""
+        ...
+
+    def read_period_orders(self, pool_account: str, period: int) -> PeriodOrderList:
+        """Include every page and every instrument, with quantities in normalized units."""
+        ...
+
+
 class PammExecutionUnavailable(RuntimeError):
     """No external execution service is available for this pool."""
 
@@ -116,15 +146,22 @@ def get_pamm_a_book_adapter(*, rehearsal: RehearsalContext | None = None) -> Pam
 
 def order_reports(venue: PammABookAdapter, order: PoolMarketOrder, *, allow_submit: bool):
     """Look up a stable ID first. An uncertain submit is only followed by a lookup."""
-    if (not order.pool_account or not order.client_order_id or not order.symbol
-            or order.side not in ("buy", "sell") or not order.quantity_units.is_finite() or order.quantity_units <= 0):
+    if (not identifier(order.pool_account) or not identifier(order.client_order_id) or not identifier(order.symbol)
+            or order.side not in ("buy", "sell") or not finite(order.quantity_units) or order.quantity_units <= 0):
         raise PammReportError("La cuenta, el instrumento o la cantidad de la orden no son válidos.")
 
     def checked(report):
+        if not isinstance(report, VenueOrderReport) or report.status not in (
+                "pending", "partially_filled", "filled", "rejected", "cancelled", "unknown", "not_found"):
+            raise PammReportError("El estado de la orden del proveedor no es válido.")
         if report.client_order_id != order.client_order_id:
             raise PammReportError("El proveedor devolvió la referencia de otra orden.")
-        if (not report.filled_units.is_finite() or not 0 <= report.filled_units <= order.quantity_units
-                or (report.status == "not_found" and (report.filled_units or report.venue_order_id))):
+        if (not finite(report.filled_units) or not 0 <= report.filled_units <= order.quantity_units
+                or (report.status == "not_found" and (report.filled_units or report.venue_order_id
+                    or report.average_fill_price is not None or report.cash_delta_before_cost_usd or report.cost_usd))
+                or (report.status == "partially_filled" and (not identifier(report.venue_order_id)
+                    or not 0 < report.filled_units < order.quantity_units or not finite(report.average_fill_price)
+                    or report.average_fill_price <= 0))):
             raise PammReportError("El informe de ejecución contiene cantidades incompatibles.")
         if report.status == "filled":
             validate_fill(order, report)
@@ -141,32 +178,55 @@ def order_reports(venue: PammABookAdapter, order: PoolMarketOrder, *, allow_subm
     if report.status in ("pending", "partially_filled"):
         update = checked(venue.lookup_order(order.pool_account, order.client_order_id))
         if (report.venue_order_id and update.venue_order_id != report.venue_order_id
-                or not update.filled_units.is_finite() or update.filled_units < report.filled_units):
+                or not finite(update.filled_units) or update.filled_units < report.filled_units):
             raise PammReportError("Los informes sucesivos de la orden no coinciden.")
         if update != report:
             yield update
 
 
+def finite(value):
+    return isinstance(value, Decimal) and value.is_finite()
+
+
+def identifier(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
 def validate_fill(order, report):
-    if (not order.client_order_id or order.client_order_id != report.client_order_id or not report.venue_order_id
-            or not order.symbol or order.side not in ("buy", "sell") or report.status != "filled"
-            or not order.quantity_units.is_finite() or order.quantity_units <= 0
-            or not report.filled_units.is_finite() or report.filled_units != order.quantity_units
-            or report.average_fill_price is None or not report.average_fill_price.is_finite()
+    if (not identifier(order.client_order_id) or order.client_order_id != report.client_order_id or not identifier(report.venue_order_id)
+            or not identifier(order.symbol) or order.side not in ("buy", "sell") or report.status != "filled"
+            or not finite(order.quantity_units) or order.quantity_units <= 0
+            or not finite(report.filled_units) or report.filled_units != order.quantity_units
+            or report.average_fill_price is None or not finite(report.average_fill_price)
             or report.average_fill_price <= 0 or report.cash_delta_before_cost_usd is None
-            or not report.cash_delta_before_cost_usd.is_finite() or report.cost_usd is None
-            or not report.cost_usd.is_finite()):
+            or not finite(report.cash_delta_before_cost_usd) or report.cost_usd is None
+            or not finite(report.cost_usd)):
         raise PammReportError("El informe de ejecución o sus costes en USD están incompletos.")
 
 
-def reconcile_flat_period(venue: PammABookAdapter, account, period, opening_equity, executions):
+def validate_terminal_order(order, report):
+    if report.status not in ("cancelled", "rejected"):
+        validate_fill(order, report)
+        return
+    if (not identifier(report.venue_order_id) or report.client_order_id != order.client_order_id
+            or not identifier(order.symbol) or order.side not in ("buy", "sell")
+            or not finite(order.quantity_units) or order.quantity_units <= 0 or not finite(report.filled_units)
+            or not 0 <= report.filled_units <= order.quantity_units or (report.status == "rejected" and report.filled_units)
+            or not finite(report.cost_usd) or not finite(report.cash_delta_before_cost_usd)
+            or (report.filled_units and (not finite(report.average_fill_price) or report.average_fill_price <= 0))
+            or (not report.filled_units and (report.cash_delta_before_cost_usd or report.average_fill_price not in (None, 0)))):
+        raise PammReportError("La orden terminal no contiene un resultado definitivo y conciliable.")
+
+
+def reconcile_flat_period(venue: PammABookAdapter, account, period, opening_equity, executions, *, include_cancelled=False):
     """Reconcile a USD period starting and ending flat, before investor cash flows."""
     positions = {}
     ids, venue_ids = set(), set()
     balance = opening_equity
     costs = Decimal("0.00")
+    validate = validate_terminal_order if include_cancelled else validate_fill
     for order, report in executions:
-        validate_fill(order, report)
+        validate(order, report)
         if order.pool_account != account or order.client_order_id in ids or report.venue_order_id in venue_ids:
             raise PammReportError("El cierre contiene órdenes duplicadas o de otra cuenta.")
         ids.add(order.client_order_id)
@@ -176,12 +236,35 @@ def reconcile_flat_period(venue: PammABookAdapter, account, period, opening_equi
         costs += report.cost_usd
         balance += report.cash_delta_before_cost_usd - report.cost_usd
     snapshot = venue.read_pool_valuation(account, period)
-    if (snapshot.pool_account != account or snapshot.period != period or snapshot.currency != "USD"
-            or not snapshot.reference.strip() or snapshot.as_of.utcoffset() is None
+    if (not isinstance(snapshot, PoolValuation) or snapshot.pool_account != account or snapshot.period != period or snapshot.currency != "USD"
+            or not identifier(snapshot.reference) or not isinstance(snapshot.as_of, datetime) or snapshot.as_of.utcoffset() is None
             or snapshot.as_of > datetime.now(timezone.utc) or snapshot.is_flat is not True
-            or any(positions.values()) or not snapshot.equity.is_finite() or balance != snapshot.equity
-            or snapshot.cash_on_hold is None or not snapshot.cash_on_hold.is_finite()
-            or not 0 <= snapshot.cash_on_hold <= balance or not snapshot.withdrawable_cash.is_finite()
+            or any(positions.values()) or not finite(snapshot.equity) or balance != snapshot.equity
+            or snapshot.cash_on_hold is None or not finite(snapshot.cash_on_hold)
+            or not 0 <= snapshot.cash_on_hold <= balance or not finite(snapshot.withdrawable_cash)
             or balance - snapshot.cash_on_hold != snapshot.withdrawable_cash):
         raise PammReportError("Las ejecuciones, el patrimonio o el efectivo libre no cuadran con el extracto.")
     return replace(snapshot, reconciled=True), costs
+
+def reconcile_provider_cutoff(venue: PammCertificationAdapter, account, period, opening):
+    """Read a frozen broker cutoff. Preparing and approving never create venue orders."""
+    if getattr(venue, "environment", None) != "sandbox":
+        raise PammReportError("El conector debe identificar la cuenta de certificación del proveedor.")
+    manifest = venue.read_period_orders(account, period)
+    if (not isinstance(manifest, PeriodOrderList) or manifest.pool_account != account
+            or manifest.period != period or manifest.complete is not True
+            or not identifier(manifest.statement_reference) or not isinstance(manifest.orders, tuple)):
+        raise PammReportError("Se necesita la lista completa de órdenes del mismo corte y cuenta.")
+    seen = set()
+    executions = []
+    for order in manifest.orders:
+        if (not isinstance(order, PoolMarketOrder) or order.pool_account != account
+                or not identifier(order.client_order_id) or order.client_order_id in seen):
+            raise PammReportError("La lista contiene una orden inválida, repetida o de otra cuenta.")
+        seen.add(order.client_order_id)
+        report = list(order_reports(venue, order, allow_submit=False))[-1]
+        executions.append((order, report))
+    valuation, costs = reconcile_flat_period(venue, account, period, opening, executions, include_cancelled=True)
+    if valuation.reference != manifest.statement_reference:
+        raise PammReportError("La lista de órdenes y el extracto pertenecen a cortes distintos.")
+    return valuation, costs, sorted(executions, key=lambda item: item[0].client_order_id)

@@ -16,13 +16,16 @@
 <section class="card"><h2>Movimientos de mi billetera</h2><div class="table-wrap"><table><thead><tr><th>Detalle</th><th>Movimiento</th><th>Saldo</th></tr></thead><tbody>{% for tx in entries %}<tr><td>{{ tx.note }}</td><td>{{ tx.amount|usd }}</td><td>{{ tx.balance_after|usd }}</td></tr>{% endfor %}</tbody></table></div></section>
 {% else %}
 <div class="metrics"><div><span>Fondo</span><strong>{{ pool.equity|usd }}</strong></div><div><span>Comisión abonada al master</span><strong>{{ fee|usd }}</strong></div></div>
+{% if page == 'master' and certification_mode %}
+{% include "pamm_wallet/master_instructions.html" %}
+{% endif %}
 {% if page == 'ops' %}
-<p><a class="button" href="{% fund_url 'venue_rehearsal' %}">Probar proveedor ficticio</a></p>
+<p><a class="button" href="{% fund_url 'venue_rehearsal' %}">{% if certification_mode %}Conciliar extracto del proveedor{% else %}Probar proveedor ficticio{% endif %}</a></p>
 <section class="card">
   <h2>Cierre del período {{ pool.next_period }}</h2>
   {% if draft %}
     <p><strong>Versión {{ draft.revision }} pendiente de segunda firma.</strong> Preparada por {{ draft.prepared_by.username }}.</p>
-    {% if draft.fictitious_execution %}<p>Valoración del proveedor ficticio · {{ draft.fictitious_execution.label }} · {{ draft.valuation_ref }}</p>{% endif %}
+    {% if draft.fictitious_execution %}<p>{{ draft.fictitious_execution.label }} · {{ draft.valuation_ref }}</p>{% endif %}
     <dl class="details">
       <dt>Patrimonio bruto</dt><dd>{{ draft.gross|usd }}</dd>
       <dt>Efectivo libre</dt><dd>{{ draft.free_cash|usd }}</dd>
@@ -48,6 +51,8 @@
         <button class="button">Retirar versión {{ draft.revision }}</button>
       </form>
     </details>
+  {% elif certification_mode %}
+    <p>Consulta el extracto del proveedor para preparar este cierre.</p>
   {% else %}
     {% if previous_draft %}<p>Versión {{ previous_draft.revision }} retirada. Revisa los importes para enviar la versión {{ next_revision }} a segunda firma. Se conservan las solicitudes del corte.</p>
     {% else %}<p>Introduce el patrimonio ficticio antes de aportes y rescates de este período, y el efectivo libre después del margen.</p>{% endif %}
