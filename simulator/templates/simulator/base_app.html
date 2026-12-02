@@ -647,6 +647,12 @@
         <span class="sb-text">{% ui "Mis Cuentas" %}</span>
       </a>
 
+      <a href="{% url 'simulator:pamm_adelanto' %}" class="sb-link {% if active_section == 'pamm' %}active{% endif %}" {% if active_section == 'pamm' %}aria-current="page"{% endif %}>
+        <span class="sb-icon"><i class="fa-solid fa-people-group"></i></span>
+        <span class="sb-text">PAMM</span>
+        <span class="sb-badge sb-badge-new">{% if ui_lang == 'en' %}Preview{% else %}Adelanto{% endif %}</span>
+      </a>
+
       <!-- Abrir Cuenta -->
       <a href="{% url 'simulator:account_open' %}" class="sb-link {% if active_section == 'account_open' %}active{% endif %}">
         <span class="sb-icon"><i class="fa-solid fa-circle-plus"></i></span>

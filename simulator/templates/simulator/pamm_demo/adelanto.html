@@ -1,0 +1,55 @@
+{% extends "simulator/base_app.html" %}
+{% load pamm_demo %}
+{% block title %}PAMM · Money Broker{% endblock %}
+{% block page_title %}PAMM{% endblock %}
+{% block extra_styles %}
+.pamm-preview { max-width: 1120px; margin: 0 auto; line-height: 1.55; }
+.pamm-preview h1 { font-size: clamp(1.65rem, 4vw, 2.3rem); }
+.pamm-preview h2 { font-size: 1.14rem; }
+.pamm-preview .heading { margin-bottom: 18px; }
+.pamm-preview .over, .pamm-preview .unit { font-size: .8rem; color: var(--muted-2); }
+.pamm-preview .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pamm-preview .card { padding: 22px; background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 14px; }
+.pamm-preview .hero-number { margin-top: 16px; color: var(--gold); font-size: 2rem; font-weight: 700; }
+.pamm-preview p, .pamm-preview dl { margin: 10px 0; }
+.pamm-preview .details { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+.pamm-preview .details dd { margin: 0; text-align: right; }
+.pamm-preview .button { display: inline-block; color: var(--gold); margin-top: 14px; }
+.pamm-preview .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pamm-preview .table-wrap { max-width: 100%; overflow: auto; }
+.pamm-preview table { width: 100%; font-size: .87rem; white-space: nowrap; border-collapse: collapse; }
+.pamm-preview th, .pamm-preview td { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+.pamm-preview th:first-child { text-align: left; }
+@media (max-width: 720px) { .pamm-preview .split { grid-template-columns: 1fr; gap: 0; } .pamm-preview .card { padding: 15px; } }
+{% endblock %}
+{% block content %}
+<section class="pamm-preview" aria-label="Adelanto PAMM">
+<div class="heading">
+  <p class="over">Money Broker · PAMM</p><h1>Adelanto para inversores</h1>
+  <p class="note">Explora con cifras ficticias cómo se reparte el resultado de una cuenta gestionada. Los aportes, retiros y operaciones aún están cerrados.</p>
+</div>
+<div class="split" id="estrategia">
+  <section class="card feature">
+    <h2>Atlas FX</h2>
+    <p>Estrategia de ejemplo con dos inversores y capital propio del gestor.</p>
+    <div class="hero-number">{{ opening_pool|usd }}</div><div>Capital inicial simulado</div>
+    <a class="button" href="#reparto">Ver el reparto del ejemplo ↓</a>
+  </section>
+  <section class="card">
+    <h2>Cómo funciona una cuenta PAMM</h2>
+    <p>Cada participante recibe unidades según su aporte. Al cierre, el valor de esas unidades refleja su parte de las ganancias o pérdidas.</p>
+    <dl class="details">
+      <dt>Valor inicial de la unidad</dt><dd>{{ opening_nav|usd }}</dd>
+      <dt>Valor de cierre del ejemplo</dt><dd>{{ close.nav|usd }}</dd>
+      <dt>Comisión sobre ganancia nueva</dt><dd>{{ fee_pct|pamm_number:0 }} %</dd>
+    </dl>
+    <p class="note">El gestor cobra cuando el valor por unidad supera el máximo anterior del inversor. Su capital propio está exento.</p>
+  </section>
+</div>
+<section class="card" id="reparto">
+  <div class="section-head"><h2>Reparto de un cierre ficticio</h2><span class="unit">USD</span></div>
+  {% include "simulator/pamm_demo/reparto.html" %}
+  <p class="note">De los {{ close.gross|usd }} del ejemplo, {{ close.pool|usd }} siguen invertidos y {{ close.master_wallet|usd }} corresponden a la comisión del gestor.</p>
+</section>
+</section>
+{% endblock %}

@@ -121,6 +121,7 @@ app_name = 'simulator'
 from .observer_quotes import observer_quotes
 
 urlpatterns = [
+    path("pamm/adelanto/", pamm_demo_views.preview, name="pamm_adelanto"),
     path("pamm/", pamm_demo_views.customer_screen, {"page": "explorar"}, name="pamm_explorar"),
     path("pamm/inversion/", pamm_demo_views.customer_screen, {"page": "inversion"}, name="pamm_inversion"),
     path("pamm/master/", pamm_demo_views.customer_screen, {"page": "master"}, name="pamm_master"),

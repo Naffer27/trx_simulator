@@ -208,7 +208,7 @@
 /* ─── Quick Access ─── */
 .qa-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 12px;
   margin-bottom: 24px;
 }
@@ -709,6 +709,9 @@
     <a href="{% url 'simulator:deposit' %}" class="qa-btn qa-primary">
       <i class="fa-solid fa-arrow-down-to-line"></i>
       {% ui "Depositar Fondos" %}
+    </a>
+    <a href="{% url 'simulator:pamm_adelanto' %}" class="qa-btn qa-secondary">
+      <i class="fa-solid fa-people-group" aria-hidden="true"></i> PAMM
     </a>
     <a href="{% url 'simulator:dashboard_v2' %}" class="qa-btn qa-secondary">
       <i class="fa-solid fa-chart-line"></i>
