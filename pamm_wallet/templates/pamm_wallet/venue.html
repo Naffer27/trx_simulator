@@ -1,0 +1,20 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}{% block content %}
+<div class="heading"><p class="over">{{ pool.name }} · Período {{ pool.next_period }}</p><h1>Proveedor ficticio</h1>
+<p>Ensaya una compra y una venta del master con diez unidades de PAMM-TEST. Cada orden completa cuesta USD 5 en esta prueba.</p></div>
+<section class="card"><h2>Probar una ejecución</h2>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="preview">
+<input type="hidden" name="period" value="{{ pool.next_period }}"><input type="hidden" name="revision" value="{{ revision }}">
+<label>Escenario<select name="scenario">{% for key, label in scenarios.items %}<option value="{{ key }}"{% if key == scenario %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<button class="button">Ejecutar prueba</button></form></section>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if result %}<section class="card"><h2>Resultado del ensayo</h2>
+{% if result.events %}<div class="table-wrap"><table><thead><tr><th>Orden del master</th><th>Estado</th><th>Unidades ejecutadas acumuladas</th><th>Precio medio (USD)</th></tr></thead>
+<tbody>{% for e in result.events %}<tr><td>{% if e.side == "buy" %}Compra{% else %}Venta{% endif %}</td><td>{{ e.display_status }}</td><td>{{ e.quantity }}</td><td>{{ e.price|default:"—" }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if result.valuation %}<dl class="details"><dt>Saldo al inicio</dt><dd>{{ pool.equity|usd }}</dd><dt>Costes de ejecución</dt><dd>$10,00</dd>
+<dt>Patrimonio conciliado</dt><dd>{{ result.valuation.equity|usd }}</dd><dt>Efectivo libre al cierre</dt><dd>{{ result.valuation.withdrawable_cash|usd }}</dd></dl>
+{% if draft_pending %}<a href="{% url 'ops' %}">Ver borrador pendiente en Ops</a>{% else %}<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="prepare"><input type="hidden" name="scenario" value="{{ scenario }}"><input type="hidden" name="period" value="{{ pool.next_period }}"><input type="hidden" name="revision" value="{{ revision }}">
+<button class="button">Enviar valoración a segunda firma</button></form>{% endif %}
+{% else %}<p role="status"><strong>Cierre bloqueado.</strong> {{ result.reason }}</p>{% endif %}</section>{% endif %}
+{% if last_signed.fictitious_execution %}<section class="card"><h2>Último cierre firmado</h2><p>Período {{ last_signed.number }}, versión {{ last_signed.revision }} · {{ last_signed.fictitious_execution.label }} · {{ last_signed.approved_by.username }}</p><p>Referencia del ensayo: {{ last_signed.valuation_ref }}</p></section>{% endif %}
+<p><a href="{% url 'ops' %}">Volver a Ops PAMM</a></p>{% endblock %}

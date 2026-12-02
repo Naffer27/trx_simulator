@@ -1,0 +1,3 @@
+{% extends "pamm_wallet/base.html" %}{% block content %}
+<section class="card"><h1>Ingresar al PAMM local</h1><p>Usa una de las cuentas ficticias que aparecen en Terminal.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button class="button">Entrar</button></form></section>{% endblock %}

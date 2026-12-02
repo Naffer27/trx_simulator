@@ -1,0 +1,232 @@
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+from pathlib import Path
+from uuid import UUID
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.db import connection, transaction
+from django.utils import timezone
+
+from simulator.models import Wallet, WalletTransaction
+from simulator.pamm_execution import PoolValuation
+from simulator.permission_levels import is_ops_admin
+from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet
+from .models import Lot, Movement, Period, Pool
+from .settlement import statement
+
+
+def local_only():
+    directory = getattr(settings, "PAMM_LOCAL_DATABASE_DIR", None)
+    if (not directory or settings.APP_ENV != "development" or settings.PAMM_ENABLED
+            or connection.vendor != "sqlite"
+            or Path(connection.settings_dict["NAME"]).resolve() not in (
+                directory / "pamm.sqlite3", directory / "test-pamm.sqlite3")):
+        raise PermissionDenied("El ensayo requiere su base local aislada.")
+
+
+def money(value, *, zero=False):
+    try:
+        amount = Decimal(str(value))
+        if (not amount.is_finite() or amount < 0 or (not zero and not amount)
+                or amount >= 10**16 or amount != amount.quantize(Decimal("0.01"))):
+            raise ValueError
+        return amount.quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("Introduce un importe válido con hasta dos decimales.") from None
+
+
+def ops(user):
+    return user.is_authenticated and user.is_active and user.is_staff and is_ops_admin(user)
+
+
+def locked_pool(pk):
+    local_only()
+    return Pool.objects.select_for_update().get(pk=pk)
+
+
+def require_open(pool, number):
+    # The first preparation sets the cutoff for investor requests, across all revisions.
+    if number != pool.next_period or pool.periods.filter(number=number).exists():
+        raise ValueError("El período ya se ha preparado o cerrado. Actualiza la pantalla.")
+
+
+@transaction.atomic
+def request_movement(pool_id, actor, number, kind, value, key):
+    pool = locked_pool(pool_id)
+    if not actor.is_authenticated or not actor.is_active:
+        raise PermissionDenied
+    wallet = Wallet.objects.get(user=actor, currency="USD")
+    amount = money(value)
+    key = UUID(str(key))
+    existing = Movement.objects.filter(key=key).first()
+    if existing:
+        if (existing.pool_id, existing.wallet_id, existing.period, existing.kind, existing.value) != (
+                pool.pk, wallet.pk, number, kind, amount):
+            raise ValueError("La referencia ya pertenece a otra solicitud.")
+        return existing
+    require_open(pool, number)
+    if kind == "rescate":
+        if amount > 100 or not pool.lots.filter(wallet=wallet).exists():
+            raise ValueError("Selecciona entre 0,01 y 100 % de una participación existente.")
+        if pool.movements.filter(period=number, wallet=wallet, kind=kind, cancelled=False).exists():
+            raise ValueError("Ya tienes un rescate pendiente para este período.")
+    elif kind != "aporte":
+        raise ValueError("Movimiento desconocido.")
+    m = Movement.objects.create(pool=pool, wallet=wallet, period=number, key=key, kind=kind, value=amount)
+    if kind == "aporte":
+        m.entry = debit_wallet(wallet.pk, amount, WalletTransaction.TX_TRANSFER_OUT,
+                               note=f"Reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
+        m.save(update_fields=["entry"])
+    return m
+
+
+@transaction.atomic
+def cancel_movement(pool_id, actor, movement_id):
+    pool = locked_pool(pool_id)
+    m = pool.movements.get(pk=movement_id, wallet__user=actor)
+    if m.cancelled:
+        return m
+    require_open(pool, m.period)
+    if m.kind == "aporte":
+        m.reversal = credit_wallet(m.wallet_id, m.value, WalletTransaction.TX_TRANSFER_IN,
+                                   note=f"Devolución de reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
+    m.cancelled = True
+    m.save(update_fields=["cancelled", "reversal"])
+    return m
+
+
+def pending(pool, number):
+    return list(pool.movements.filter(period=number, cancelled=False, settled=False).order_by("pk"))
+
+
+def prepare(pool_id, actor, number, gross, free_cash, *, revision=1):
+    """Manual valuation in the local rehearsal only."""
+    local_only()
+    if not ops(actor):
+        raise PermissionDenied
+    account = Pool.objects.values_list("execution_account", flat=True).get(pk=pool_id)
+    reference = f"ensayo:{pool_id}:{number}"
+    if revision != 1:
+        reference += f":r{revision}"
+    valuation = PoolValuation(account, number, reference, timezone.now(), "USD",
+                              money(gross, zero=True), money(free_cash, zero=True), True)
+    return prepare_valuation(pool_id, actor, number, valuation, revision=revision)
+
+
+@transaction.atomic
+def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revision=1):
+    pool = locked_pool(pool_id)
+    if not ops(actor):
+        raise PermissionDenied
+    if (valuation.pool_account != pool.execution_account or valuation.period != number
+            or valuation.currency != "USD" or not valuation.reconciled
+            or not valuation.reference.strip() or len(valuation.reference) > 180
+            or timezone.is_naive(valuation.as_of) or valuation.as_of > timezone.now()):
+        raise ValueError("La valoración no corresponde al cierre conciliado de esta cuenta en USD.")
+    gross, free_cash = valuation.equity, valuation.withdrawable_cash
+    gross, free_cash = money(gross, zero=True), money(free_cash, zero=True)
+    if free_cash > gross:
+        raise ValueError("El efectivo libre del ensayo supera el patrimonio.")
+    existing = pool.periods.filter(number=number).order_by("-revision").first()
+    if existing and existing.withdrawn_at is None:
+        if existing.revision != revision:
+            raise ValueError("La versión del cierre cambió. Actualiza la pantalla.")
+        if (existing.prepared_by_id, existing.gross, existing.free_cash, existing.valuation_ref) != (
+                actor.pk, gross, free_cash, valuation.reference):
+            raise ValueError("Ya existe un cierre con otra valoración o firma.")
+        return existing
+    next_revision = existing.revision + 1 if existing else 1
+    if pool.next_period != number or revision != next_revision:
+        raise ValueError("El período o la versión del cierre cambió. Actualiza la pantalla.")
+    reused = pool.periods.filter(valuation_ref=valuation.reference).exists()
+    stale = pool.periods.filter(approved_at__isnull=False, valued_at__gt=valuation.as_of).exists()
+    if reused or stale:
+        raise ValueError("La valoración ya fue usada o es anterior al último cierre.")
+    if not pool.movements.filter(period=number, cancelled=False).exists() and not pool.lots.exists():
+        raise ValueError("Primero registra un aporte.")
+    report = statement(pool, gross, free_cash, pending(pool, number))
+    return Period.objects.create(pool=pool, number=number, revision=revision, gross=gross, free_cash=free_cash,
+                                 prepared_by=actor, statement=report, valued_at=valuation.as_of,
+                                 valuation_ref=valuation.reference)
+
+
+@transaction.atomic
+def withdraw_draft(pool_id, actor, number, *, revision, reason):
+    pool = locked_pool(pool_id)
+    if not ops(actor):
+        raise PermissionDenied
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("Escribe el motivo de la retirada.")
+    reason = reason.strip()
+    period = pool.periods.get(number=number, revision=revision)
+    if period.withdrawn_at is not None:
+        if (period.withdrawn_by_id, period.withdrawal_reason) == (actor.pk, reason):
+            return period
+        raise ValueError("Esta versión ya fue retirada. Consulta el motivo registrado.")
+    if period.approved_at is not None or number != pool.next_period:
+        raise ValueError("Solo se puede retirar un borrador pendiente de segunda firma.")
+    period.withdrawn_at = timezone.now()
+    period.withdrawn_by = actor
+    period.withdrawal_reason = reason
+    period.save(update_fields=["withdrawn_at", "withdrawn_by", "withdrawal_reason"])
+    return period
+
+
+@transaction.atomic
+def approve(pool_id, actor, number, *, revision=1):
+    pool = locked_pool(pool_id)
+    if not ops(actor):
+        raise PermissionDenied
+    period = pool.periods.get(number=number, revision=revision)
+    if period.withdrawn_at is not None:
+        raise ValueError("Esta versión fue retirada. Revisa la valoración corregida antes de firmar.")
+    if period.prepared_by_id == actor.pk:
+        raise PermissionDenied("La segunda firma debe ser de otra persona.")
+    if period.approved_at:
+        return period
+    movements = pending(pool, number)
+    report = statement(pool, period.gross, period.free_cash, movements)
+    if pool.next_period != number or report != period.statement:
+        raise ValueError("El libro ya no coincide con el cierre preparado.")
+    for row in report["lots"]:
+        lot = pool.lots.get(pk=row["lot"])
+        if row["units"] == "0":
+            lot.delete()
+        else:
+            lot.units, lot.high_water = row["units"], row["high"]
+            lot.save(update_fields=["units", "high_water"])
+    for item in report["subscriptions"]:
+        # Subscriptions at the same high-water mark share one fee basis.
+        lot = pool.lots.filter(wallet_id=item["wallet"], high_water=report["nav"]).order_by("pk").first()
+        if lot is None:
+            Lot.objects.create(pool=pool, wallet_id=item["wallet"], units=item["units"], high_water=report["nav"])
+        else:
+            lot.units = str(Fraction(lot.units) + Fraction(item["units"]))
+            lot.save(update_fields=["units"])
+    note = f"Cierre PAMM {pool.pk}/{number}"
+    for m in movements:
+        if m.kind == "rescate":
+            cash = Decimal(report["payouts"][str(m.pk)])
+            if cash:
+                m.entry = credit_wallet(m.wallet_id, cash, WalletTransaction.TX_TRANSFER_IN,
+                                        note=f"{note} · rescate {m.pk}", initiated_by=actor)
+        m.settled = True
+        m.save(update_fields=["entry", "settled"])
+    fee = Decimal(report["fee"])
+    if fee:
+        period.fee_entry = credit_wallet(pool.master_id, fee, WalletTransaction.TX_TRANSFER_IN,
+                                         note=f"{note} · comisión master", initiated_by=actor)
+    pool.equity = money(report["equity"], zero=True)
+    remaining_units = sum((Fraction(value) for value in pool.lots.values_list("units", flat=True)), Fraction(0))
+    if remaining_units * Fraction(report["nav"]) != Fraction(pool.equity):
+        raise ValueError("El patrimonio del fondo no cuadra con las unidades finales.")
+    wallets = {pool.master_id, *(m.wallet_id for m in movements), *(row["wallet"] for row in report["lots"])}
+    for wallet_id in sorted(wallets):
+        if not reconcile_wallet(wallet_id)["ok"]:
+            raise ValueError("El libro y el saldo de una billetera no cuadran. Se ha detenido el cierre.")
+    pool.next_period += 1
+    pool.save(update_fields=["equity", "next_period"])
+    period.approved_by, period.approved_at = actor, timezone.now()
+    period.save(update_fields=["approved_by", "approved_at", "fee_entry"])
+    return period

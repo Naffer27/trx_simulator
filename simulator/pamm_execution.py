@@ -5,6 +5,7 @@ identifies one instruction within the pool account. After an uncertain
 acknowledgement, look up that ID before deciding whether to retry.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Protocol
 
@@ -27,9 +28,26 @@ class VenueOrderReport:
     average_fill_price: Decimal | None
 
 
+@dataclass(frozen=True)
+class PoolValuation:
+    """Reconciled snapshot before this settlement's cash flows, in the pool currency."""
+    pool_account: str
+    period: int
+    reference: str
+    as_of: datetime
+    currency: str
+    equity: Decimal
+    withdrawable_cash: Decimal
+    reconciled: bool
+
+
 class PammABookAdapter(Protocol):
     # A static integration label for Ops. Reading it must not contact the venue.
     integration_label: str
+
+    def read_pool_valuation(self, pool_account: str, period: int) -> PoolValuation:
+        """Return a stable reference for this cutoff, net of trading costs and margin holds."""
+        ...
 
     def submit_market_order(self, order: PoolMarketOrder) -> VenueOrderReport:
         """Submit to the external pool account, preserving the client order ID."""
@@ -46,6 +64,9 @@ class PammExecutionUnavailable(RuntimeError):
 
 class _DisconnectedABook:
     integration_label = "Pendiente de integración"
+
+    def read_pool_valuation(self, pool_account: str, period: int) -> PoolValuation:
+        raise PammExecutionUnavailable("PAMM requiere una valoración conciliada del proveedor A-Book.")
 
     def submit_market_order(self, order: PoolMarketOrder) -> VenueOrderReport:
         raise PammExecutionUnavailable("PAMM requiere un proveedor A-Book conectado.")

@@ -1,0 +1,78 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo l10n %}{% block content %}
+<div class="heading"><p class="over">Período {{ pool.next_period }} · Liquidez A-Book pendiente</p><h1>{{ pool.name }}</h1></div>
+{% if error %}<p class="result" role="alert">{{ error }}</p>{% endif %}
+{% if page == 'explorar' %}
+<section class="card"><h2>Cuenta común</h2><dl class="details"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>20 %</dd></dl><a class="button" href="{% url 'inversion' %}">Ver mi inversión</a></section>
+{% elif page == 'inversion' %}
+<div class="metrics"><div><span>Billetera disponible</span><strong>{{ wallet.available_balance|usd }}</strong></div><div><span>Valor invertido al último cierre</span><strong>{{ value|usd }}</strong></div><div><span>Unidades</span><strong>{{ units|pamm_number:6 }}</strong></div></div>
+<section class="card"><h2>Aportar o rescatar</h2>{% if cutoff %}<p>Las solicitudes del período están en revisión hasta la segunda firma.</p>{% else %}
+<p>El aporte reserva dólares en tu billetera. El rescate vende el porcentaje indicado de tus unidades al cierre. Usa 100 para salir por completo.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="request"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="period" value="{{ pool.next_period }}">
+<label>Movimiento<select name="kind"><option value="aporte">Aporte en USD</option><option value="rescate">Rescate en %</option></select></label>
+<label>Importe en USD o porcentaje según movimiento<input name="value" type="number" step=".01" min=".01" required></label><button class="button">Registrar solicitud</button></form>{% endif %}</section>
+<section class="card"><h2>Mis solicitudes</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Movimiento</th><th>Valor</th><th>Estado</th></tr></thead>
+<tbody>{% for m in movements %}<tr><td>{{ m.period }}</td><td>{{ m.get_kind_display }}</td><td>{{ m.value|pamm_number }}</td><td>{% if m.cancelled %}Cancelada{% elif m.settled %}Liquidada{% elif cutoff %}En revisión{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="movement" value="{{ m.pk }}"><button>Cancelar solicitud</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="4">Sin solicitudes.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card"><h2>Movimientos de mi billetera</h2><div class="table-wrap"><table><thead><tr><th>Detalle</th><th>Movimiento</th><th>Saldo</th></tr></thead><tbody>{% for tx in entries %}<tr><td>{{ tx.note }}</td><td>{{ tx.amount|usd }}</td><td>{{ tx.balance_after|usd }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% else %}
+<div class="metrics"><div><span>Fondo</span><strong>{{ pool.equity|usd }}</strong></div><div><span>Comisión abonada al master</span><strong>{{ fee|usd }}</strong></div></div>
+{% if page == 'ops' %}
+<p><a class="button" href="{% url 'venue_rehearsal' %}">Probar proveedor ficticio</a></p>
+<section class="card">
+  <h2>Cierre del período {{ pool.next_period }}</h2>
+  {% if draft %}
+    <p><strong>Versión {{ draft.revision }} pendiente de segunda firma.</strong> Preparada por {{ draft.prepared_by.username }}.</p>
+    {% if draft.fictitious_execution %}<p>Valoración del proveedor ficticio · {{ draft.fictitious_execution.label }} · {{ draft.valuation_ref }}</p>{% endif %}
+    <dl class="details">
+      <dt>Patrimonio bruto</dt><dd>{{ draft.gross|usd }}</dd>
+      <dt>Efectivo libre</dt><dd>{{ draft.free_cash|usd }}</dd>
+      <dt>Comisión</dt><dd>{{ draft.statement.fee|usd }}</dd>
+      <dt>Aportes</dt><dd>{{ draft.statement.deposits|usd }}</dd>
+      <dt>Rescates</dt><dd>{{ draft.statement.withdrawals|usd }}</dd>
+      <dt>Fondo final</dt><dd>{{ draft.statement.equity|usd }}</dd>
+    </dl>
+    {% if can_approve %}
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="action" value="approve">
+        <input type="hidden" name="period" value="{{ draft.number }}">
+        <input type="hidden" name="revision" value="{{ draft.revision }}">
+        <button class="button">Confirmar con segunda firma</button>
+      </form>
+    {% endif %}
+    <details><summary>Retirar borrador</summary>
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="action" value="withdraw_draft">
+        <input type="hidden" name="period" value="{{ draft.number }}">
+        <input type="hidden" name="revision" value="{{ draft.revision }}">
+        <label>Motivo de la retirada<textarea name="reason" rows="3" required></textarea></label>
+        <button class="button">Retirar versión {{ draft.revision }}</button>
+      </form>
+    </details>
+  {% else %}
+    {% if previous_draft %}<p>Versión {{ previous_draft.revision }} retirada. Revisa los importes para enviar la versión {{ next_revision }} a segunda firma. Se conservan las solicitudes del corte.</p>
+    {% else %}<p>Introduce el patrimonio ficticio antes de aportes y rescates de este período, y el efectivo libre después del margen.</p>{% endif %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="prepare">
+      <input type="hidden" name="period" value="{{ pool.next_period }}">
+      <input type="hidden" name="revision" value="{{ next_revision }}">
+      <label>Patrimonio bruto en USD<input name="gross" type="number" min="0" step=".01" required {% if previous_draft %}value="{{ previous_draft.gross|unlocalize }}"{% endif %}></label>
+      <label>Efectivo libre en USD<input name="free_cash" type="number" min="0" step=".01" required {% if previous_draft %}value="{{ previous_draft.free_cash|unlocalize }}"{% endif %}></label>
+      <button class="button">{% if previous_draft %}Enviar corrección a segunda firma{% else %}Preparar cierre{% endif %}</button>
+    </form>
+  {% endif %}
+</section>
+{% if withdrawals %}
+<section class="card"><h2>Borradores retirados</h2>
+  {% for w in withdrawals %}
+    <details><summary>Período {{ w.number }} · versión {{ w.revision }} · {{ w.gross|usd }}</summary>
+      <dl class="details">
+        <dt>Preparó</dt><dd>{{ w.prepared_by.username }}</dd>
+        <dt>Retiró</dt><dd>{{ w.withdrawn_by.username }} · {{ w.withdrawn_at|date:"Y-m-d H:i T" }}</dd>
+        <dt>Motivo</dt><dd>{{ w.withdrawal_reason|linebreaksbr }}</dd>
+        <dt>Efectivo libre original</dt><dd>{{ w.free_cash|usd }}</dd>
+      </dl>
+    </details>
+  {% endfor %}
+</section>{% endif %}
+{% endif %}
+<section class="card"><h2>Historial de cierres</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Versión</th>{% if is_ops %}<th>Segunda firma</th>{% endif %}<th>Patrimonio bruto</th><th>Aportes</th><th>Rescates</th><th>Comisión</th><th>Fondo final</th></tr></thead>
+<tbody>{% for p in periods %}<tr><td>{{ p.number }}</td><td>{{ p.revision }}</td>{% if is_ops %}<td>{{ p.approved_by.username }}</td>{% endif %}<td>{{ p.gross|usd }}</td><td>{{ p.statement.deposits|usd }}</td><td>{{ p.statement.withdrawals|usd }}</td><td>{{ p.statement.fee|usd }}</td><td>{{ p.statement.equity|usd }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}{% endblock %}

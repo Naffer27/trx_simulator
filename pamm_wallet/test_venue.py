@@ -1,0 +1,124 @@
+from dataclasses import replace
+from decimal import Decimal
+from unittest import SkipTest
+from uuid import uuid4
+
+from django.apps import apps
+from django.conf import settings
+from django.test import Client, TestCase, override_settings
+
+if not apps.is_installed("pamm_wallet"):
+    raise SkipTest("Requiere el ensayo local de billeteras PAMM.")
+
+from simulator.models import Deposit, Position, Trade, WalletTransaction, WithdrawalRequest
+from simulator.pamm_execution import PammExecutionUnavailable, PoolMarketOrder, get_pamm_a_book_adapter
+from simulator.wallet_ledger import reconcile_wallet
+from .fictitious_venue import FictitiousVenue, SYMBOL
+from .persistent import ROLES
+from .rehearsal import seed
+
+OPS = "/staff/ops/pamm/"
+VENUE = OPS + "proveedor/"
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class VenueRehearsalTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.pool, cls.people = seed(dict.fromkeys(ROLES, "prueba"))
+
+    def setUp(self):
+        self.browser = Client(enforce_csrf_checks=True)
+        self.browser.force_login(self.people["operador"])
+
+    def post(self, path, **form):
+        self.browser.get(path)
+        form["csrfmiddlewaretoken"] = self.browser.cookies[settings.CSRF_COOKIE_NAME].value
+        return self.browser.post(path, form)
+
+    def exercise(self, scenario, action="preview", period=2, revision=1):
+        return self.post(VENUE, scenario=scenario, action=action, period=period, revision=revision)
+
+    def test_orders_to_close_and_redemption_on_second_external_statement(self):
+        self.assertFalse(settings.PAMM_ENABLED)
+        self.assertContains(self.exercise("partial"), "Parcial")
+        self.assertFalse(self.pool.periods.filter(number=2).exists())
+        for _ in range(2):
+            self.assertRedirects(self.exercise("partial", "prepare"), OPS)
+        draft = self.pool.periods.get(number=2)
+        events = draft.fictitious_execution["events"]
+        self.assertEqual([(e["status"], e["quantity"]) for e in events],
+                         [("partially_filled", "4"), ("filled", "10"), ("filled", "10")])
+        self.assertEqual(events[0]["id"], events[1]["id"])
+        self.assertEqual(draft.fictitious_execution["cost_usd"], "10.00")
+        self.assertEqual((draft.gross, draft.free_cash), (17600, 17600))
+        self.assertContains(self.browser.get(OPS), draft.valuation_ref)
+        self.assertEqual(self.post(OPS, action="approve", period=2, revision=1).status_code, 403)
+        self.browser.force_login(self.people["revisor"])
+        for _ in range(2):
+            self.assertRedirects(self.post(OPS, action="approve", period=2, revision=1), OPS)
+        self.pool.refresh_from_db()
+        self.assertEqual(self.pool.equity, 17300)
+        self.assertEqual(self.pool.master.available_balance, 300)
+        self.browser.force_login(self.people["inversor-a"])
+        self.assertRedirects(self.post("/pamm/inversion/", action="request", period=3,
+                                     kind="rescate", value=100, key=uuid4()), "/pamm/inversion/")
+        self.browser.force_login(self.people["operador"])
+        self.assertRedirects(self.exercise("flat", "prepare", period=3), OPS)
+        self.browser.force_login(self.people["revisor"])
+        self.assertRedirects(self.post(OPS, action="approve", period=3, revision=1), OPS)
+        self.pool.refresh_from_db()
+        self.assertEqual((self.pool.equity, self.pool.master.available_balance), (6500, 300))
+        investor_wallet = self.people["inversor-a"].wallet
+        investor_wallet.refresh_from_db()
+        self.assertEqual(investor_wallet.available_balance, 10800)
+        for user in self.people.values():
+            self.assertTrue(reconcile_wallet(user.wallet.pk)["ok"])
+        for model in (Trade, Position, Deposit, WithdrawalRequest):
+            self.assertFalse(model.objects.exists())
+
+    def test_failure_scenarios_do_not_settle_or_replace_a_valid_draft(self):
+        before = WalletTransaction.objects.count()
+        for scenario in ("rejected", "offline", "mismatch", "pending", "margin"):
+            with self.subTest(scenario=scenario):
+                self.assertContains(self.exercise(scenario), "Cierre bloqueado")
+                self.assertEqual(self.exercise(scenario, "prepare").status_code, 400)
+                self.assertFalse(self.pool.periods.filter(number=2).exists())
+        self.assertEqual(WalletTransaction.objects.count(), before)
+        self.assertContains(self.exercise("lost_ack"), "Confirmación pendiente")
+        self.assertRedirects(self.exercise("lost_ack", "prepare"), OPS)
+        draft = self.pool.periods.get(number=2)
+        self.assertEqual(draft.gross, 17600)
+        self.assertEqual([e["status"] for e in draft.fictitious_execution["events"]], ["unknown","filled","filled"])
+        self.assertEqual(self.exercise("flat", "prepare").status_code, 400)
+        self.assertRedirects(self.post(OPS, action="withdraw_draft", period=2, revision=1, reason="Revisar parte"), OPS)
+        self.assertEqual(self.exercise("normal", "prepare", revision=1).status_code, 400)
+        self.assertRedirects(self.exercise("normal", "prepare", revision=2), OPS)
+        self.assertEqual(self.pool.periods.filter(number=2).count(), 2)
+        self.assertEqual(WalletTransaction.objects.count(), before)
+
+    def test_access_is_local_to_ops_and_requests_require_csrf(self):
+        self.assertEqual(self.browser.post(VENUE, {"scenario": "normal", "action": "prepare"}).status_code, 403)
+        for name in ("master", "inversor-a"):
+            self.browser.force_login(self.people[name])
+            self.assertEqual(self.browser.get(VENUE).status_code, 403)
+        self.browser.logout()
+        self.assertEqual(self.browser.get(VENUE).status_code, 302)
+        self.browser.force_login(self.people["operador"])
+        with override_settings(PAMM_ENABLED=True):
+            self.assertEqual(self.browser.get(VENUE).status_code, 403)
+
+    def test_duplicate_order_and_lost_ack_have_one_venue_reference(self):
+        venue = FictitiousVenue("example", 2, Decimal(16000), "lost_ack")
+        order = PoolMarketOrder("example", "unique", SYMBOL, "buy", Decimal(10))
+        with self.assertRaises(TimeoutError):
+            venue.submit_market_order(order)
+        report = venue.lookup_order("example", "unique")
+        self.assertEqual(venue.submit_market_order(order), report)
+        self.assertEqual(len(venue.orders), 1)
+        with self.assertRaises(ValueError):
+            venue.submit_market_order(replace(order, side="sell"))
+        with self.assertRaises(PammExecutionUnavailable):
+            venue.lookup_order("other", "unique")
+        with self.assertRaises(PammExecutionUnavailable):
+            get_pamm_a_book_adapter().submit_market_order(order)
