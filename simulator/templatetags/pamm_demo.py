@@ -2,13 +2,14 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 
 from django import template
-from simulator.pamm_demo_views import pamm_enabled, pamm_ops_access
+from simulator.pamm_demo_views import pamm_enabled, pamm_ops_access, pamm_preview_ops_access
 
 register = template.Library()
 
 
 register.simple_tag(pamm_enabled)
 register.simple_tag(pamm_ops_access)
+register.simple_tag(pamm_preview_ops_access)
 
 
 @register.filter

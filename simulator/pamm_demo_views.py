@@ -19,6 +19,7 @@ from .two_factor import staff_require_2fa
 
 
 MASTER_GROUP = "PAMM Demo Masters"
+OPS_PREVIEW_GROUP = "PAMM Ops Lectura"
 
 
 def pamm_enabled():
@@ -27,6 +28,12 @@ def pamm_enabled():
 
 def pamm_ops_access(user):
     return user.is_staff and is_ops_admin(user)
+
+
+def pamm_preview_ops_access(user):
+    return user.is_active and user.is_staff and (
+        is_ops_admin(user) or user.groups.filter(name=OPS_PREVIEW_GROUP).exists()
+    )
 
 
 class QuoteForm(forms.Form):
@@ -99,17 +106,36 @@ def add_quote(context, request):
 @login_required
 @require_GET
 def preview(request, page="explorar"):
-    # Every customer sees the same fictitious role examples, including Ops.
-    # The preview never dispatches to the privileged operational views.
+    if not request.user.is_active:
+        raise PermissionDenied
+    if page == "ops":
+        if not pamm_preview_ops_access(request.user):
+            raise PermissionDenied
+        return _staff_preview(request)
+    group_names = {f"{MASTER_GROUP}: {strategy[0]}": strategy[0] for strategy in STRATEGIES}
+    memberships = request.user.groups.filter(name__in=group_names).values_list("name", flat=True)
+    master_keys = {group_names[name] for name in memberships}
+    default = next((s[0] for s in STRATEGIES if s[0] in master_keys), "atlas") if page == "master" else "atlas"
+    key = request.GET.get("estrategia", default)
+    if page == "master" and key not in master_keys:
+        raise PermissionDenied
+    return _render_preview(request, page, key, master_keys)
+
+
+@staff_require_2fa
+def _staff_preview(request):
+    return _render_preview(request, "ops", request.GET.get("estrategia", "atlas"), set())
+
+
+def _render_preview(request, page, key, master_keys):
     catalog = []
     units = sum(stake.units for stake in OPENING)
-    for key, name, initials, market, risk, marks in STRATEGIES:
+    for strategy_key, name, initials, market, risk, marks in STRATEGIES:
         close = close_period(OPENING, units * marks[-1][1])
         strategy = period_context(close, marks)
-        strategy.update(key=key, name=name, initials=initials, market=market, risk=risk,
+        strategy.update(key=strategy_key, name=name, initials=initials, market=market, risk=risk,
                         chart_points=chart_points(marks))
         catalog.append(strategy)
-    key = request.GET.get("estrategia", "atlas")
     selected = next((item for item in catalog if item["key"] == key), None)
     if selected is None:
         raise Http404
@@ -117,7 +143,12 @@ def preview(request, page="explorar"):
         **selected, "page": page, "active_section": "pamm", "catalog": catalog,
         "catalog_pool": sum(item["close"].pool for item in catalog),
     }
+    context["master_keys"] = master_keys
+    context["master_link_key"] = key if key in master_keys else next(
+        (item["key"] for item in catalog if item["key"] in master_keys), None
+    )
     if page == "ops":
+        context["active_section"] = "ops_panel"
         context["high_drawdown_count"] = sum(item["drawdown"] > 10 for item in catalog)
     if page == "explorar":
         risks = [item["risk"] for item in catalog]

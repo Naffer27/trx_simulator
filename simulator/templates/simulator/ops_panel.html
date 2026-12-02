@@ -255,6 +255,8 @@ tr:hover td { background:#fafaf7; }
   <a href="#sec-money" {% if kyc_pending_count or withdrawals_pending_count %}class="attn"{% endif %}>
     💰 Money Ops{% if kyc_pending_count or withdrawals_pending_count %} (!){% endif %}
   </a>
+  {% pamm_preview_ops_access request.user as can_read_pamm %}
+  {% if can_read_pamm %}<a href="{% url 'simulator:pamm_adelanto_ops' %}">PAMM</a>{% endif %}
   {% pamm_enabled as show_pamm_demo %}
   {% if show_pamm_demo %}{% pamm_ops_access request.user as can_pamm_ops %}{% if can_pamm_ops %}<a href="{% url 'simulator:pamm_ops' %}">PAMM · Demo</a>{% endif %}{% endif %}
   <a href="#sec-risk">📊 Broker Risk</a>
