@@ -1,0 +1,27 @@
+.trial-mode { color: var(--text-primary); font-size: .85rem; }
+.trial-logout { border: 0; background: transparent; cursor: pointer; font: inherit; }
+#mobileToggle::after, #sidebarToggle::after { content: "☰"; }
+#appContent { width: 100%; max-width: 1180px; margin-inline: auto; }
+#appContent h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.12; }
+#appContent h2 { font-size: 1.15rem; }
+#appContent .heading, #appContent .card, #appContent .metrics { margin-bottom: 1rem; }
+#appContent .card, #appContent .metrics > div { padding: clamp(1rem, 3vw, 1.6rem); background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; }
+#appContent .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: .8rem; }
+.metrics strong, .metrics span { display: block; }
+.metrics strong { color: var(--gold); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.card p, .heading p, .card summary { margin-block: .7rem; }
+.over { color: var(--text-secondary); }
+#appContent .details { display: grid; grid-template-columns: 1fr auto; gap: .45rem; margin: .8rem 0; }
+#appContent label { display: grid; gap: .3rem; margin-block: .7rem; font-weight: 600; }
+#appContent input:not([type=hidden]), #appContent select, #appContent textarea { padding: .7rem; border-radius: 6px; background: var(--bg-app); color: var(--text); border: 1px solid var(--muted); font: inherit; }
+#appContent .button, #appContent button { display: inline-block; padding: .7rem 1rem; margin: .45rem .45rem .25rem 0; background: var(--gold); color: #111; border: 0; border-radius: .5rem; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
+#appContent a:not(.button) { color: var(--gold); }
+#appContent .table-wrap { overflow-x: auto; }
+#appContent table { width: 100%; text-align: start; border-collapse: collapse; }
+#appContent td, #appContent th { padding: .65rem; border-bottom: 1px solid var(--border); }
+#appContent [role=alert], #appContent .errorlist { color: var(--bear); }
+#appContent :focus-visible, .app-sidebar :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.ops-tabs { display: flex; gap: .35rem; border-bottom: 1px solid var(--border); margin-bottom: 1.2rem; }
+#appContent .ops-tabs a { padding: .65rem 1rem; text-decoration: none; color: var(--text); }
+#appContent .ops-tabs a[aria-current] { border-bottom: 2px solid var(--gold); color: var(--gold); font-weight: 650; }

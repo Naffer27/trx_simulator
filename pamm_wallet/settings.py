@@ -13,6 +13,7 @@ DATABASES = {"default": {
 }}
 APP_ENV = "development"
 PAMM_ENABLED = False
+PAMM_REHEARSAL_ADAPTER_FACTORY = "pamm_wallet.fictitious_venue.make_venue"
 SECRET_KEY = secrets.token_urlsafe(64)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 INSTALLED_APPS = [
@@ -38,3 +39,7 @@ STATIC_URL = "/static/"
 USE_TZ = True
 INTERACTIVE_SESSION_ENABLED = False
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
+# The broker's payout receipt handler queues notifications in this isolated process.
+CELERY_BROKER_URL = "memory://"
+CELERY_RESULT_BACKEND = "cache+memory://"

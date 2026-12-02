@@ -1,17 +1,22 @@
 from dataclasses import replace
 from decimal import Decimal
 from unittest import SkipTest
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.apps import apps
 from django.conf import settings
 from django.test import Client, TestCase, override_settings
+from django.utils import timezone
 
 if not apps.is_installed("pamm_wallet"):
     raise SkipTest("Requiere el ensayo local de billeteras PAMM.")
 
 from simulator.models import Deposit, Position, Trade, WalletTransaction, WithdrawalRequest
-from simulator.pamm_execution import PammExecutionUnavailable, PoolMarketOrder, get_pamm_a_book_adapter
+from simulator.pamm_execution import (
+    PammABookAdapter, PammExecutionUnavailable, PoolMarketOrder, PoolValuation, VenueOrderReport,
+    get_pamm_a_book_adapter,
+)
 from simulator.wallet_ledger import reconcile_wallet
 from .fictitious_venue import FictitiousVenue, SYMBOL
 from .persistent import ROLES
@@ -122,3 +127,53 @@ class VenueRehearsalTests(TestCase):
             venue.lookup_order("other", "unique")
         with self.assertRaises(PammExecutionUnavailable):
             get_pamm_a_book_adapter().submit_market_order(order)
+
+    @override_settings(PAMM_REHEARSAL_ADAPTER_FACTORY="pamm_wallet.test_venue.certification_factory")
+    def test_other_adapter_through_ops_uses_venue_costs_and_never_submits_on_prepare(self):
+        # This independent venue books P&L on close and retains USD 100 of cash.
+        # It also remembers orders across requests, even if an acknowledgement was lost.
+        venue = Mock(spec=PammABookAdapter)
+        venue.integration_label = "Segundo proveedor de prueba"
+        account = self.pool.execution_account
+        ledger = {}
+
+        def lookup(pool_account, key):
+            self.assertEqual(pool_account, account)
+            return ledger.get(key, VenueOrderReport(key, None, "not_found", Decimal(0), None))
+
+        def submit(order):
+            self.assertNotIn(order.client_order_id, ledger)
+            buy = order.side == "buy"
+            report = VenueOrderReport(order.client_order_id, order.side, "filled", order.quantity_units,
+                                      Decimal("100") if buy else Decimal("261"),
+                                      Decimal(0) if buy else Decimal("1610"), Decimal("2.50"))
+            ledger[order.client_order_id] = report
+            if buy:
+                raise TimeoutError
+            return report
+
+        venue.lookup_order.side_effect = lookup
+        venue.submit_market_order.side_effect = submit
+        venue.read_pool_valuation.return_value = PoolValuation(
+            account, 2, "extracto-externo-2", timezone.now(), "USD", Decimal("17605"), Decimal("17505"),
+            False, is_flat=True, cash_on_hold=Decimal("100"))
+        with patch(f"{__name__}.certification_factory", create=True, return_value=venue) as factory:
+            self.assertEqual(self.exercise("normal", "prepare").status_code, 400)
+            venue.submit_market_order.assert_not_called()
+            for _ in range(2):
+                page = self.exercise("normal")
+                self.assertContains(page, "$17.605,00")
+                self.assertContains(page, "$17.505,00")
+                self.assertContains(page, "$5,00")
+            for _ in range(2):
+                self.assertRedirects(self.exercise("normal", "prepare"), OPS)
+            self.assertEqual(factory.call_args.args[0].pool_account, account)
+        self.assertEqual(venue.submit_market_order.call_count, 2)
+        draft = self.pool.periods.get(number=2)
+        self.assertEqual(draft.fictitious_execution["cost_usd"], "5.00")
+        self.assertEqual(draft.fictitious_execution["provider"], venue.integration_label)
+        self.assertEqual(draft.fictitious_execution["source_reference"], "extracto-externo-2")
+        self.browser.force_login(self.people["revisor"])
+        self.assertRedirects(self.post(OPS, action="approve", period=2, revision=1), OPS)
+        draft.refresh_from_db()
+        self.assertEqual(Decimal(draft.statement["equity"]) + Decimal(draft.statement["fee"]), Decimal(17605))

@@ -1,12 +1,30 @@
-{% load static %}<!doctype html><html lang="es"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Billetera PAMM local · Money Broker</title><link rel="stylesheet" href="{% static 'simulator/pamm_demo/demo.css' %}"></head>
-<body><header><div class="shell mast"><span class="brand"><b>MB</b> Money Broker</span><span class="mode">PAMM local · USD ficticios</span></div></header>
-{% if user.is_authenticated %}<nav><div class="shell tabs">
-<a href="{% url 'explorar' %}" {% if page == 'explorar' %}aria-current="page"{% endif %}>Explorar</a>
-<a href="{% url 'inversion' %}" {% if page == 'inversion' %}aria-current="page"{% endif %}>Mi inversión</a>
-{% if is_master or is_ops %}<a href="{% url 'master' %}" {% if page == 'master' %}aria-current="page"{% endif %}>Panel del master</a>{% endif %}
-{% if is_ops %}<a href="{% url 'ops' %}" {% if page == 'ops' %}aria-current="page"{% endif %}>Ops PAMM</a>{% endif %}
-<form action="{% url 'logout' %}" method="post">{% csrf_token %}<button>Salir · {{ user.username }}</button></form>
-</div></nav>{% endif %}
-<main class="shell" id="principal">{% block content %}{% endblock %}</main></body></html>
+{% extends "simulator/base_app.html" %}
+{% load static pamm_portal %}
+{% block title %}Portal de pruebas PAMM · Money Broker{% endblock %}
+{% block page_title %}Portal de pruebas{% endblock %}
+{% block external_assets %}{% endblock %}
+{% block toolbar_actions %}<span class="trial-mode">Pruebas · USD ficticios</span>{% endblock %}
+{% block sidebar_navigation %}
+{% if user.is_authenticated %}
+<a class="sb-link {% if page == 'home' %}active{% endif %}" href="{% url 'home' %}">Panel</a>
+<div class="sb-section-label">Cartera</div>
+<a class="sb-link {% if page == 'deposit' %}active{% endif %}" href="{% url 'deposit' %}">Depositar</a>
+<a class="sb-link {% if page == 'withdraw' %}active{% endif %}" href="{% url 'withdraw' %}">Retirar</a>
+<div class="sb-section-label">PAMM</div>
+<a class="sb-link" href="{% url 'home' %}#fondos">Mis fondos</a>
+{% if pool and can_invest %}
+<a class="sb-link {% if page == 'explorar' %}active{% endif %}" href="{% fund_url 'explorar' %}">Explorar</a>
+<a class="sb-link {% if page == 'inversion' %}active{% endif %}" href="{% fund_url 'inversion' %}">Mi inversión</a>
+{% endif %}
+{% if is_master %}<a class="sb-link" href="{% fund_url 'master' %}">Panel del master</a>{% endif %}
+{% if is_ops %}
+<div class="sb-section-label">Operaciones</div>
+<a class="sb-link {% if page == 'payments_ops' or page == 'pamm_funds' or page == 'ops' %}active{% endif %}" href="{% url 'payments_ops' %}">Ops</a>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block sidebar_logout %}{% if user.is_authenticated %}
+<form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="sb-logout trial-logout">Salir</button></form>
+{% endif %}{% endblock %}
+{% block support_widget %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'pamm_wallet/portal.css' %}">{% endblock %}

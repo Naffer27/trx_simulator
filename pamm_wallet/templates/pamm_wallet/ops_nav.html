@@ -1,0 +1,4 @@
+<nav class="ops-tabs" aria-label="Secciones de Ops">
+  <a href="{% url 'payments_ops' %}" {% if page == 'payments_ops' %}aria-current="page"{% endif %}>Money Ops</a>
+  <a href="{% url 'pamm_funds' %}" {% if page != 'payments_ops' %}aria-current="page"{% endif %}>PAMM</a>
+</nav>

@@ -7,6 +7,7 @@ from simulator.models import OpsAdminProfile, OwnerRoot, WalletTransaction
 from simulator.wallet_ledger import credit_wallet, get_or_create_wallet, reconcile_wallet
 from . import services
 from .models import Pool
+from .venue_rehearsal import rehearse
 
 
 @transaction.atomic
@@ -21,6 +22,7 @@ def seed(passwords):
     wallets = {name: get_or_create_wallet(user)[0] for name, user in users.items()}
     credit_wallet(wallets["inversor-c"].pk, 2000, WalletTransaction.TX_CORRECTION, note="Saldo ficticio para nuevos aportes")
     pool = Pool.objects.create(name="Atlas FX", execution_account="ensayo-atlas-usd", master=wallets["master"])
+    pool.members.add(*(wallets[name] for name in ("inversor-a", "inversor-b", "inversor-c", "master")))
     for name, value in (("inversor-a", 10000), ("inversor-b", 5000), ("master", 1000)):
         credit_wallet(wallets[name].pk, value, WalletTransaction.TX_CORRECTION, note="Saldo ficticio inicial")
         services.request_movement(pool.pk, users[name], 1, "aporte", value, uuid4())
@@ -30,9 +32,14 @@ def seed(passwords):
     return pool, users
 
 
-def example_close(pool, users):
-    services.prepare(pool.pk, users["operador"], 2, 17600, 17600)
-    return services.approve(pool.pk, users["revisor"], 2)
+def example_close(pool, users, scenario="partial"):
+    pool.refresh_from_db()
+    period = pool.next_period
+    result = rehearse(pool.execution_account, period, pool.equity, scenario)
+    if result.valuation is None:
+        raise RuntimeError(result.reason)
+    services.prepare_valuation(pool.pk, users["operador"], period, result.valuation)
+    return services.approve(pool.pk, users["revisor"], period)
 
 
 def verify(pool, users):
@@ -44,8 +51,7 @@ def verify(pool, users):
     if Decimal(totals["fee"]) != 300 or Decimal(totals["equity"]) != 17300:
         raise RuntimeError("El cierre no cuadra.")
     services.request_movement(pool.pk, users["inversor-a"], 3, "rescate", 100, uuid4())
-    services.prepare(pool.pk, users["operador"], 3, 17300, 17300)
-    services.approve(pool.pk, users["revisor"], 3)
+    example_close(pool, users, "flat")
     pool.refresh_from_db()
     for name, balance in (("inversor-a", 10800), ("inversor-b", 0), ("master", 300)):
         wallet = get_or_create_wallet(users[name])[0]

@@ -30,10 +30,12 @@
   <meta name="theme-color" content="#05050a" />
   <title>{% block title %}Money Broker{% endblock %}</title>
 
+  {% block external_assets %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  {% endblock %}
 
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -631,6 +633,7 @@
 
     <!-- Navigation -->
     <nav class="sb-nav" role="navigation">
+      {% block sidebar_navigation %}
 
       <div class="sb-section-label">{% ui "Cuenta" %}</div>
 
@@ -856,6 +859,7 @@
       </a>
       {% endif %}
 
+      {% endblock %}
     </nav>
 
     <!-- Footer / user -->
@@ -865,10 +869,12 @@
         <div class="sb-username">{{ user.username }}</div>
         <div class="sb-user-role">{% ui "Trader" %}</div>
       </div>
+      {% block sidebar_logout %}
       <a href="{% url 'simulator:logout' %}" class="sb-logout" title="{% ui "Cerrar sesión" %}">
         <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
         <span class="sb-logout-label">{% ui "Cerrar sesión" %}</span>
       </a>
+      {% endblock %}
     </div>
 
   </aside>
@@ -890,6 +896,7 @@
         </div>
       </div>
       <div class="tb-right">
+        {% block toolbar_actions %}
         {% include "simulator/includes/language_switch.html" %}
         <!-- UI-THEME-01 FASE B1 — Dark/Light switch. Icon shows what
              clicking it switches TO (sun while dark, moon while light).
@@ -906,6 +913,7 @@
         <button class="tb-icon-btn" title="{% ui "Configuración" %}">
           <i class="fa-solid fa-gear"></i>
         </button>
+        {% endblock %}
         <div class="tb-user-chip">
           <div class="tb-chip-avatar">{{ user.username|slice:":1"|upper }}</div>
           <span class="tb-chip-name">{{ user.username }}</span>
@@ -1014,6 +1022,7 @@
      customer chat bubble floating over an agent's own panel would be
      confusing and pointless — ownership rules apply everywhere
      regardless, this is a UX choice, not a security boundary. -->
+{% block support_widget %}
 {% if user.is_authenticated and active_section != 'support_panel' and active_section != 'ops_panel' %}
 <div id="sw-root">
   <button id="sw-toggle" type="button" aria-expanded="false" aria-controls="sw-panel">
@@ -1153,6 +1162,7 @@
 </script>
 {% endif %}
 
+{% endblock %}
 {% block extra_scripts %}{% endblock %}
 {% include "simulator/includes/session_lock.html" %}
 </body>

@@ -1,0 +1,38 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}
+{% block content %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if page == "home" %}
+<div class="heading"><h1>Mi panel</h1></div>
+<section class="card"><h2>Billetera disponible</h2><div class="metrics"><strong>{{ wallet.available_balance|usd }}</strong></div>
+<a class="button" href="{% url 'deposit' %}">Depositar</a><a class="button" href="{% url 'withdraw' %}">Retirar</a></section>
+<section class="card" id="fondos"><h2>Mis fondos PAMM</h2>
+{% for fund in funds %}<p><a href="{% url 'explorar' fund.pk %}">{{ fund.name }}</a> · <a href="{% url 'inversion' fund.pk %}">Mi inversión</a>{% if fund.master.user_id == user.pk %} · <a href="{% url 'master' fund.pk %}">Panel del master</a>{% endif %}</p>{% empty %}<p>Todavía no tienes un fondo asignado.</p>{% endfor %}</section>
+{% if is_ops %}<section class="card"><h2>Operaciones</h2><a href="{% url 'payments_ops' %}">Abrir Ops</a></section>{% endif %}
+<section class="card"><h2>Últimos movimientos de mi billetera</h2><div class="table-wrap"><table><thead><tr><th>Detalle</th><th>Importe</th><th>Saldo</th></tr></thead><tbody>
+{% for entry in entries %}<tr><td>{{ entry.note }}</td><td>{{ entry.amount|usd }}</td><td>{{ entry.balance_after|usd }}</td></tr>{% empty %}<tr><td colspan="3">Sin movimientos.</td></tr>{% endfor %}</tbody></table></div></section>
+{% elif page == "pamm_funds" %}
+{% include "pamm_wallet/ops_nav.html" %}
+<section class="card"><h2>Fondos PAMM</h2>
+{% for fund in ops_funds %}<p><a href="{% url 'ops' fund.pk %}">{{ fund.name }}</a> · Período {{ fund.next_period }}</p>{% empty %}<p>Sin fondos de prueba.</p>{% endfor %}</section>
+{% elif page == "payments_ops" %}
+{% include "pamm_wallet/ops_nav.html" %}
+<h2>Retiros pendientes de firma</h2>
+{% for wr in pending %}<section class="card"><h2>Retiro #{{ wr.pk }} · {{ wr.user.username }}</h2>
+<p>Importe {{ wr.amount_usd|usd }} · Comisión {{ wr.fee_amount|usd }} · Neto {{ wr.net_amount|usd }}</p>
+{% if wr.first_approved_by %}<p>Primera firma de {{ wr.first_approved_by.username }}.</p>{% endif %}
+{% if wr.user_id != user.pk and wr.first_approved_by_id != user.pk %}<form method="post">{% csrf_token %}
+<input type="hidden" name="withdrawal" value="{{ wr.pk }}">
+{% if wr.first_approved_by %}<button name="step" value="second">Segunda firma y completar retiro ficticio</button>{% else %}<button name="step" value="first">Primera firma</button>{% endif %}</form>{% endif %}</section>
+{% empty %}<section class="card"><p>No hay retiros pendientes.</p></section>{% endfor %}
+{% else %}
+<div class="heading"><h1>{% if page == "deposit" %}Depósito de prueba{% else %}Retiro de prueba{% endif %}</h1></div>
+<section class="card"><h2>Billetera disponible · {{ wallet.available_balance|usd }}</h2>
+<p>{% if page == "deposit" %}El proveedor de prueba confirma el depósito y acredita tu billetera en USD ficticios.{% else %}El importe se reserva de tu saldo disponible. Dos personas de Operaciones firman el envío al destino ficticio.{% endif %}</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+<label>Importe en USD<input name="amount" type="number" min="0.01" step="0.01" required></label>
+<button>{% if page == "deposit" %}Confirmar depósito ficticio{% else %}Solicitar retiro ficticio{% endif %}</button></form></section>
+<section class="card"><h2>{% if page == "deposit" %}Mis depósitos{% else %}Mis retiros{% endif %}</h2>
+{% for item in receipts %}{% if item.deposit_id %}<p>#{{ item.deposit_id }} · {{ item.deposit.amount_usd|usd }} · Acreditado</p>
+{% else %}<p>#{{ item.withdrawal_id }} · {{ item.withdrawal.amount_usd|usd }} · Comisión {{ item.withdrawal.fee_amount|usd }} · Neto {{ item.withdrawal.net_amount|usd }} · {% if item.withdrawal.status == 'completed' %}Completado{% elif item.withdrawal.first_approved_by_id %}Pendiente de segunda firma{% else %}Pendiente de primera firma{% endif %}</p>{% endif %}
+{% empty %}<p>Sin solicitudes.</p>{% endfor %}<a href="{% url 'home' %}#fondos">Volver a mis fondos</a></section>
+{% endif %}{% endblock %}

@@ -6,6 +6,7 @@ from uuid import UUID
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from simulator.models import Wallet, WalletTransaction
@@ -40,6 +41,10 @@ def ops(user):
     return user.is_authenticated and user.is_active and user.is_staff and is_ops_admin(user)
 
 
+def investment_pools(user):
+    return Pool.objects.filter(Q(members__user=user) | Q(master__user=user)).distinct()
+
+
 def locked_pool(pk):
     local_only()
     return Pool.objects.select_for_update().get(pk=pk)
@@ -57,6 +62,8 @@ def request_movement(pool_id, actor, number, kind, value, key):
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied
     wallet = Wallet.objects.get(user=actor, currency="USD")
+    if wallet.pk != pool.master_id and not pool.members.filter(pk=wallet.pk).exists():
+        raise PermissionDenied
     amount = money(value)
     key = UUID(str(key))
     existing = Movement.objects.filter(key=key).first()

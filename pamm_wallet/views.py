@@ -13,21 +13,37 @@ from django.views.decorators.http import require_http_methods
 from simulator.pamm_demo import OPENING_NAV
 from simulator.wallet_ledger import InsufficientFunds
 from . import services
-from .fictitious_venue import SCENARIOS, rehearse
+from .fictitious_venue import SCENARIOS
+from .venue_rehearsal import rehearse
 from .models import Movement, Period, Pool
+
+
+def select_pool(actor, page, pool_id):
+    if page == "ops":
+        if not services.ops(actor):
+            raise PermissionDenied
+        funds = Pool.objects.all()
+    elif page == "master":
+        funds = Pool.objects.filter(master__user=actor)
+    else:
+        funds = services.investment_pools(actor)
+    if pool_id is not None:
+        return get_object_or_404(funds, pk=pool_id)
+    pool = funds.order_by("pk").first()
+    if pool is None:
+        raise PermissionDenied
+    return pool
 
 
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
-def dashboard(request, page="explorar"):
+def dashboard(request, page="explorar", pool_id=None):
     services.local_only()
-    pool = get_object_or_404(Pool, pk=1)
     actor = request.user
+    pool = select_pool(actor, page, pool_id)
     is_master = pool.master.user_id == actor.pk
     is_ops = services.ops(actor)
-    if (page == "master" and not is_master and not is_ops) or (page == "ops" and not is_ops):
-        raise PermissionDenied
     error = ""
     if request.method == "POST":
         action = request.POST.get("action")
@@ -47,7 +63,7 @@ def dashboard(request, page="explorar"):
                 services.approve(pool.pk, actor, int(request.POST["period"]), revision=int(request.POST.get("revision", 1)))
             else:
                 return HttpResponseNotAllowed(["GET"])
-            return redirect(page)
+            return redirect(request.path)
         except (Movement.DoesNotExist, Period.DoesNotExist):
             raise Http404
         except InsufficientFunds:
@@ -61,8 +77,8 @@ def dashboard(request, page="explorar"):
     last = pool.periods.filter(approved_at__isnull=False).order_by("-number").first()
     latest = pool.periods.filter(number=pool.next_period).order_by("-revision").first()
     draft = latest if latest and latest.withdrawn_at is None else None
-    context = dict(pool=pool, nav=nav, page=page, last=last, draft=draft, is_ops=is_ops,
-                   is_master=is_master, cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
+    context = dict(pool=pool, scoped_pool_id=pool.pk, nav=nav, page=page, last=last, draft=draft, is_ops=is_ops,
+                   is_master=is_master, can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
                    error=error)
     if page == "inversion":
         from simulator.models import Wallet
@@ -73,7 +89,7 @@ def dashboard(request, page="explorar"):
                        entries=wallet.transactions.order_by("-pk"))
     if page in ("ops", "master"):
         context["periods"] = (pool.periods.filter(approved_at__isnull=False)
-                              .select_related("approved_by").order_by("-number"))
+                              .select_related("prepared_by", "approved_by").order_by("-number"))
         context["fee"] = sum((Decimal(p.statement["fee"]) for p in context["periods"]), Decimal("0.00"))
     if page == "ops":
         context["previous_draft"] = latest if latest and latest.withdrawn_at else None
@@ -95,42 +111,45 @@ def current_revision(pool):
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
-def venue_rehearsal(request):
+def venue_rehearsal(request, pool_id=None):
     services.local_only()
-    if not services.ops(request.user):
-        raise PermissionDenied
-    pool = get_object_or_404(Pool, pk=1)
+    pool = select_pool(request.user, "ops", pool_id)
     scenario = request.POST.get("scenario", "normal")
     result = None
     error = ""
     if request.method == "POST":
         try:
-            with transaction.atomic():
-                pool = services.locked_pool(pool.pk)
-                number = int(request.POST.get("period", 0))
-                revision = int(request.POST.get("revision", 0))
-                expected_revision, _ = current_revision(pool)
-                if number != pool.next_period or revision != expected_revision:
-                    raise ValueError("El período o su revisión cambió. Vuelve a probar el escenario.")
-                action = request.POST.get("action")
-                if action not in ("preview", "prepare"):
-                    raise ValueError("Selecciona una acción del ensayo.")
-                result = rehearse(pool.execution_account, number, pool.equity, scenario)
-                if action == "prepare":
-                    if not result.valuation:
-                        raise ValueError(result.reason)
+            number = int(request.POST.get("period", 0))
+            revision = int(request.POST.get("revision", 0))
+            expected_revision, frozen = current_revision(pool)
+            if number != pool.next_period or revision != expected_revision:
+                raise ValueError("El período o su revisión cambió. Vuelve a probar el escenario.")
+            action = request.POST.get("action")
+            if action not in ("preview", "prepare"):
+                raise ValueError("Selecciona una acción del ensayo.")
+            opening = pool.equity
+            result = rehearse(pool.execution_account, number, opening, scenario, prepare=frozen or action == "prepare")
+            if action == "prepare":
+                if not result.valuation:
+                    raise ValueError(result.reason)
+                with transaction.atomic():
+                    pool = services.locked_pool(pool.pk)
+                    if pool.next_period != number or pool.equity != opening or current_revision(pool)[0] != revision:
+                        raise ValueError("El fondo cambió durante la consulta. Repite la prueba.")
                     valuation = replace(result.valuation, reference=f"{result.valuation.reference}:r{revision}")
                     draft = services.prepare_valuation(pool.pk, request.user, number, valuation, revision=revision)
                     if not draft.fictitious_execution:
                         draft.fictitious_execution = {"scenario": scenario, "label": SCENARIOS[scenario],
-                                                     "events": result.events, "cost_usd": "10.00"}
+                                                     "events": result.events, "provider": result.provider,
+                                                     "source_reference": result.valuation.reference,
+                                                     "cost_usd": str(result.cost_usd)}
                         draft.save(update_fields=["fictitious_execution"])
-                    return redirect("ops")
+                    return redirect("ops", *([pool_id] if pool_id is not None else []))
         except (ValueError, TypeError) as exc:
             error = str(exc)
     revision, draft_pending = current_revision(pool)
     return render(request, "pamm_wallet/venue.html", {
-        "pool": pool, "page": "ops", "is_ops": True, "scenarios": SCENARIOS, "scenario": scenario,
+        "pool": pool, "scoped_pool_id": pool.pk, "page": "ops", "is_ops": True, "scenarios": SCENARIOS, "scenario": scenario,
         "result": result, "error": error, "draft_pending": draft_pending, "revision": revision,
         "last_signed": pool.periods.filter(approved_at__isnull=False).order_by("-number").first(),
     }, status=400 if error else 200)

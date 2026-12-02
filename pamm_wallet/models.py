@@ -7,6 +7,7 @@ class Pool(models.Model):
     name = models.CharField(max_length=80)
     execution_account = models.CharField(max_length=100, unique=True)
     master = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
+    members = models.ManyToManyField("simulator.Wallet", related_name="pamm_pools", blank=True)
     equity = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0"))
     next_period = models.PositiveIntegerField(default=1)
 
@@ -70,3 +71,16 @@ class Period(models.Model):
                 name="pamm_withdrawal_audit",
             ),
         ]
+
+class TrialPayment(models.Model):
+    """One client request and its matching record in the isolated broker ledger."""
+    key = models.UUIDField(primary_key=True)
+    deposit = models.OneToOneField("simulator.Deposit", null=True, on_delete=models.PROTECT)
+    withdrawal = models.OneToOneField("simulator.WithdrawalRequest", null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=(models.Q(deposit__isnull=False, withdrawal__isnull=True)
+                       | models.Q(deposit__isnull=True, withdrawal__isnull=False)),
+            name="pamm_trial_payment_one_record",
+        )]
