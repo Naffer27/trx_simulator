@@ -485,13 +485,14 @@ tr:hover td { background:#fafaf7; }
       </div>
       {% if deposits_recent %}
       <div class="table-scroll"><table>
-        <tr><th>#</th><th>User</th><th>Amount USD</th><th>Currency</th><th>Credited at</th></tr>
+        <tr><th>#</th><th>User</th><th>Amount USD</th><th>Currency</th><th>Origen</th><th>Credited at</th></tr>
         {% for d in deposits_recent %}
         <tr>
-          <td><a href="{% url 'admin:simulator_deposit_change' d.id %}" class="admin-link">#{{ d.id }}</a></td>
+          <td><a href="{{ d.admin_url }}" class="admin-link">#{{ d.id }}</a></td>
           <td>{{ d.user__username }}</td>
           <td>${{ d.amount_usd|floatformat:2 }}</td>
           <td>{{ d.crypto_currency|upper }}</td>
+          <td>{{ d.source }}</td>
           <td>{{ d.credited_at|date:"M d, H:i" }}</td>
         </tr>
         {% endfor %}

@@ -4134,14 +4134,32 @@ def ops_panel_view(request):
         ctx["withdrawals_pending"] = []
 
     # ── Operational attention: recent confirmed deposits ──────────────────────
+    # Read-only: legacy NOWPayments rows (Deposit) and credited Luma quotes
+    # (LumaQuote), merged by credited time. No writes, no provider calls.
     try:
-        ctx["deposits_confirmed_count"] = Deposit.objects.filter(credited=True).count()
-        ctx["deposits_recent"] = list(
-            Deposit.objects
-            .filter(credited=True)
+        from .luma_models import LumaQuote as _LumaQuote
+        _legacy = [
+            {**d, "source": "NOWPayments",
+             "admin_url": reverse("admin:simulator_deposit_change", args=[d["id"]])}
+            for d in Deposit.objects.filter(credited=True)
             .order_by("-credited_at")
             .values("id", "user__username", "amount_usd", "crypto_currency", "credited_at")[:10]
+        ]
+        _luma_qs = _LumaQuote.objects.filter(credited_at__isnull=False)
+        _luma = [
+            {"id": str(q["id"])[:8], "user__username": q["user__username"],
+             "amount_usd": q["credit_usd"], "crypto_currency": "USDTTRC20",
+             "credited_at": q["credited_at"], "source": "Luma",
+             "admin_url": reverse("admin:simulator_deposit_luma", args=[q["id"]])}
+            for q in _luma_qs.order_by("-credited_at")
+            .values("id", "user__username", "credit_usd", "credited_at")[:10]
+        ]
+        ctx["deposits_confirmed_count"] = (
+            Deposit.objects.filter(credited=True).count() + _luma_qs.count()
         )
+        ctx["deposits_recent"] = sorted(
+            _legacy + _luma, key=lambda d: d["credited_at"], reverse=True
+        )[:10]
     except Exception as exc:
         ctx["deposits_confirmed_count"] = 0
         ctx["deposits_recent"] = []
