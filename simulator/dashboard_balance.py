@@ -34,3 +34,17 @@ def build_real_balance(wallet_available, accounts):
         "real_accounts": real,
         "virtual_count": virtual,
     }
+
+
+def group_accounts(accounts):
+    """Split accounts into real ones and the rest (demo / challenge / funded).
+
+    Returns {"real": [...], "other": [...], "other_label": "Demo" | "Demo y challenge"}.
+    The label is "Demo" when every non-real account is a DEMO one.
+    """
+    real, other = [], []
+    for acc in accounts:
+        (real if acc.account_type in REAL_TYPES else other).append(acc)
+    only_demo = all(a.account_type == "DEMO" for a in other)
+    return {"real": real, "other": other,
+            "other_label": "Demo" if only_demo else "Demo y challenge"}

@@ -1016,7 +1016,7 @@ def home_view(request):
     ea_count          = ExpertAdvisor.objects.filter(active=True).count()
 
     from .readiness import get_user_readiness as _get_readiness
-    from .dashboard_balance import build_real_balance as _build_real_balance
+    from .dashboard_balance import build_real_balance as _build_real_balance, group_accounts as _group_accounts
     return render(request, 'simulator/home.html', {
         'account': account,
         'all_accounts': all_accounts,
@@ -1037,6 +1037,7 @@ def home_view(request):
         'total_withdrawn': total_withdrawn,
         'wallet_available': wallet.available_balance,
         'real_balance': _build_real_balance(wallet.available_balance, all_accounts),
+        'account_groups': _group_accounts(all_accounts),
         'performance_metrics': performance_metrics,
         'top_instruments': top_instruments,
         'equity_curve': equity_curve,

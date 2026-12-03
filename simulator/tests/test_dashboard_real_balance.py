@@ -5,7 +5,7 @@ from django.conf import settings
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from simulator.dashboard_balance import build_real_balance
+from simulator.dashboard_balance import build_real_balance, group_accounts
 from simulator.models import TradingAccount, WalletTransaction
 from simulator.tests.factories import make_account, make_user
 from simulator.wallet_ledger import credit_wallet, get_or_create_wallet
@@ -35,6 +35,22 @@ class BuildRealBalanceTests(SimpleTestCase):
         r = build_real_balance(D("0"), [_Acc(1, "DEMO", D("100000"))])
         self.assertEqual(r["total"], D("0"))
         self.assertEqual(r["real_accounts"], [])
+
+
+class GroupAccountsTests(SimpleTestCase):
+    def test_splits_real_and_other(self):
+        g = group_accounts([_Acc(1, "ECN", D("1")), _Acc(2, "DEMO", D("1")), _Acc(3, "DEMO", D("1"))])
+        self.assertEqual([a.id for a in g["real"]], [1])
+        self.assertEqual([a.id for a in g["other"]], [2, 3])
+        self.assertEqual(g["other_label"], "Demo")
+
+    def test_label_mentions_challenge_when_present(self):
+        g = group_accounts([_Acc(1, "DEMO", D("1")), _Acc(2, "CHALLENGE", D("1"))])
+        self.assertEqual(g["other_label"], "Demo y challenge")
+
+    def test_no_accounts(self):
+        g = group_accounts([])
+        self.assertEqual((g["real"], g["other"]), ([], []))
 
 
 class HomeRealBalanceTests(TestCase):
@@ -71,3 +87,31 @@ class HomeRealBalanceTests(TestCase):
         after = (TradingAccount.objects.get(pk=self.ecn.pk).balance,
                  get_or_create_wallet(self.user)[0].available_balance)
         self.assertEqual(before, after)
+
+
+class HomeAccountCardsTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.ecn = make_account(self.user, account_type="ECN", tier=None, balance=D("2.18"))
+        self.demo = make_account(self.user, account_type="DEMO", tier=None, balance=D("100000"))
+        self.client.force_login(self.user)
+
+    def test_groups_and_cards_render(self):
+        r = self.client.get(reverse("simulator:home"))
+        self.assertContains(r, "Mis cuentas")
+        self.assertContains(r, "Dinero tuyo")
+        self.assertContains(r, "Práctica, no suma al total")
+        self.assertTrue(b"$100,000.00" in r.content or b"$100000.00" in r.content)
+        self.assertContains(r, "$2.18")
+
+    def test_each_card_links_to_switch_account(self):
+        r = self.client.get(reverse("simulator:home"))
+        for acc in (self.ecn, self.demo):
+            self.assertContains(r, reverse("simulator:switch_account", args=[acc.id]))
+        self.assertContains(r, reverse("simulator:create_account"))
+
+    def test_english(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        r = self.client.get(reverse("simulator:home"))
+        self.assertContains(r, "Your money")
+        self.assertContains(r, "Practice, not counted in the total")

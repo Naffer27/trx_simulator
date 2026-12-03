@@ -4086,5 +4086,29 @@
   "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total.": {
     "es": "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total.",
     "en": "Wallet + real accounts. Demo and challenge accounts are not included in the total."
+  },
+  "Mis cuentas": {
+    "es": "Mis cuentas",
+    "en": "My accounts"
+  },
+  "Reales": {
+    "es": "Reales",
+    "en": "Real"
+  },
+  "Dinero tuyo": {
+    "es": "Dinero tuyo",
+    "en": "Your money"
+  },
+  "Práctica, no suma al total": {
+    "es": "Práctica, no suma al total",
+    "en": "Practice, not counted in the total"
+  },
+  "Activa": {
+    "es": "Activa",
+    "en": "Active"
+  },
+  "Demo y challenge": {
+    "es": "Demo y challenge",
+    "en": "Demo and challenge"
   }
 }

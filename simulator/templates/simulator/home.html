@@ -17,6 +17,35 @@
 .hx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bull); }
 .hx-top { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; margin-bottom: 14px; }
 @media (max-width: 900px) { .hx-top { grid-template-columns: 1fr; } }
+
+/* ─── Cuentas en tarjetas por grupo (Reales / Demo) ─── */
+.hx-accs { margin-bottom: 16px; }
+.hx-accs-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.hx-accs-title { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--text-primary); }
+.hx-accs .hx-real { display: block; text-align: right; background: none; border: 0; padding: 0; margin: 0; }
+.hx-accs .hx-real .hx-real-total { font-size: 1.9rem; }
+.hx-real-sub { font-size: .78rem; color: var(--muted-2); }
+.hx-accs > .hx-real-note { font-size: .72rem; color: var(--muted); margin: 4px 2px 0; }
+.hx-grp { margin-bottom: 12px; }
+.hx-grp-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.hx-grp-t { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.hx-grp-s { font-size: .78rem; color: var(--muted); }
+.hx-grp-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.hx-ac { display: flex; flex-direction: column; gap: 4px; width: 230px; box-sizing: border-box; padding: 14px 16px; border-radius: 16px;
+  border: 1px solid var(--border); background: var(--bg-card); text-decoration: none; color: var(--text); }
+.hx-ac:hover { border-color: rgba(255,215,0,.35); }
+.hx-ac.active { border-color: var(--gold); background: rgba(255,215,0,.06); }
+.hx-ac.dim .hx-ac-bal { color: var(--muted-2); }
+.hx-ac-top { display: flex; justify-content: space-between; align-items: center; min-height: 20px; }
+.hx-ac-on { display: inline-flex; align-items: center; gap: 6px; font-size: .72rem; color: var(--bull); }
+.hx-ac-id { font-size: .78rem; color: var(--muted); margin-top: 8px; }
+.hx-ac-bal { font-size: 1.5rem; font-weight: 700; color: var(--text-primary); }
+.hx-ac-new { align-items: center; justify-content: center; border-style: dashed; color: var(--muted); font-size: .85rem; font-weight: 600; min-height: 96px; }
+@media (max-width: 600px) { .hx-ac { width: 100%; } .hx-accs .hx-real { text-align: left; } }
+.type-ECN { background: rgba(155,89,182,.15); color: #9b59b6; }
+.type-DEMO { background: rgba(255,215,0,.1); color: var(--gold); }
+.type-STANDARD { background: rgba(52,152,219,.18); color: #3498db; }
+
 /* ─── Balance total real (wallet + cuentas reales; las demo no suman) ─── */
 .hx-real { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
   background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; margin-bottom: 14px; }
@@ -449,30 +478,41 @@
        open_positions_count, total_trades, performance_metrics). Solo presentación. -->
   <div class="hx-greet">{% ui "Welcome back," %} <span class="gold">{{ user.first_name|default:user.username }}</span></div>
 
-  {% if all_accounts %}
-  <div class="hx-accounts" aria-label="{% ui 'Cuenta activa:' %}">
-    {% for acc in all_accounts %}
-    <a href="{% url 'simulator:switch_account' acc.id %}?next={% url 'simulator:home' %}"
-       class="hx-acc {% if acc.id == account.id %}active{% endif %}">
-      {% if acc.id == account.id %}<span class="hx-dot"></span>{% endif %}
-      <span class="acc-pill-type type-{{ acc.account_type }}">{{ acc.account_type }}</span>
-      #{{ acc.id }} · {% if acc.tier %}{{ acc.tier }} — {% endif %}${{ acc.balance|floatformat:2 }}
-    </a>
-    {% endfor %}
-    <a href="{% url 'simulator:create_account' %}" class="hx-acc hx-acc-new">+ {% ui "Abrir cuenta" %}</a>
-  </div>
-  {% endif %}
-
-  {% if real_balance %}
-  <div class="hx-real" id="hx-real-balance">
-    <div>
-      <span class="hx-lbl">{% ui "Balance total real" %}</span>
-      <div class="hx-real-total">${{ real_balance.total|floatformat:2 }}</div>
+  {% if account_groups %}
+  <div class="hx-accs" aria-label="{% ui 'Cuenta activa:' %}">
+    <div class="hx-accs-head">
+      <h2 class="hx-accs-title">{% ui "Mis cuentas" %}</h2>
+      {% if real_balance %}
+      <div class="hx-real" id="hx-real-balance">
+        <span class="hx-lbl">{% ui "Balance total real" %}</span>
+        <div class="hx-real-total">${{ real_balance.total|floatformat:2 }}</div>
+        <div class="hx-real-sub">{% ui "Wallet" %} ${{ real_balance.wallet|floatformat:2 }}{% for r in real_balance.real_accounts %} · {{ r.type }} #{{ r.id }} ${{ r.balance|floatformat:2 }}{% endfor %}</div>
+      </div>
+      {% endif %}
     </div>
-    <div class="hx-real-parts">
-      <span>{% ui "Wallet" %}<b>${{ real_balance.wallet|floatformat:2 }}</b></span>
-      {% for r in real_balance.real_accounts %}<span>{{ r.type }} #{{ r.id }}<b>${{ r.balance|floatformat:2 }}</b></span>{% endfor %}
+    <div class="hx-grp">
+      <div class="hx-grp-h"><span class="hx-grp-t">{% ui "Reales" %}</span><span class="hx-grp-s">{% ui "Dinero tuyo" %}</span></div>
+      <div class="hx-grp-row">
+        {% for acc in account_groups.real %}<a href="{% url 'simulator:switch_account' acc.id %}?next={% url 'simulator:home' %}" class="hx-ac{% if acc.id == account.id %} active{% endif %}{% if dim %} dim{% endif %}">
+          <span class="hx-ac-top"><span class="acc-pill-type type-{{ acc.account_type }}">{{ acc.account_type }}</span>{% if acc.id == account.id %}<span class="hx-ac-on"><span class="hx-dot"></span>{% ui "Activa" %}</span>{% endif %}</span>
+          <span class="hx-ac-id">{% ui "Cuenta" %} #{{ acc.id }}{% if acc.tier %} · {{ acc.tier }}{% endif %}</span>
+          <span class="hx-ac-bal">${{ acc.balance|floatformat:"2g" }}</span>
+        </a>{% endfor %}
+        <a href="{% url 'simulator:create_account' %}" class="hx-ac hx-ac-new">+ {% ui "Abrir cuenta" %}</a>
+      </div>
     </div>
+    {% if account_groups.other %}
+    <div class="hx-grp">
+      <div class="hx-grp-h"><span class="hx-grp-t">{% if account_groups.other_label == "Demo" %}Demo{% else %}{% ui "Demo y challenge" %}{% endif %}</span><span class="hx-grp-s">{% ui "Práctica, no suma al total" %}</span></div>
+      <div class="hx-grp-row">
+        {% for acc in account_groups.other %}{% with dim=True %}<a href="{% url 'simulator:switch_account' acc.id %}?next={% url 'simulator:home' %}" class="hx-ac{% if acc.id == account.id %} active{% endif %}{% if dim %} dim{% endif %}">
+          <span class="hx-ac-top"><span class="acc-pill-type type-{{ acc.account_type }}">{{ acc.account_type }}</span>{% if acc.id == account.id %}<span class="hx-ac-on"><span class="hx-dot"></span>{% ui "Activa" %}</span>{% endif %}</span>
+          <span class="hx-ac-id">{% ui "Cuenta" %} #{{ acc.id }}{% if acc.tier %} · {{ acc.tier }}{% endif %}</span>
+          <span class="hx-ac-bal">${{ acc.balance|floatformat:2 }}</span>
+        </a>{% endwith %}{% endfor %}
+      </div>
+    </div>
+    {% endif %}
     <p class="hx-real-note">{% ui "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total." %}</p>
   </div>
   {% endif %}
