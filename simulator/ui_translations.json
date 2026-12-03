@@ -4110,5 +4110,37 @@
   "Demo y challenge": {
     "es": "Demo y challenge",
     "en": "Demo and challenge"
+  },
+  "Todas": {
+    "es": "Todas",
+    "en": "All"
+  },
+  "operaciones cerradas · acumulado": {
+    "es": "operaciones cerradas · acumulado",
+    "en": "closed trades · cumulative"
+  },
+  "Resultado acumulado": {
+    "es": "Resultado acumulado",
+    "en": "Cumulative result"
+  },
+  "ganadas": {
+    "es": "ganadas",
+    "en": "won"
+  },
+  "perdidas": {
+    "es": "perdidas",
+    "en": "lost"
+  },
+  "en total": {
+    "es": "en total",
+    "en": "in total"
+  },
+  "Entrada → Salida": {
+    "es": "Entrada → Salida",
+    "en": "Entry → Exit"
+  },
+  "Duración": {
+    "es": "Duración",
+    "en": "Duration"
   }
 }

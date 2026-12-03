@@ -23,24 +23,31 @@
 
   .hist-wrap { max-width:1200px; margin:0 auto; padding:24px 16px 48px; }
 
-  /* ── stat cards ── */
-  .stat-grid {
-    display:grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px,1fr));
-    gap:12px;
-    margin-bottom:28px;
-  }
-  .stat-card {
-    background:var(--surface);
-    border:1px solid var(--border);
-    border-radius:8px;
-    padding:16px;
-  }
-  .stat-card .lbl { font-size:.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
-  .stat-card .val { font-size:1.35rem; font-weight:700; color:var(--text-primary); }
-  .stat-card .val.pos { color:var(--bull); }
-  .stat-card .val.neg { color:var(--bear); }
-  .stat-card .val.gold { color:var(--gold); }
+  /* ── header + filtros ── */
+  .h-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  .h-sub { font-size:.8rem; color:var(--muted); }
+  .h-sub b { color:var(--gold); }
+  .h-filters { display:flex; gap:8px; flex-wrap:wrap; }
+  .h-pill { text-decoration:none; padding:7px 15px; border-radius:999px; font-size:.78rem; font-weight:600; border:1px solid var(--border); color:var(--muted); }
+  .h-pill:hover { color:var(--text-primary); }
+  .h-pill.on { background:var(--gold); border-color:var(--gold); color:#000; }
+
+  /* ── resumen ── */
+  .h-top { display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+  .h-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:18px 20px; }
+  .h-hero { flex:1.5 1 380px; min-width:0; }
+  .h-minis { flex:1 1 300px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .h-lbl { font-size:.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  .h-big { font-size:2.4rem; font-weight:800; line-height:1.15; margin-top:6px; }
+  .h-mid { font-size:1.6rem; font-weight:700; margin-top:6px; color:var(--text-primary); }
+  .h-note { font-size:.75rem; color:var(--muted); margin-top:2px; }
+  .h-bar { display:flex; height:8px; border-radius:4px; overflow:hidden; margin-top:12px; background:var(--border); }
+  .h-bar i { display:block; height:100%; }
+  .h-spark { margin-top:8px; }
+  .h-spark svg { width:100%; height:auto; display:block; }
+  .pos { color:var(--bull); }
+  .neg { color:var(--bear); }
+  .gold { color:var(--gold); }
 
   /* ── section title ── */
   .sect-title {
@@ -49,22 +56,27 @@
     margin:0 0 12px;
   }
 
-  /* ── table ── */
-  .tbl-wrap { overflow-x:auto; border-radius:8px; border:1px solid var(--border); margin-bottom:36px; }
-  table { width:100%; border-collapse:collapse; font-size:.8rem; }
+  /* ── tablas ── */
+  .tbl-wrap { overflow-x:auto; border-radius:16px; border:1px solid var(--border); background:var(--surface); margin-bottom:36px; }
+  table { width:100%; border-collapse:collapse; font-size:.82rem; }
   thead tr { background:var(--bg-card-2); }
-  thead th { padding:10px 12px; text-align:left; color:var(--muted); font-weight:600; font-size:.7rem; text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+  thead th { padding:11px 14px; text-align:left; color:var(--muted); font-weight:600; font-size:.7rem; text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+  thead th.r, tbody td.r { text-align:right; }
   tbody tr { border-top:1px solid var(--border); transition:background .12s; }
   tbody tr:hover { background:var(--surface-hover); }
-  tbody td { padding:9px 12px; color:var(--text-primary); white-space:nowrap; }
-
-  .side-buy  { color:var(--bull); font-weight:700; }
-  .side-sell { color:var(--bear); font-weight:700; }
+  tbody td { padding:11px 14px; color:var(--text-primary); white-space:nowrap; }
+  .sym { display:flex; align-items:center; gap:10px; font-weight:600; }
+  .sym-chip { width:32px; height:32px; border-radius:9px; background:var(--bg-card-2); color:var(--gold); font-size:.65rem; font-weight:700; display:inline-flex; align-items:center; justify-content:center; }
+  .side-pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:.68rem; font-weight:700; letter-spacing:.06em; }
+  .side-buy  { color:var(--bull); background:rgba(38,166,154,.14); }
+  .side-sell { color:var(--bear); background:rgba(239,83,80,.14); }
+  .arrow { color:var(--muted); padding:0 4px; }
+  .pnl-chip { display:inline-block; padding:4px 10px; border-radius:8px; font-weight:700; }
+  .pnl-chip.pos { background:rgba(38,166,154,.14); }
+  .pnl-chip.neg { background:rgba(239,83,80,.14); }
   .pnl-pos { color:var(--bull); font-weight:600; }
   .pnl-neg { color:var(--bear); font-weight:600; }
-
-  .row-win  { border-left:3px solid var(--bull); }
-  .row-loss { border-left:3px solid var(--bear); }
+  .mut { color:var(--muted); }
 
   /* ── ledger badges ── */
   .ev-badge {
@@ -81,7 +93,7 @@
   .empty-msg { text-align:center; padding:40px; color:var(--muted); font-size:.85rem; }
 
   @media (max-width:600px) {
-    .stat-card .val { font-size:1.1rem; }
+    .h-big { font-size:1.9rem; }
   }
 </style>
 {% endblock %}
@@ -89,90 +101,106 @@
 {% block content %}
 <div class="hist-wrap">
 
-  <!-- ── Stats overview ── -->
-  <div class="stat-grid">
-    <div class="stat-card">
-      <div class="lbl">{% ui "Total Trades" %}</div>
-      <div class="val gold">{{ total }}</div>
+  <!-- ── Header + filtro por símbolo ── -->
+  <div class="h-head">
+    <div class="h-sub">
+      {% ui "Balance" %} <b>${{ account.balance|floatformat:2 }}</b> · {% ui "Phase" %} {{ account.phase }}
     </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "Win Rate" %}</div>
-      <div class="val {% if win_rate >= 50 %}pos{% else %}neg{% endif %}">{{ win_rate }}%</div>
+    {% if symbols|length > 1 %}
+    <div class="h-filters">
+      <a class="h-pill {% if not selected_symbol %}on{% endif %}" href="{% url 'simulator:history' %}">{% ui "Todas" %}</a>
+      {% for s in symbols %}
+      <a class="h-pill {% if s == selected_symbol %}on{% endif %}" href="{% url 'simulator:history' %}?symbol={{ s|urlencode }}">{{ s }}</a>
+      {% endfor %}
     </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "W / L" %}</div>
-      <div class="val">
-        <span class="pnl-pos">{{ wins }}</span>
-        <span style="color:var(--muted)"> / </span>
-        <span class="pnl-neg">{{ losses }}</span>
+    {% endif %}
+  </div>
+
+  <!-- ── Resumen ── -->
+  <div class="h-top">
+    <div class="h-card h-hero">
+      <div class="h-lbl">{% ui "Net P&L" %}</div>
+      <div class="h-big {% if total_pnl >= 0 %}pos{% else %}neg{% endif %}">
+        {{ total_pnl_fmt }}
       </div>
-    </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "Net P&L" %}</div>
-      <div class="val {% if total_pnl >= 0 %}pos{% else %}neg{% endif %}">
-        {% if total_pnl >= 0 %}+{% endif %}${{ total_pnl|floatformat:2 }}
+      <div class="h-note">{{ total }} {% ui "operaciones cerradas · acumulado" %}</div>
+      {% if spark %}
+      <div class="h-spark">
+        <svg viewBox="0 0 {{ spark.w }} {{ spark.h }}" role="img" aria-label="{% ui 'Resultado acumulado' %}">
+          <defs>
+            <linearGradient id="hsg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="{% if spark.up %}#26a69a{% else %}#ef5350{% endif %}" stop-opacity=".25"/>
+              <stop offset="1" stop-color="{% if spark.up %}#26a69a{% else %}#ef5350{% endif %}" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <line x1="6" x2="{{ spark.w }}" y1="{{ spark.zero_y }}" y2="{{ spark.zero_y }}" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="4 5" style="color:var(--muted)"/>
+          <polygon points="{{ spark.area }}" fill="url(#hsg)"/>
+          <polyline points="{{ spark.line }}" fill="none" stroke="{% if spark.up %}#26a69a{% else %}#ef5350{% endif %}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="{{ spark.end_x }}" cy="{{ spark.end_y }}" r="5" fill="{% if spark.up %}#26a69a{% else %}#ef5350{% endif %}"/>
+        </svg>
       </div>
+      {% endif %}
     </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "Best Trade" %}</div>
-      <div class="val pos">+${{ best_trade|floatformat:2 }}</div>
-    </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "Worst Trade" %}</div>
-      <div class="val neg">${{ worst_trade|floatformat:2 }}</div>
-    </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "Balance" %}</div>
-      <div class="val gold">${{ account.balance|floatformat:2 }}</div>
-    </div>
-    <div class="stat-card">
-      <div class="lbl">{% ui "Phase" %}</div>
-      <div class="val" style="font-size:1rem;">{{ account.phase }}</div>
+
+    <div class="h-minis">
+      <div class="h-card">
+        <div class="h-lbl">{% ui "Win Rate" %}</div>
+        <div class="h-mid {% if win_rate >= 50 %}pos{% else %}neg{% endif %}">{{ win_rate }}%</div>
+        <div class="h-bar"><i style="width:{{ win_pct }}%;background:var(--bull)"></i><i style="width:{{ loss_pct }}%;background:var(--bear)"></i></div>
+        <div class="h-note" style="margin-top:6px">
+          <span class="pnl-pos">{{ wins }}</span> {% ui "ganadas" %} · <span class="pnl-neg">{{ losses }}</span> {% ui "perdidas" %}
+        </div>
+      </div>
+      <div class="h-card">
+        <div class="h-lbl">{% ui "Total Trades" %}</div>
+        <div class="h-mid gold">{{ total }}</div>
+        <div class="h-note">{% ui "en total" %}</div>
+      </div>
+      <div class="h-card">
+        <div class="h-lbl">{% ui "Best Trade" %}</div>
+        <div class="h-mid pos">{{ best_fmt }}</div>
+        {% if best_obj %}<div class="h-note">{{ best_obj.symbol }} · {{ best_obj.closed_at|date:"M d" }}</div>{% endif %}
+      </div>
+      <div class="h-card">
+        <div class="h-lbl">{% ui "Worst Trade" %}</div>
+        <div class="h-mid neg">{{ worst_fmt }}</div>
+        {% if worst_obj %}<div class="h-note">{{ worst_obj.symbol }} · {{ worst_obj.closed_at|date:"M d" }}</div>{% endif %}
+      </div>
     </div>
   </div>
 
   <!-- ── Closed Trades ── -->
   <p class="sect-title">{% ui "Closed Trades" %}</p>
   <div class="tbl-wrap">
-    {% if trades %}
+    {% if trade_rows %}
     <table>
       <thead>
         <tr>
-          <th>#</th>
           <th>{% ui "Symbol" %}</th>
           <th>{% ui "Side" %}</th>
-          <th>{% ui "Lots" %}</th>
-          <th>{% ui "Entry" %}</th>
-          <th>{% ui "Exit" %}</th>
-          <th>SL</th>
-          <th>TP</th>
-          <th>{% ui "P&L" %}</th>
-          <th>{% ui "Opened" %}</th>
-          <th>{% ui "Closed" %}</th>
+          <th class="r">{% ui "Lots" %}</th>
+          <th>{% ui "Entrada → Salida" %}</th>
+          <th class="r">{% ui "Duración" %}</th>
+          <th class="r">{% ui "Closed" %}</th>
+          <th class="r">{% ui "P&L" %}</th>
         </tr>
       </thead>
       <tbody>
-        {% for t in trades %}
-        <tr class="{% if t.profit_loss and t.profit_loss > 0 %}row-win{% else %}row-loss{% endif %}">
-          <td style="color:var(--muted)">{{ forloop.counter }}</td>
-          <td>{{ t.symbol }}</td>
-          <td class="{% if t.trade_type == 'BUY' %}side-buy{% else %}side-sell{% endif %}">{{ t.trade_type }}</td>
-          <td>{{ t.lot_size }}</td>
-          <td>{{ t.entry_price }}</td>
-          <td>{% if t.exit_price %}{{ t.exit_price }}{% else %}<span style="color:var(--muted)">—</span>{% endif %}</td>
-          <td>{% if t.stop_loss %}{{ t.stop_loss }}{% else %}<span style="color:var(--muted)">—</span>{% endif %}</td>
-          <td>{% if t.take_profit %}{{ t.take_profit }}{% else %}<span style="color:var(--muted)">—</span>{% endif %}</td>
-          <td class="{% if t.profit_loss and t.profit_loss > 0 %}pnl-pos{% else %}pnl-neg{% endif %}">
-            {% if t.profit_loss %}
-              {% if t.profit_loss > 0 %}+{% endif %}${{ t.profit_loss|floatformat:2 }}
-            {% else %}
-              <span style="color:var(--muted)">—</span>
-            {% endif %}
+        {% for r in trade_rows %}{% with t=r.t %}
+        <tr>
+          <td><div class="sym"><span class="sym-chip">{{ t.symbol|slice:":3" }}</span>{{ t.symbol }}</div></td>
+          <td><span class="side-pill {% if t.trade_type == 'BUY' %}side-buy{% else %}side-sell{% endif %}">{{ t.trade_type }}</span></td>
+          <td class="r mut">{{ t.lot_size|floatformat:"-2" }}</td>
+          <td>{{ r.entry }}<span class="arrow">→</span>{% if r.exit %}{{ r.exit }}{% else %}<span class="mut">—</span>{% endif %}</td>
+          <td class="r mut">{% if r.duration %}{{ r.duration }}{% else %}—{% endif %}</td>
+          <td class="r mut">{% if t.closed_at %}{{ t.closed_at|date:"M d, H:i" }}{% else %}{% ui "open" %}{% endif %}</td>
+          <td class="r">
+            {% if t.profit_loss is not None %}
+              <span class="pnl-chip {% if r.win %}pos{% else %}neg{% endif %}">{{ r.pnl }}</span>
+            {% else %}<span class="mut">—</span>{% endif %}
           </td>
-          <td>{{ t.opened_at|date:"M d, H:i" }}</td>
-          <td>{% if t.closed_at %}{{ t.closed_at|date:"M d, H:i" }}{% else %}<span style="color:var(--muted)">{% ui "open" %}</span>{% endif %}</td>
         </tr>
-        {% endfor %}
+        {% endwith %}{% endfor %}
       </tbody>
     </table>
     {% else %}
