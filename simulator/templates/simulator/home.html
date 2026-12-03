@@ -46,6 +46,39 @@
 .type-DEMO { background: rgba(255,215,0,.1); color: var(--gold); }
 .type-STANDARD { background: rgba(52,152,219,.18); color: #3498db; }
 
+/* ─── Wallet aparte + transferencia Desde → A ─── */
+.hx-flash { border-radius: 12px; padding: 10px 14px; font-size: .85rem; margin-bottom: 12px; }
+.hx-flash.ok  { background: rgba(38,166,154,.12); border: 1px solid rgba(38,166,154,.35); color: var(--bull); }
+.hx-flash.err { background: rgba(239,83,80,.10); border: 1px solid rgba(239,83,80,.35); color: var(--bear); }
+.hx-wal { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  background: var(--bg-card-2); border: 1px solid rgba(255,215,0,.28); border-radius: 16px; padding: 16px 20px; margin-bottom: 12px; }
+.hx-wal-left { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.hx-wal-amt { font-size: 1.9rem; font-weight: 800; color: var(--text-primary); line-height: 1.15; }
+.hx-wal-total { border-left: 1px solid var(--border); padding-left: 22px; }
+.hx-wal-total b { display: block; font-size: 1.15rem; color: var(--text-primary); }
+.hx-wal-btns { display: flex; gap: 8px; }
+.hx-btn { display: inline-block; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--border); background: transparent;
+  color: var(--text-primary); font-size: .82rem; font-weight: 600; text-decoration: none; cursor: pointer; font-family: inherit; }
+.hx-btn:hover { border-color: rgba(255,215,0,.45); }
+.hx-btn.gold { background: var(--gold); border-color: var(--gold); color: #000; }
+.hx-xfer { background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; margin-bottom: 16px; }
+.hx-xfer h3 { margin: 0 0 2px; font-size: 1rem; color: var(--text-primary); }
+.hx-xfer-sub { font-size: .78rem; color: var(--muted); margin-bottom: 14px; }
+.hx-xrow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: end; margin-bottom: 10px; }
+.hx-xrow .arrow { color: var(--muted); padding-bottom: 12px; }
+.hx-fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hx-fld label { font-size: .72rem; color: var(--muted); }
+.hx-fld select, .hx-fld input { background: var(--bg-app); color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 10px; padding: 11px 12px; font-size: .9rem; font-family: inherit; min-height: 44px; width: 100%; box-sizing: border-box; }
+.hx-fld select:focus, .hx-fld input:focus { outline: none; border-color: var(--gold); }
+.hx-fld input[readonly] { background: var(--bg-card); color: var(--muted-2); }
+.hx-fld input[type=number] { -moz-appearance: textfield; appearance: textfield; padding-right: 56px; }
+.hx-fld input[type=number]::-webkit-inner-spin-button, .hx-fld input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.hx-max { position: absolute; right: 10px; top: 28px; background: none; border: 0; color: var(--gold); font-size: .78rem; font-weight: 700; cursor: pointer; }
+.hx-xfoot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.hx-xnote { font-size: .78rem; color: var(--muted); }
+@media (max-width: 700px) { .hx-xrow { grid-template-columns: 1fr; } .hx-xrow .arrow { display: none; } .hx-wal-total { border-left: 0; padding-left: 0; } }
+
 /* ─── Balance total real (wallet + cuentas reales; las demo no suman) ─── */
 .hx-real { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
   background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; margin-bottom: 14px; }
@@ -480,16 +513,103 @@
 
   {% if account_groups %}
   <div class="hx-accs" aria-label="{% ui 'Cuenta activa:' %}">
-    <div class="hx-accs-head">
-      <h2 class="hx-accs-title">{% ui "Mis cuentas" %}</h2>
-      {% if real_balance %}
-      <div class="hx-real" id="hx-real-balance">
-        <span class="hx-lbl">{% ui "Balance total real" %}</span>
-        <div class="hx-real-total">${{ real_balance.total|floatformat:2 }}</div>
-        <div class="hx-real-sub">{% ui "Wallet" %} ${{ real_balance.wallet|floatformat:2 }}{% for r in real_balance.real_accounts %} · {{ r.type }} #{{ r.id }} ${{ r.balance|floatformat:2 }}{% endfor %}</div>
+    {% if acct_success %}<div class="hx-flash ok" role="status">{% ui acct_success %}</div>{% endif %}
+    {% if acct_error %}<div class="hx-flash err" role="alert">{% ui acct_error %}</div>{% endif %}
+
+    {% if real_balance %}
+    <div class="hx-wal" id="hx-real-balance">
+      <div class="hx-wal-left">
+        <div>
+          <span class="hx-lbl">{% ui "Balance de la wallet" %}</span>
+          <div class="hx-wal-amt">${{ real_balance.wallet|floatformat:2 }}</div>
+          <div class="hx-real-sub">{% ui "Disponible para mover o retirar" %}</div>
+        </div>
+        <div class="hx-wal-total">
+          <span class="hx-lbl">{% ui "Balance total real" %}</span>
+          <b class="hx-real-total">${{ real_balance.total|floatformat:2 }}</b>
+          <span class="hx-real-sub">{% ui "Wallet" %} ${{ real_balance.wallet|floatformat:2 }} + {% ui "Cuentas reales" %} ${{ real_balance.accounts_total|floatformat:2 }}</span>
+        </div>
       </div>
-      {% endif %}
+      <div class="hx-wal-btns">
+        <a class="hx-btn gold" href="{% url 'simulator:deposit' %}">{% ui "Depositar" %}</a>
+        <a class="hx-btn" href="{% url 'simulator:withdraw' %}">{% ui "Retirar" %}</a>
+      </div>
     </div>
+    {% endif %}
+
+    {% if transfer_options|length > 1 %}
+    <form class="hx-xfer" method="post" action="{% url 'simulator:transfer_funds' %}" id="hx-xfer">
+      {% csrf_token %}
+      <h3>{% ui "Transferir entre tus cuentas" %}</h3>
+      <div class="hx-xfer-sub">{% ui "Mueve dinero entre tu wallet y tus cuentas reales." %}</div>
+      <div class="hx-xrow">
+        <div class="hx-fld">
+          <label for="hx-from">{% ui "Desde" %}</label>
+          <select name="from" id="hx-from" required>
+            {% for o in transfer_options %}<option value="{{ o.value }}" data-balance="{{ o.balance|floatformat:2 }}" data-label="{{ o.label }}">{% if o.kind == "wallet" %}{% ui "Wallet" %}{% else %}{{ o.label }}{% endif %} · ${{ o.balance|floatformat:2 }}</option>{% endfor %}
+          </select>
+        </div>
+        <span class="arrow"><i class="fa-solid fa-arrow-right"></i></span>
+        <div class="hx-fld">
+          <label for="hx-to">{% ui "A" %}</label>
+          <select name="to" id="hx-to" required></select>
+        </div>
+      </div>
+      <div class="hx-xrow">
+        <div class="hx-fld" style="position:relative">
+          <label for="hx-amount">{% ui "Cantidad a enviar (USD)" %}</label>
+          <input type="number" name="amount" id="hx-amount" min="1" step="0.01" inputmode="decimal" placeholder="10.00" required>
+          <button type="button" class="hx-max" id="hx-max">{% ui "Máx" %}</button>
+        </div>
+        <span class="arrow"></span>
+        <div class="hx-fld">
+          <label for="hx-recv">{% ui "Recibirá" %}</label>
+          <input type="text" id="hx-recv" readonly tabindex="-1" value="$0.00">
+        </div>
+      </div>
+      <div class="hx-xfoot">
+        <span class="hx-xnote" id="hx-xnote"></span>
+        <button type="submit" class="hx-btn gold" style="padding:10px 28px">{% ui "Enviar" %}</button>
+      </div>
+    </form>
+    <script>
+    (function () {
+      var from = document.getElementById('hx-from'), to = document.getElementById('hx-to');
+      var amt = document.getElementById('hx-amount'), recv = document.getElementById('hx-recv');
+      var note = document.getElementById('hx-xnote'), mx = document.getElementById('hx-max');
+      if (!from || !to) return;
+      var opts = Array.prototype.map.call(from.options, function (o) {
+        return {value: o.value, text: o.text, bal: parseFloat(o.getAttribute('data-balance')) || 0, label: o.getAttribute('data-label')};
+      });
+      function money(n) { return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+      function find(v) { return opts.filter(function (o) { return o.value === v; })[0]; }
+      function fillTo() {
+        var cur = to.value, src = from.value, keep = false;
+        to.innerHTML = '';
+        opts.forEach(function (o) {
+          if (o.value === src) return;
+          if (src !== 'wallet' && o.value !== 'wallet') return;
+          var el = document.createElement('option'); el.value = o.value; el.textContent = o.text;
+          if (o.value === cur) { el.selected = true; keep = true; }
+          to.appendChild(el);
+        });
+        if (!keep && to.options.length) to.selectedIndex = 0;
+      }
+      function refresh() {
+        var a = parseFloat(amt.value); if (isNaN(a) || a < 0) a = 0;
+        recv.value = money(a);
+        var f = find(from.value), t = find(to.value);
+        if (f && t) note.textContent = f.label + ': ' + money(f.bal - a) + '  ·  ' + t.label + ': ' + money(t.bal + a);
+      }
+      from.addEventListener('change', function () { fillTo(); refresh(); });
+      to.addEventListener('change', refresh);
+      amt.addEventListener('input', refresh);
+      mx.addEventListener('click', function () { var f = find(from.value); if (f) { amt.value = f.bal.toFixed(2); refresh(); } });
+      fillTo(); refresh();
+    })();
+    </script>
+    {% endif %}
+
     <div class="hx-grp">
       <div class="hx-grp-h"><span class="hx-grp-t">{% ui "Reales" %}</span><span class="hx-grp-s">{% ui "Dinero tuyo" %}</span></div>
       <div class="hx-grp-row">

@@ -65,6 +65,7 @@ from .views import (
     create_account_view,
     fund_account_view,
     withdraw_account_view,
+    transfer_funds_view,
     # Staff operational panel
     ops_panel_view,
     # 2FA
@@ -171,6 +172,7 @@ urlpatterns = [
     path("trading/unlock/",                  trading_unlock_view, name="trading_unlock"),
 
     # Account switcher (legacy — session-based)
+    path("accounts/transfer/",                      transfer_funds_view,    name="transfer_funds"),
     path("accounts/switch/<int:account_id>/", switch_account_view, name="switch_account"),
 
     # History
