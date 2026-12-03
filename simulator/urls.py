@@ -4,7 +4,7 @@ from django.urls import path, reverse_lazy
 from .crm_views import crm_metrics_view
 from .ops_account_view import ops_account_detail_view
 from .trader_analysis_view import trader_analysis_view
-from . import investor_review_views, pamm_demo_views
+from . import investor_review_views, pamm_demo_views, pamm_owner_trials
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
 from . import session_security, passkey_login
@@ -128,6 +128,7 @@ urlpatterns = [
     path("pamm/adelanto/inversion/", pamm_demo_views.preview, {"page": "inversion"}, name="pamm_adelanto_inversion"),
     path("pamm/adelanto/master/", pamm_demo_views.preview, {"page": "master"}, name="pamm_adelanto_master"),
     path("pamm/adelanto/ops/", pamm_demo_views.preview, {"page": "ops"}, name="pamm_adelanto_ops_legacy"),
+    path("staff/ops/pamm/ensayos/", pamm_owner_trials.owner_trials, name="pamm_ensayos_titular"),
     path("staff/ops/pamm/adelanto/", pamm_demo_views.preview, {"page": "ops"}, name="pamm_adelanto_ops"),
     path("pamm/", pamm_demo_views.customer_screen, {"page": "explorar"}, name="pamm_explorar"),
     path("pamm/inversion/", pamm_demo_views.customer_screen, {"page": "inversion"}, name="pamm_inversion"),
