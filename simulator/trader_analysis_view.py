@@ -90,6 +90,26 @@ def build_charts(a, funds, lang):
     }
 
 
+def build_gauges(a):
+    """Three dial values: win rate, max drawdown (% of peak) and profit factor."""
+    gross_win = sum((p["profit"] for p in a["points"] if p["profit"] > 0), ZERO)
+    gross_loss = -sum((p["profit"] for p in a["points"] if p["profit"] < 0), ZERO)
+    if gross_loss > 0:
+        pf = gross_win / gross_loss
+    else:
+        pf = None
+    dd_pct = a["drawdown"]["pct"]
+    return {
+        "win": sc.gauge(a["win_rate"]),
+        "dd": sc.gauge(dd_pct if dd_pct is not None else 0),
+        "dd_pct": dd_pct,
+        "pf": sc.gauge(min(float(pf), 2.0) / 2 * 100) if pf is not None else sc.gauge(100 if gross_win > 0 else 0),
+        "pf_value": pf,
+        "gross_win": gross_win,
+        "gross_loss": gross_loss,
+    }
+
+
 @login_required
 def trader_analysis_view(request):
     from .views import _resolve_account  # lazy: views is a large module
@@ -115,6 +135,7 @@ def trader_analysis_view(request):
         "periods": periods,
         "funds": funds,
         "charts": build_charts(a, funds, lang),
+        "gauges": build_gauges(a),
         "bars_weekday": _bars(weekday_rows),
         "bars_hour": _bars(a["by_hour"]),
         "active_section": "analysis_pro",

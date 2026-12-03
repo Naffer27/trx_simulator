@@ -102,3 +102,25 @@ class WideChartTests(SimpleTestCase):
         self.assertEqual(a["right"], 1100 - sc.RIGHT)
         b = sc.bubbles([{"weekday": 0, "hour": 1, "n": 1, "profit": D("1")}], ["L"] * 7, w=1100)
         self.assertEqual(b["w"], 1100)
+
+
+class DarkStyleHelpersTests(SimpleTestCase):
+    def test_gauge_clamps_and_scales(self):
+        g = sc.gauge(50)
+        self.assertAlmostEqual(g["value"], g["track"] / 2, places=0)
+        self.assertEqual(sc.gauge(250)["pct"], 100.0)
+        self.assertEqual(sc.gauge(-5)["value"], 0)
+
+    def test_area_marks_peak_trough_and_zone(self):
+        ch = sc.area([21, 27, 20, 3], ["a", "b"], baseline=21)
+        self.assertEqual(ch["peak"]["value"], "27.00")
+        self.assertEqual(ch["trough"]["value"], "3.00")
+        self.assertEqual(ch["trough"]["drop"], "24.00")
+        self.assertGreater(ch["zone"]["w"], 0)
+        self.assertEqual(len(ch["dots"]), 3)
+        self.assertTrue(ch["curve"].startswith("M"))
+
+    def test_area_without_drop_has_no_trough(self):
+        ch = sc.area([1, 2, 3])
+        self.assertIsNone(ch["trough"])
+        self.assertIsNone(ch["zone"])

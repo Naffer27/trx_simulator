@@ -3,6 +3,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -103,7 +104,7 @@ class TraderAnalysisChartsTests(TestCase):
                     "scatter", "bubbles"):
             self.assertIsNotNone(ch[key], key)
         html = r.content.decode()
-        self.assertIn("<polygon", html)      # area chart
+        self.assertIn("taArea", html)      # area chart
         self.assertIn("stroke-dasharray", html)  # donut slices
         self.assertIn("<circle", html)       # scatter / bubbles
 
@@ -134,3 +135,28 @@ class TraderAnalysisChartsTests(TestCase):
         r = self.client.get(URL)
         labels = [p["label"] for p in r.context["periods"]]
         self.assertEqual(labels, ["Total", "Day", "Week", "Month", "Quarter", "Year"])
+
+
+class TraderAnalysisGaugesTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.acc = make_account(self.user, account_type="STANDARD", tier=None, balance=D("85"))
+        TradingAccount.objects.filter(pk=self.acc.pk).update(initial_balance=D("100"))
+        _closed(self.acc, "10", hours_ago=5)
+        _closed(self.acc, "-4", hours_ago=3)
+        _closed(self.acc, "-1", hours_ago=2)
+
+    def test_gauges_in_context_and_page(self):
+        self.client.force_login(self.user)
+        r = self.client.get(URL)
+        g = r.context["gauges"]
+        self.assertEqual(g["gross_win"], D("10"))
+        self.assertEqual(g["gross_loss"], D("5"))
+        self.assertEqual(g["pf_value"], D("2"))
+        self.assertContains(r, "ta-gauge")
+        self.assertContains(r, "Factor de beneficio")
+
+    def test_gauges_english(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(URL), "Profit factor")

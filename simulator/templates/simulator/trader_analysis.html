@@ -6,8 +6,17 @@
 
 {% block extra_head %}
 <style>
-  body { background: var(--bg-app) !important; }
-  .ta-wrap { max-width:1200px; margin:0 auto; padding:24px 16px 48px; }
+  .ta-wrap { --surface:#12161c; --border:#222a35; --muted:#9aa4b2; --text-primary:#f3f5f7; --bull:#2dd4bf; --bear:#ff6b6b; --gold:#f5c815;
+    max-width:1240px; margin:0 auto; padding:28px 24px 48px; background:#0b0d10; color:#f3f5f7; border-radius:20px; }
+  .ta-wrap .ta-card, .ta-wrap .ta-panel { border-radius:16px; }
+  .ta-gauges { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; margin-bottom:16px; }
+  .ta-gauge { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:20px; display:flex; flex-direction:column; align-items:center; }
+  .ta-gauge svg { width:100%; max-width:190px; height:auto; }
+  .ta-gauge .sub { font-size:.8rem; color:var(--muted); text-align:center; margin-top:2px; }
+  .ta-gauge .gv { fill:#f3f5f7; font-size:30px; font-weight:700; }
+  .ta-gauge .gl2 { font-size:.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:.12em; margin-top:-6px; }
+  .ta-gauge .gt { fill:none; stroke:#222a35; stroke-width:11; stroke-linecap:round; }
+  .ta-gauge .gk { fill:none; stroke-width:11; stroke-linecap:round; }
   .ta-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; margin-bottom:24px; }
   .ta-card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; }
   .ta-card .lbl { font-size:.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
@@ -33,9 +42,9 @@
   .ta-chart .z { stroke:var(--muted); stroke-width:1; }
   .ta-chart .ax { fill:var(--muted); font-size:11px; }
   .ta-chart .bp { fill:var(--bull); } .ta-chart .bn { fill:var(--bear); }
-  .ta-chart .ar { fill:var(--gold); fill-opacity:.22; }
+  .ta-chart rect.bp, .ta-chart rect.bn { rx:10px; }
   .ta-chart .ln { fill:none; stroke:var(--gold); stroke-width:2; }
-  .ta-chart .bl { stroke:#e0524a; stroke-width:2; }
+  .ta-chart .bl { stroke:#9aa4b2; stroke-opacity:.6; stroke-width:1.5; }
   .ta-chart .zg { fill:rgba(70,150,47,.08); } .ta-chart .zr { fill:rgba(204,74,40,.08); }
   .ta-donut { display:grid; grid-template-columns:minmax(150px,200px) 1fr; gap:16px; align-items:center; }
   .ta-legend { list-style:none; margin:0; padding:0; font-size:.8rem; }
@@ -59,6 +68,33 @@
     <div class="ta-card"><div class="lbl">{% ui "Drawdown máximo" %}</div><div class="val ta-neg">{{ a.drawdown.abs|floatformat:2 }}{% if a.drawdown.pct is not None %} <span style="font-size:.85rem">({{ a.drawdown.pct|floatformat:1 }}%)</span>{% endif %}</div></div>
     <div class="ta-card"><div class="lbl">{% ui "Duración media" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg }}</div></div>
   </div>
+
+  {% if a.closed_count %}
+  <div class="ta-gauges">
+    <div class="ta-gauge">
+      <svg viewBox="0 0 140 140" role="img" aria-label="{% ui "Tasa de acierto" %}"><defs><linearGradient id="gg1" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#5eead4"/></linearGradient></defs>
+        <g transform="rotate(135 70 70)"><circle class="gt" cx="70" cy="70" r="{{ gauges.win.r }}" stroke-dasharray="{{ gauges.win.track }} {{ gauges.win.circ }}"/><circle class="gk" cx="70" cy="70" r="{{ gauges.win.r }}" stroke="url(#gg1)" stroke-dasharray="{{ gauges.win.value }} {{ gauges.win.circ }}"/></g>
+        <text class="gv" x="70" y="82" text-anchor="middle">{{ a.win_rate|floatformat:0 }}%</text></svg>
+      <div class="gl2">{% ui "Tasa de acierto" %}</div>
+      <div class="sub">{{ a.wins }} / {{ a.closed_count }} {% ui "Operaciones" %}</div>
+    </div>
+    <div class="ta-gauge">
+      <svg viewBox="0 0 140 140" role="img" aria-label="Drawdown"><defs><linearGradient id="gg2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#f5c815"/><stop offset="1" stop-color="#ff4d4d"/></linearGradient></defs>
+        <g transform="rotate(135 70 70)"><circle class="gt" cx="70" cy="70" r="{{ gauges.dd.r }}" stroke-dasharray="{{ gauges.dd.track }} {{ gauges.dd.circ }}"/><circle class="gk" cx="70" cy="70" r="{{ gauges.dd.r }}" stroke="url(#gg2)" stroke-dasharray="{{ gauges.dd.value }} {{ gauges.dd.circ }}"/></g>
+        <text class="gv" x="70" y="82" text-anchor="middle">{% if gauges.dd_pct is not None %}{{ gauges.dd_pct|floatformat:0 }}%{% else %}—{% endif %}</text></svg>
+      <div class="gl2">DRAWDOWN</div>
+      <div class="sub">−${{ a.drawdown.abs|floatformat:2 }}</div>
+    </div>
+    <div class="ta-gauge">
+      <svg viewBox="0 0 140 140" role="img" aria-label="{% ui "Factor de beneficio" %}"><defs><linearGradient id="gg3" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#f5c815"/><stop offset="1" stop-color="#fde68a"/></linearGradient></defs>
+        <g transform="rotate(135 70 70)"><circle class="gt" cx="70" cy="70" r="{{ gauges.pf.r }}" stroke-dasharray="{{ gauges.pf.track }} {{ gauges.pf.circ }}"/><circle class="gk" cx="70" cy="70" r="{{ gauges.pf.r }}" stroke="url(#gg3)" stroke-dasharray="{{ gauges.pf.value }} {{ gauges.pf.circ }}"/></g>
+        <text class="gv" x="70" y="82" text-anchor="middle">{% if gauges.pf_value is not None %}{{ gauges.pf_value|floatformat:2 }}{% else %}—{% endif %}</text></svg>
+      <div class="gl2">{% ui "Factor de beneficio" %}</div>
+      <div class="sub">${{ gauges.gross_win|floatformat:2 }} / ${{ gauges.gross_loss|floatformat:2 }}</div>
+    </div>
+  </div>
+
+  {% endif %}
 
   {% if not a.closed_count %}
   <div class="ta-panel ta-empty">{% ui "Aún no tienes operaciones cerradas. Cuando cierres operaciones verás aquí tu análisis." %}</div>

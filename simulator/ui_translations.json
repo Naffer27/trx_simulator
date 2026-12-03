@@ -4062,5 +4062,17 @@
   "Balance reconstruido con tus operaciones cerradas, en orden de cierre.": {
     "es": "Balance reconstruido con tus operaciones cerradas, en orden de cierre.",
     "en": "Balance rebuilt from your closed trades, in closing order."
+  },
+  "Máximo": {
+    "es": "Máximo",
+    "en": "Peak"
+  },
+  "Caída": {
+    "es": "Caída",
+    "en": "Drop"
+  },
+  "Factor de beneficio": {
+    "es": "Factor de beneficio",
+    "en": "Profit factor"
   }
 }

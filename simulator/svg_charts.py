@@ -101,6 +101,28 @@ def donut(items, r=70):
     return {"r": r, "circ": round(circ, 2), "slices": slices, "total": f"{total:g}"}
 
 
+def _smooth(pts):
+    """Catmull-Rom -> cubic bezier path through pts [(x, y)]."""
+    d = f"M{pts[0][0]:.1f},{pts[0][1]:.1f}"
+    for i in range(len(pts) - 1):
+        p0 = pts[i - 1] if i else pts[i]
+        p1, p2 = pts[i], pts[i + 1]
+        p3 = pts[i + 2] if i + 2 < len(pts) else p2
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
+        d += f" C{c1[0]:.1f},{c1[1]:.1f} {c2[0]:.1f},{c2[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}"
+    return d
+
+
+def gauge(pct, r=56):
+    """270-degree gauge. pct 0-100 -> dash lengths for track and value arcs."""
+    pct = max(0.0, min(100.0, _f(pct)))
+    circ = 2 * math.pi * r
+    arc = circ * 0.75
+    return {"r": r, "circ": round(circ, 1), "track": round(arc, 1),
+            "value": round(arc * pct / 100, 1), "pct": round(pct, 1)}
+
+
 def area(values, labels=None, baseline=None, w=W):
     """Area/line chart for a series. Returns polyline/area points + axes."""
     vals = [_f(v) for v in values]
@@ -116,7 +138,21 @@ def area(values, labels=None, baseline=None, w=W):
     line = " ".join(f"{x:.1f},{yy:.1f}" for x, yy in pts)
     floor_y = y(ticks[0])
     poly = f"{pts[0][0]:.1f},{floor_y:.1f} {line} {pts[-1][0]:.1f},{floor_y:.1f}"
+    curve = _smooth(pts)
+    ip = max(range(len(vals)), key=lambda i: vals[i])
+    # deepest point after the peak (max drawdown trough); same peak if none lower
+    it = min(range(ip, len(vals)), key=lambda i: vals[i])
+    drop = vals[ip] - vals[it]
     return {"w": w, "h": H, "left": LEFT, "right": w - RIGHT, "line": line, "area": poly,
+            "curve": curve,
+            "area_curve": f"{curve} L{pts[-1][0]:.1f},{floor_y:.1f} L{pts[0][0]:.1f},{floor_y:.1f} Z",
+            "floor_y": round(floor_y, 1),
+            "dots": [{"cx": round(x, 1), "cy": round(yy, 1), "up": i == 0 or vals[i] >= vals[i - 1]}
+                     for i, (x, yy) in enumerate(pts) if i > 0],
+            "peak": {"x": round(pts[ip][0], 1), "y": round(pts[ip][1], 1), "value": f"{vals[ip]:,.2f}"},
+            "trough": {"x": round(pts[it][0], 1), "y": round(pts[it][1], 1),
+                       "value": f"{vals[it]:,.2f}", "drop": f"{drop:,.2f}"} if drop > 0 else None,
+            "zone": {"x": round(pts[ip][0], 1), "w": round(pts[it][0] - pts[ip][0], 1)} if drop > 0 and it > ip else None,
             "baseline_y": round(y(_f(baseline)), 1) if baseline is not None else None,
             "ticks": [{"y": round(y(t), 1), "label": fmt(t, step)} for t in ticks],
             "x_labels": labels or []}
