@@ -641,7 +641,7 @@ tr:hover td { background:#fafaf7; }
         {% for a in scoped_accounts %}
         <tr>
           <td>{{ a.user__username|default:"—" }}</td>
-          <td>#{{ a.pk }}</td>
+          <td><a href="{% url 'simulator:ops_account_detail' a.pk %}?account_scope={{ account_scope }}">#{{ a.pk }}</a></td>
           <td>{{ a.account_type }}</td>
           <td>{{ a.balance|floatformat:2 }}</td>
           <td>{{ a.currency }}</td>

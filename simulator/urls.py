@@ -2,6 +2,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from .crm_views import crm_metrics_view
+from .ops_account_view import ops_account_detail_view
 from . import investor_review_views, pamm_demo_views
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
@@ -204,6 +205,7 @@ urlpatterns = [
 
     # ── Staff Operational Panel ──────────────────────────────────────────────
     path("staff/ops/", ops_panel_view, name="ops_panel"),
+    path("staff/ops/account/<int:account_id>/", ops_account_detail_view, name="ops_account_detail"),
     path("staff/metrics/", crm_metrics_view, name="crm_metrics"),
     path("review/", investor_review_views.review_dashboard, name="investor_review"),
     path("review/login/", investor_review_views.review_login, name="investor_review_login"),

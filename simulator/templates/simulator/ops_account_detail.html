@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cuenta #{{ account.pk }} — Análisis</title>
+<style>
+:root { color-scheme:light; --bg:#f6f6f2; --panel:#fff; --line:#e6e6e0; --text:#171717; --muted:#6e6e64; --gold:#f5c815; --ok:#1b7f3b; --err:#b3261e; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+a { color:inherit; }
+header { background:#101111; color:#fff; border-bottom:3px solid var(--gold); padding:18px max(24px,calc((100vw - 1200px)/2)); }
+header a { color:var(--gold); text-decoration:none; font-size:13px; }
+header h1 { font-size:20px; margin-top:6px; }
+main { max-width:1200px; margin:0 auto; padding:24px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:20px; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+.card .l { font-size:12px; color:var(--muted); }
+.card .v { font-size:22px; font-weight:700; }
+.pos { color:var(--ok); } .neg { color:var(--err); }
+h2 { font-size:15px; margin:22px 0 8px; }
+table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); font-size:13px; }
+th { background:#fafaf7; color:var(--muted); font-weight:600; }
+.scroll { overflow-x:auto; }
+.note { color:var(--muted); font-size:12px; margin:4px 0 8px; }
+svg { width:100%; height:auto; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+</style>
+</head>
+<body>
+<header>
+  <a href="{% url 'simulator:ops_panel' %}{% if scope %}?account_scope={{ scope }}{% endif %}">← Volver al Ops</a>
+  <h1>Cuenta #{{ account.pk }} · {{ username }} · {{ account.account_type }}</h1>
+</header>
+<main>
+  <div class="grid">
+    <div class="card"><div class="l">Saldo</div><div class="v">{{ account.balance|floatformat:2 }} {{ account.currency }}</div></div>
+    <div class="card"><div class="l">Equity guardada</div><div class="v">{{ account.equity|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Apalancamiento</div><div class="v">1:{{ account.leverage }}</div></div>
+    <div class="card"><div class="l">Creada</div><div class="v" style="font-size:16px">{{ account.created_at|date:"Y-m-d H:i" }}</div></div>
+    <div class="card"><div class="l">Posiciones abiertas</div><div class="v">{{ open_positions|length }}</div></div>
+  </div>
+
+  <h2>Rendimiento (operaciones cerradas)</h2>
+  <div class="grid">
+    <div class="card"><div class="l">Operaciones cerradas</div><div class="v">{{ a.closed_count }}</div></div>
+    <div class="card"><div class="l">Ganadoras / Perdedoras</div><div class="v">{{ a.wins }} / {{ a.losses }}</div></div>
+    <div class="card"><div class="l">Tasa de acierto</div><div class="v">{{ a.win_rate|floatformat:1 }}%</div></div>
+    <div class="card"><div class="l">Beneficio total</div><div class="v {% if a.total_profit >= 0 %}pos{% else %}neg{% endif %}">{{ a.total_profit|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Promedio por operación</div><div class="v">{{ a.average_profit|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Mejor / Peor</div><div class="v" style="font-size:16px">{{ a.best|floatformat:2 }} / {{ a.worst|floatformat:2 }}</div></div>
+  </div>
+
+  {% if curve_points %}
+  <h2>Beneficio acumulado</h2>
+  <p class="note">Suma de resultados de operaciones cerradas, en orden de cierre.</p>
+  <svg viewBox="0 0 640 160" role="img" aria-label="Beneficio acumulado"><polyline fill="none" stroke="#101111" stroke-width="2" points="{{ curve_points }}"/></svg>
+  {% endif %}
+
+  {% if a.closed_count %}
+  <h2>Por mercado</h2>
+  <div class="scroll"><table><tr><th>Mercado</th><th>Operaciones</th><th>Acierto</th><th>Beneficio</th></tr>
+    {% for r in a.by_symbol %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
+  </table></div>
+
+  <h2>Compra / Venta</h2>
+  <div class="scroll"><table><tr><th>Lado</th><th>Operaciones</th><th>Acierto</th><th>Beneficio</th></tr>
+    {% for r in a.by_side %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
+  </table></div>
+
+  <h2>Por día de la semana (cierre)</h2>
+  <div class="scroll"><table><tr><th>Día</th><th>Operaciones</th><th>Acierto</th><th>Beneficio</th></tr>
+    {% for r in a.by_weekday %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
+  </table></div>
+  {% else %}
+  <p class="note">Esta cuenta aún no tiene operaciones cerradas.</p>
+  {% endif %}
+
+  <h2>Posiciones abiertas ({{ open_positions|length }})</h2>
+  {% if open_positions %}
+  <div class="scroll"><table><tr><th>Símbolo</th><th>Lado</th><th>Cantidad</th><th>Precio medio</th><th>SL</th><th>TP</th></tr>
+    {% for p in open_positions %}<tr><td>{{ p.symbol }}</td><td>{{ p.side }}</td><td>{{ p.qty }}</td><td>{{ p.avg_price }}</td><td>{{ p.sl|default_if_none:"—" }}</td><td>{{ p.tp|default_if_none:"—" }}</td></tr>{% endfor %}
+  </table></div>
+  {% else %}<p class="note">Sin posiciones abiertas.</p>{% endif %}
+
+  {% if a.recent %}
+  <h2>Últimas operaciones cerradas (hasta 50)</h2>
+  <div class="scroll"><table><tr><th>Cierre</th><th>Símbolo</th><th>Lado</th><th>Lote</th><th>Entrada</th><th>Salida</th><th>Resultado</th></tr>
+    {% for t in a.recent %}<tr><td>{{ t.closed_at|date:"Y-m-d H:i" }}</td><td>{{ t.symbol }}</td><td>{{ t.trade_type }}</td><td>{{ t.lot_size }}</td><td>{{ t.entry_price }}</td><td>{{ t.exit_price|default_if_none:"—" }}</td><td class="{% if t.profit_loss and t.profit_loss >= 0 %}pos{% else %}neg{% endif %}">{{ t.profit_loss|default_if_none:"—" }}</td></tr>{% endfor %}
+  </table></div>
+  {% endif %}
+  <p class="note" style="margin-top:20px">Vista de solo lectura. No modifica saldos, operaciones ni el libro contable.</p>
+</main>
+</body>
+</html>
