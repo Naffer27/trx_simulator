@@ -23,13 +23,42 @@
                  padding: 12px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
   .error { color: #F6465D; font-size: 13px; margin-bottom: 12px; }
   .hint { color: #5F6672; font-size: 12px; margin-top: 16px; }
+  .resend { background: none; color: #8A94A6; font-size: 13px; font-weight: 400; margin-top: 12px; text-decoration: underline; }
   .back { display: inline-block; margin-top: 14px; color: #8A94A6; font-size: 13px; }
 </style>
 </head>
 <body>
 <div class="card">
   <div class="brand"><span class="logo">MB</span><span class="brand-name">Charts</span></div>
-  {% if need_setup %}
+  {% if email_mode %}
+    {% if pending %}
+      {% if ui_lang == 'en' %}<h1>📧 Check your email</h1>
+      <div class="sub">We sent a 6-digit code to {{ masked }}. Enter it to open MB Charts. It expires in 10 minutes.</div>{% else %}<h1>📧 Revisa tu correo</h1>
+      <div class="sub">Enviamos un código de 6 dígitos a {{ masked }}. Ingrésalo para entrar a MB Charts. Vence en 10 minutos.</div>{% endif %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="verify">
+        <input type="text" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" autofocus>
+        {% if error %}<div class="error">{% ui error %}</div>{% endif %}
+        <button type="submit">{% if ui_lang == 'en' %}Open MB Charts{% else %}Entrar a MB Charts{% endif %}</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="send">
+        <button type="submit" class="resend">{% if ui_lang == 'en' %}Send a new code{% else %}Enviar un código nuevo{% endif %}</button>
+      </form>
+    {% else %}
+      {% if ui_lang == 'en' %}<h1>🔐 Open MB Charts</h1>
+      <div class="sub">We will send a confirmation code to {{ masked }}.</div>{% else %}<h1>🔐 Entrar a MB Charts</h1>
+      <div class="sub">Te enviaremos un código de confirmación a {{ masked }}.</div>{% endif %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="send">
+        {% if error %}<div class="error">{% ui error %}</div>{% endif %}
+        <button type="submit">{% if ui_lang == 'en' %}Send me the code{% else %}Enviarme el código{% endif %}</button>
+      </form>
+    {% endif %}
+  {% elif need_setup %}
     {% if ui_lang == 'en' %}<h1>Enable Authy to trade</h1>
     <div class="sub">For security, MB Charts requires two-step verification. Enable it once and come back.</div>
     <a class="btn" href="{% url 'simulator:totp_setup' %}">Enable Authy</a>{% else %}<h1>Activa Authy para operar</h1>

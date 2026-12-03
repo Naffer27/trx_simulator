@@ -15,6 +15,7 @@ login_* del modelo son solo del login y aquí no se escriben. Un código ya usad
 import os
 import re
 import sys
+import time
 from functools import wraps
 from importlib import import_module
 
@@ -31,6 +32,9 @@ from django.views.decorators.http import require_http_methods
 
 SESSION_KEY = "trading_unlocked_uid"
 NEXT_KEY = "trading_unlock_next"
+# CHARTS-EMAIL-CODE DIC-2026: marcas de tiempo del desbloqueo por correo.
+AT_KEY = "trading_unlocked_at"
+SEEN_KEY = "trading_last_seen"
 
 
 def _in_test_run() -> bool:
@@ -39,7 +43,7 @@ def _in_test_run() -> bool:
     return len(sys.argv) > 1 and sys.argv[1] == "test"
 
 
-def enabled() -> bool:
+def _tfa_enabled() -> bool:
     value = getattr(settings, "TRADING_2FA_REQUIRED", None)
     if value is None:
         if _in_test_run():
@@ -48,15 +52,68 @@ def enabled() -> bool:
     return bool(value)
 
 
+def email_mode() -> bool:
+    """CHARTS-EMAIL-CODE DIC-2026 (Owner): código por correo en vez de Authy.
+    Apagado por defecto (TRADING_EMAIL_CODE=true para encender)."""
+    value = getattr(settings, "TRADING_EMAIL_CODE", None)
+    if value is None:
+        if _in_test_run():
+            return False
+        value = os.getenv("TRADING_EMAIL_CODE", "false").strip().lower() == "true"
+    return bool(value)
+
+
+def enabled() -> bool:
+    return _tfa_enabled() or email_mode()
+
+
+def _seconds(name: str, default: int) -> int:
+    value = getattr(settings, name, None)
+    if value is None and not _in_test_run():
+        value = os.getenv(name)
+    try:
+        return max(60, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def idle_seconds() -> int:
+    return _seconds("TRADING_IDLE_SECONDS", 7200)    # 2 h sin entrar al panel
+
+
+def max_seconds() -> int:
+    return _seconds("TRADING_MAX_SECONDS", 43200)    # tope de 12 h
+
+
 def is_unlocked(request) -> bool:
-    return str(request.session.get(SESSION_KEY, "")) == str(request.user.pk)
+    if str(request.session.get(SESSION_KEY, "")) != str(request.user.pk):
+        return False
+    if not email_mode():
+        return True
+    # Modo correo: vence por inactividad y por tope. Solo se revisa al abrir el
+    # panel; un gráfico ya abierto (WebSocket) nunca se corta por esto.
+    at, seen = request.session.get(AT_KEY), request.session.get(SEEN_KEY)
+    if at is None or seen is None:
+        return False
+    now = time.time()
+    return (now - seen) < idle_seconds() and (now - at) < max_seconds()
+
+
+def _touch(request) -> None:
+    now = time.time()
+    if now - float(request.session.get(SEEN_KEY, 0)) > 60:
+        request.session[SEEN_KEY] = now
 
 
 def require_trading_unlock(view_fn):
     """Envuelve las vistas del panel. Con el interruptor apagado no hace nada."""
     @wraps(view_fn)
     def wrapper(request, *args, **kwargs):
-        if not enabled() or not request.user.is_authenticated or is_unlocked(request):
+        if not enabled() or not request.user.is_authenticated:
+            return view_fn(request, *args, **kwargs)
+        if is_unlocked(request):
+            if email_mode():
+                _touch(request)
             return view_fn(request, *args, **kwargs)
         request.session[NEXT_KEY] = request.get_full_path()
         return redirect("simulator:trading_unlock")
@@ -71,6 +128,30 @@ def _safe_next(request) -> str:
     return nxt
 
 
+def _email_unlock(request):
+    """CHARTS-EMAIL-CODE DIC-2026: pantalla de código por correo."""
+    from . import email_unlock as eu
+
+    user, error, status = request.user, None, 200
+    if request.method == "POST":
+        if request.POST.get("action") == "send":
+            ok, error = eu.send_code(user)
+            status = 400 if error else 200
+        else:
+            ok, error = eu.verify_code(user, request.POST.get("code", ""))
+            if ok:
+                now = time.time()
+                request.session[SESSION_KEY] = user.pk
+                request.session[AT_KEY] = now
+                request.session[SEEN_KEY] = now
+                request.session.modified = True
+                return redirect(_safe_next(request))
+            status = 429 if eu.is_locked(user) else 400
+    ctx = {"email_mode": True, "pending": eu.has_pending(user),
+           "masked": eu.mask_email(user.email), "error": error}
+    return render(request, "simulator/trading_unlock.html", ctx, status=status)
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -80,6 +161,8 @@ def trading_unlock_view(request):
 
     if not enabled() or is_unlocked(request):
         return redirect(_safe_next(request))
+    if email_mode():
+        return _email_unlock(request)
 
     device = TOTPDevice.objects.filter(user=request.user, confirmed=True).first()
     if not device:
