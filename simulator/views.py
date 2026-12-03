@@ -50,6 +50,7 @@ from .observability import security_log, get_client_ip
 from .ratelimit import rate_limit
 from .services.history import closed_trades_for_account
 from . import history_summary as _hs
+from . import dashboard_transfer as _dt
 from .funded_payouts import handle_internal_payout_webhook
 from .two_factor import staff_require_2fa, totp_session_verified
 from .address_validators import ASSET_NETWORK_BY_CURRENCY, CURRENCY_BY_ASSET_NETWORK
@@ -1039,6 +1040,9 @@ def home_view(request):
         'wallet_available': wallet.available_balance,
         'real_balance': _build_real_balance(wallet.available_balance, all_accounts),
         'account_groups': _group_accounts(all_accounts),
+        'transfer_options': _dt.transfer_options(wallet.available_balance, all_accounts),
+        'acct_success': request.session.pop('acct_success', None),
+        'acct_error': request.session.pop('acct_error', None),
         'performance_metrics': performance_metrics,
         'top_instruments': top_instruments,
         'equity_curve': equity_curve,
@@ -1455,6 +1459,82 @@ def withdraw_account_view(request, account_id):
         request.session["acct_error"] = "Withdrawal failed. Please try again."
 
     return redirect("simulator:accounts")
+
+
+@login_required
+def transfer_funds_view(request):
+    """POST: mover dinero entre la wallet y una cuenta real (desde el dashboard).
+
+    Reutiliza transfer_to_account / transfer_to_wallet (mismas validaciones y
+    ledger que Fund/Withdraw). Cuenta -> cuenta directo no está soportado.
+    """
+    back = redirect("simulator:home")
+    if request.method != "POST":
+        return back
+
+    src = _dt.parse_endpoint(request.POST.get("from"))
+    dst = _dt.parse_endpoint(request.POST.get("to"))
+    err = _dt.direction_error(src, dst)
+    if err:
+        request.session["acct_error"] = err
+        return back
+
+    form = FundAccountForm(request.POST)
+    if not form.is_valid():
+        request.session["acct_error"] = "Monto inválido. El mínimo es $1."
+        return back
+
+    if not _is_email_verified(request.user):
+        request.session["acct_error"] = _EMAIL_GATE_MSG
+        return back
+    if not _has_accepted_terms(request.user):
+        request.session["acct_error"] = _TERMS_GATE_MSG
+        return back
+
+    amount = form.cleaned_data["amount"]
+    wallet, _ = get_or_create_wallet(request.user)
+    acc_id = (dst if src[0] == "wallet" else src)[1]
+    account = TradingAccount.objects.filter(pk=acc_id, user=request.user).first()
+    if not account or account.account_type not in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES:
+        request.session["acct_error"] = "Esa cuenta no admite transferencias de dinero real."
+        return back
+
+    try:
+        if src[0] == "wallet":
+            transfer_to_account(
+                wallet.id, account.id, amount,
+                note=f"Fund account #{account.id}",
+                initiated_by=request.user,
+            )
+            request.session["acct_success"] = f"✓ ${amount:.2f} · Wallet → #{account.id}"
+            log_audit(
+                request, EV_ACCOUNT_FUNDED,
+                f"Account #{account.id} funded ${amount:.2f} from wallet",
+                account=account,
+                detail={"amount": str(amount), "wallet_id": wallet.id, "account_id": account.id},
+            )
+        else:
+            transfer_to_wallet(
+                wallet.id, account.id, amount,
+                note=f"Withdraw from account #{account.id}",
+                initiated_by=request.user,
+            )
+            request.session["acct_success"] = f"✓ ${amount:.2f} · #{account.id} → Wallet"
+            log_audit(
+                request, EV_ACCOUNT_WITHDRAWN,
+                f"Account #{account.id} withdrew ${amount:.2f} to wallet",
+                account=account,
+                detail={"amount": str(amount), "wallet_id": wallet.id, "account_id": account.id},
+            )
+    except InsufficientFunds:
+        request.session["acct_error"] = "Saldo insuficiente para esa transferencia."
+    except ValueError as exc:
+        request.session["acct_error"] = str(exc)
+    except Exception as exc:
+        logger.error("transfer_funds_view error: %s", exc, exc_info=True)
+        request.session["acct_error"] = "No se pudo completar la transferencia. Inténtalo de nuevo."
+
+    return back
 
 
 # ===================================================

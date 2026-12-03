@@ -4142,5 +4142,77 @@
   "Duración": {
     "es": "Duración",
     "en": "Duration"
+  },
+  "Balance de la wallet": {
+    "es": "Balance de la wallet",
+    "en": "Wallet balance"
+  },
+  "Disponible para mover o retirar": {
+    "es": "Disponible para mover o retirar",
+    "en": "Available to move or withdraw"
+  },
+  "Cuentas reales": {
+    "es": "Cuentas reales",
+    "en": "Real accounts"
+  },
+  "Transferir entre tus cuentas": {
+    "es": "Transferir entre tus cuentas",
+    "en": "Transfer between your accounts"
+  },
+  "Mueve dinero entre tu wallet y tus cuentas reales.": {
+    "es": "Mueve dinero entre tu wallet y tus cuentas reales.",
+    "en": "Move money between your wallet and your real accounts."
+  },
+  "Desde": {
+    "es": "Desde",
+    "en": "From"
+  },
+  "A": {
+    "es": "A",
+    "en": "To"
+  },
+  "Cantidad a enviar (USD)": {
+    "es": "Cantidad a enviar (USD)",
+    "en": "Amount to send (USD)"
+  },
+  "Máx": {
+    "es": "Máx",
+    "en": "Max"
+  },
+  "Recibirá": {
+    "es": "Recibirá",
+    "en": "They will receive"
+  },
+  "Enviar": {
+    "es": "Enviar",
+    "en": "Send"
+  },
+  "Elige de dónde sale el dinero y a dónde va.": {
+    "es": "Elige de dónde sale el dinero y a dónde va.",
+    "en": "Choose where the money comes from and where it goes."
+  },
+  "El origen y el destino no pueden ser el mismo.": {
+    "es": "El origen y el destino no pueden ser el mismo.",
+    "en": "The source and destination can't be the same."
+  },
+  "Aún no se puede pasar dinero directo entre dos cuentas. Muévelo primero a tu wallet.": {
+    "es": "Aún no se puede pasar dinero directo entre dos cuentas. Muévelo primero a tu wallet.",
+    "en": "Direct transfers between two accounts aren't available yet. Move the funds to your wallet first."
+  },
+  "Monto inválido. El mínimo es $1.": {
+    "es": "Monto inválido. El mínimo es $1.",
+    "en": "Invalid amount. The minimum is $1."
+  },
+  "Esa cuenta no admite transferencias de dinero real.": {
+    "es": "Esa cuenta no admite transferencias de dinero real.",
+    "en": "That account doesn't support real-money transfers."
+  },
+  "Saldo insuficiente para esa transferencia.": {
+    "es": "Saldo insuficiente para esa transferencia.",
+    "en": "Insufficient balance for that transfer."
+  },
+  "No se pudo completar la transferencia. Inténtalo de nuevo.": {
+    "es": "No se pudo completar la transferencia. Inténtalo de nuevo.",
+    "en": "The transfer couldn't be completed. Try again."
   }
 }
