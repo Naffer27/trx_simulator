@@ -18,14 +18,14 @@ logger = logging.getLogger(__name__)
 @never_cache
 @login_required
 @require_GET
-def owner_trials(request):
+def owner_trials(request, *, admin_site=None):
     if not (request.user.is_active and request.user.is_staff and is_owner_root(request.user)):
         raise PermissionDenied
-    return _report(request)
+    return _report(request, admin_site=admin_site)
 
 
 @staff_require_2fa
-def _report(request):
+def _report(request, *, admin_site=None):
     directory = Path(getattr(settings, "PAMM_OWNER_REPORT_DIR", "/var/lib/money-pamm-informes"))
     trials = []
     for filename, title in (("vps", "Historial del VPS de pruebas"), ("oro", "Oro abierto y cuatro inversores"),
@@ -40,5 +40,10 @@ def _report(request):
         except (ValueError, OSError, AttributeError):
             logger.warning("Informe de ensayo PAMM no disponible: %s", filename)
         trials.append({"key": filename, "title": title, "data": data})
-    return render(request, "simulator/pamm_demo/adelanto/ensayos_titular.html",
-                  {"page":"ensayos", "key":"atlas", "active_section":"ops_panel", "trials":trials})
+    context = {"page": "ensayos", "key": "atlas", "active_section": "ops_panel", "trials": trials,
+               "report_layout": "simulator/pamm_demo/adelanto.html"}
+    if admin_site is not None:
+        request.current_app = admin_site.name
+        context.update(admin_site.each_context(request), title="Historial de ensayos PAMM",
+                       report_layout="admin/pamm_history_layout.html")
+    return render(request, "simulator/pamm_demo/adelanto/ensayos_titular.html", context)

@@ -1,0 +1,9 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Administración</a> ›
+  <a href="{% url 'admin:app_list' app_label='pamm_config' %}">Operaciones · PAMM</a> › Historial de ensayos
+</div>
+{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}{% block panel %}{% endblock %}{% endblock %}

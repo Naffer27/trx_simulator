@@ -6504,8 +6504,6 @@ class MoneyBrokerAdminSite(admin.AdminSite):
     All models remain registered on admin.site — only the visual grouping changes.
     """
 
-    index_template = "admin/moneybroker_index.html"
-
     _SECTIONS = [
         ("CORE OPERATIONS", "core_ops", [
             "kycprofile",
@@ -6581,6 +6579,12 @@ class MoneyBrokerAdminSite(admin.AdminSite):
             if app["app_label"] == "simulator":
                 for m in app["models"]:
                     sim_models[m["object_name"].lower()] = m
+            elif app["app_label"] == "pamm_config":
+                app["models"].append({
+                    "name": "Historial de ensayos (pruebas)", "object_name": "PammTrialHistory",
+                    "admin_url": reverse("admin:pamm_trial_history"), "add_url": None, "view_only": True,
+                })
+                other_apps.insert(0, app)
             else:
                 other_apps.append(app)
 

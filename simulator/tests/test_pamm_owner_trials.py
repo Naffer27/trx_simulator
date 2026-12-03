@@ -68,7 +68,8 @@ class OwnerTrialReportTests(TestCase):
                 with self.subTest(user=user.username, name=name):
                     page = self.client.get(reverse(name))
                     self.assertEqual(page.status_code, 200)
-                    self.assertEqual(f'href="{self.url}"' in page.content.decode(), user == self.owner)
+                    target = reverse("admin:pamm_trial_history") if name == "admin:index" else self.url
+                    self.assertEqual(f'href="{target}"' in page.content.decode(), user == self.owner)
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_report_link_resumes_once_after_password_and_second_factor(self):

@@ -134,6 +134,7 @@ INSTALLED_APPS = [
 
     # Tu app
     "simulator",
+    "pamm_config",
 ]
 
 # Middleware
