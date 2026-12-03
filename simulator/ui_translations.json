@@ -4214,5 +4214,10 @@
   "No se pudo completar la transferencia. Inténtalo de nuevo.": {
     "es": "No se pudo completar la transferencia. Inténtalo de nuevo.",
     "en": "The transfer couldn't be completed. Try again."
-  }
+  },
+  "Tu cuenta no tiene un correo registrado. Contacta con soporte.": {"es": "Tu cuenta no tiene un correo registrado. Contacta con soporte.", "en": "Your account has no email on file. Contact support."},
+  "Espera unos segundos antes de pedir otro código.": {"es": "Espera unos segundos antes de pedir otro código.", "en": "Wait a few seconds before requesting another code."},
+  "Pediste demasiados códigos. Espera unos minutos.": {"es": "Pediste demasiados códigos. Espera unos minutos.", "en": "You requested too many codes. Wait a few minutes."},
+  "No se pudo enviar el código. Inténtalo de nuevo en unos minutos.": {"es": "No se pudo enviar el código. Inténtalo de nuevo en unos minutos.", "en": "The code could not be sent. Try again in a few minutes."},
+  "Código incorrecto o vencido. Revisa tu correo o pide uno nuevo.": {"es": "Código incorrecto o vencido. Revisa tu correo o pide uno nuevo.", "en": "Incorrect or expired code. Check your email or request a new one."}
 }
