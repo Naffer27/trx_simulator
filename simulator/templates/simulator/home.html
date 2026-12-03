@@ -17,6 +17,14 @@
 .hx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bull); }
 .hx-top { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; margin-bottom: 14px; }
 @media (max-width: 900px) { .hx-top { grid-template-columns: 1fr; } }
+/* ─── Balance total real (wallet + cuentas reales; las demo no suman) ─── */
+.hx-real { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; margin-bottom: 14px; }
+.hx-real .hx-real-total { font-size: 1.9rem; font-weight: 800; color: var(--text-primary); line-height: 1.1; }
+.hx-real .hx-real-parts { display: flex; gap: 22px; flex-wrap: wrap; font-size: .82rem; color: var(--muted-2); }
+.hx-real .hx-real-parts b { display: block; color: var(--text-primary); font-size: 1rem; }
+.hx-real .hx-real-note { flex-basis: 100%; font-size: .72rem; color: var(--muted); margin: 0; }
+
 .hx-hero { background: var(--bg-card-2); border: 1px solid rgba(255,215,0,.22); border-radius: 16px; padding: 20px;
   display: flex; flex-direction: column; gap: 6px; }
 .hx-hero-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -455,10 +463,24 @@
   </div>
   {% endif %}
 
+  {% if real_balance %}
+  <div class="hx-real" id="hx-real-balance">
+    <div>
+      <span class="hx-lbl">{% ui "Balance total real" %}</span>
+      <div class="hx-real-total">${{ real_balance.total|floatformat:2 }}</div>
+    </div>
+    <div class="hx-real-parts">
+      <span>{% ui "Wallet" %}<b>${{ real_balance.wallet|floatformat:2 }}</b></span>
+      {% for r in real_balance.real_accounts %}<span>{{ r.type }} #{{ r.id }}<b>${{ r.balance|floatformat:2 }}</b></span>{% endfor %}
+    </div>
+    <p class="hx-real-note">{% ui "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total." %}</p>
+  </div>
+  {% endif %}
+
   <div class="hx-top">
     <div class="hx-hero">
       <div class="hx-hero-head">
-        <span class="hx-lbl">{% ui "Balance" %}</span>
+        <span class="hx-lbl">{% ui "Balance de la cuenta" %} #{{ account.id }}</span>
         <span class="hx-badge"><i class="fa-solid fa-circle-dot"></i>
           {% if account.tier %}{% ui "Cuenta" %} {{ account.tier }}{% else %}{{ account.account_type }}{% endif %} · 1:{{ account.leverage|default:50 }}</span>
       </div>

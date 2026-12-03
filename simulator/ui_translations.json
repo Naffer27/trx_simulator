@@ -4074,5 +4074,17 @@
   "Factor de beneficio": {
     "es": "Factor de beneficio",
     "en": "Profit factor"
+  },
+  "Balance total real": {
+    "es": "Balance total real",
+    "en": "Total real balance"
+  },
+  "Balance de la cuenta": {
+    "es": "Balance de la cuenta",
+    "en": "Account balance"
+  },
+  "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total.": {
+    "es": "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total.",
+    "en": "Wallet + real accounts. Demo and challenge accounts are not included in the total."
   }
 }
