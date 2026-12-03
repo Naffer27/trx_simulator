@@ -68,6 +68,16 @@ svg { width:100%; height:auto; background:var(--panel); border:1px solid var(--l
     {% for r in a.by_side %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
   </table></div>
 
+  <h2>Drawdown y resultados por período</h2>
+  <div class="grid">
+    <div class="card"><div class="l">Drawdown máximo</div><div class="v neg" style="font-size:18px">{{ a.drawdown.abs|floatformat:2 }}{% if a.drawdown.pct is not None %} ({{ a.drawdown.pct|floatformat:2 }}%){% endif %}</div></div>
+    <div class="card"><div class="l">Balance inicial usado</div><div class="v" style="font-size:18px">{{ a.start_balance|floatformat:2 }}</div></div>
+  </div>
+  <div class="scroll"><table><tr><th>Período</th><th>Beneficio</th><th>Drawdown</th><th>Operaciones</th><th>Ganadoras</th><th>Perdedoras</th><th>Acierto</th></tr>
+    {% for r in a.periods %}<tr><td>{{ r.label }}</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td><td>{{ r.dd_abs|floatformat:2 }}{% if r.dd_pct is not None %} ({{ r.dd_pct|floatformat:2 }}%){% endif %}</td><td>{{ r.n }}</td><td>{{ r.wins }}</td><td>{{ r.losses }}</td><td>{{ r.win_rate|floatformat:1 }}%</td></tr>{% endfor %}
+  </table></div>
+  <p class="note">Drawdown = mayor caída desde un máximo, sobre el balance reconstruido con las operaciones cerradas. No descuenta depósitos ni retiros. Cada período empieza desde el balance que había al comenzar esa ventana.</p>
+
   <h2>Duración de las operaciones</h2>
   <div class="grid">
     <div class="card"><div class="l">Duración media</div><div class="v" style="font-size:18px">{{ a.duration_avg }}</div></div>

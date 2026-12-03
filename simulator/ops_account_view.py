@@ -9,6 +9,9 @@ from decimal import Decimal
 from django.http import Http404
 from django.shortcuts import render
 
+from django.utils import timezone
+
+from .account_analytics import max_drawdown, period_table
 from .audit import log_audit, EV_ADMIN_VIEW
 from django.db.models import Sum
 
@@ -103,6 +106,13 @@ def build_account_analysis(account):
         .values("pk", "symbol", "trade_type", "lot_size", "entry_price", "exit_price",
                 "profit_loss", "opened_at", "closed_at")
     )
+    # Balance before the first closed trade: the account's initial balance, or
+    # (when unset) current balance minus all closed P&L. Read-only estimate.
+    pnl_sum = sum(((t["profit_loss"] or ZERO) for t in closed), ZERO)
+    if account.initial_balance is not None:
+        start_balance = account.initial_balance
+    else:
+        start_balance = (account.balance or ZERO) - pnl_sum
     total = ZERO
     wins = losses = 0
     best = worst = None
@@ -159,6 +169,9 @@ def build_account_analysis(account):
         "duration_avg_win": _fmt_duration(_avg(dur_win)),
         "duration_avg_loss": _fmt_duration(_avg(dur_loss)),
         "duration_count": len(dur_all),
+        "start_balance": start_balance,
+        "drawdown": max_drawdown(start_balance, [t["profit_loss"] for t in closed]),
+        "periods": period_table(closed, start_balance, timezone.now()),
         "curve": curve,
         "recent": list(reversed(closed))[:50],
     }
