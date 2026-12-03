@@ -49,6 +49,7 @@ from .currencies import to_np_code, CURRENCY_MAP
 from .observability import security_log, get_client_ip
 from .ratelimit import rate_limit
 from .services.history import closed_trades_for_account
+from . import history_summary as _hs
 from .funded_payouts import handle_internal_payout_webhook
 from .two_factor import staff_require_2fa, totp_session_verified
 from .address_validators import ASSET_NETWORK_BY_CURRENCY, CURRENCY_BY_ASSET_NETWORK
@@ -1068,13 +1069,21 @@ def history_view(request):
     if not account:
         return redirect("simulator:accounts")
 
-    trades = Trade.objects.filter(account=account).order_by('-opened_at')
+    all_trades = Trade.objects.filter(account=account)
+    symbols = list(all_trades.order_by('symbol').values_list('symbol', flat=True).distinct())
+    selected_symbol = request.GET.get('symbol', '')
+    if selected_symbol not in symbols:
+        selected_symbol = ''
+    trades = all_trades.filter(symbol=selected_symbol) if selected_symbol else all_trades
+    trades = trades.order_by('-opened_at')
     ledger = LedgerEntry.objects.filter(account=account).order_by('-created_at')[:50]
 
     total = trades.count()
     wins = trades.filter(profit_loss__gt=0).count()
     losses = trades.filter(profit_loss__lte=0).count()
     win_rate = round((wins / total * 100), 1) if total else 0
+    win_pct = win_rate if total else 0
+    loss_pct = round(100 - win_pct, 1) if total else 0
 
     agg = trades.aggregate(
         total_pnl=Sum('profit_loss'),
@@ -1085,9 +1094,19 @@ def history_view(request):
     best_trade = agg['best'] or Decimal('0.00')
     worst_trade = agg['worst'] or Decimal('0.00')
 
+    trade_list = list(trades)
+    best_obj, worst_obj = _hs.extreme_trades(trade_list)
     context = {
         'account': account,
         'trades': trades,
+        'trade_rows': _hs.trade_rows(trade_list),
+        'spark': _hs.sparkline(_hs.cumulative_pnl(trade_list)),
+        'best_obj': best_obj,
+        'worst_obj': worst_obj,
+        'symbols': symbols,
+        'selected_symbol': selected_symbol,
+        'win_pct': win_pct,
+        'loss_pct': loss_pct,
         'ledger': ledger,
         'total': total,
         'wins': wins,
@@ -1096,6 +1115,9 @@ def history_view(request):
         'total_pnl': total_pnl,
         'best_trade': best_trade,
         'worst_trade': worst_trade,
+        'total_pnl_fmt': _hs.money_label(total_pnl),
+        'best_fmt': _hs.money_label(best_trade),
+        'worst_fmt': _hs.money_label(worst_trade),
         'active_section': 'analysis',
     }
     return render(request, 'simulator/history.html', context)
