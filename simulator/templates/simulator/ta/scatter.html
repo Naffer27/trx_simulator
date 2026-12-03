@@ -1,0 +1,11 @@
+{% load ui_language %}{% if chart %}
+<svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" role="img" aria-label="{{ aria }}">
+  <rect class="zg" x="{{ chart.left }}" y="{{ chart.top }}" width="{{ chart.plot_w }}" height="{{ chart.pos_h }}"/>
+  <rect class="zr" x="{{ chart.left }}" y="{{ chart.zero }}" width="{{ chart.plot_w }}" height="{{ chart.neg_h }}"/>
+  {% for t in chart.y_ticks %}<text class="ax" x="{{ chart.left|add:'-8' }}" y="{{ t.y|add:'4' }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
+  {% for t in chart.x_ticks %}<text class="ax" x="{{ t.x }}" y="{{ chart.h|add:'-12' }}" text-anchor="middle">{{ t.label }}</text>{% endfor %}
+  <line class="z" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.zero }}" y2="{{ chart.zero }}"/>
+  {% for d in chart.dots %}<circle cx="{{ d.cx }}" cy="{{ d.cy }}" r="5" style="fill:{{ d.color }}"><title>{{ d.title }}</title></circle>{% endfor %}
+</svg>
+<ul class="ta-legend ta-legend-row">{% for l in chart.legend %}<li><i style="background:{{ l.color }}"></i>{{ l.label }}</li>{% endfor %}</ul>
+{% else %}<p class="ta-note">{% ui "Sin datos suficientes." %}</p>{% endif %}

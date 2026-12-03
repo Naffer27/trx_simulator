@@ -83,3 +83,23 @@ def period_table(closed_rows, start_balance, now):
         s.update({"label": label, "dd_abs": dd["abs"], "dd_pct": dd["pct"]})
         out.append(s)
     return out
+
+
+# Duration buckets (label, upper bound in seconds; None = no upper bound).
+DURATION_BUCKETS = (
+    ("< 30 min", 30 * 60),
+    ("30-60 min", 60 * 60),
+    ("1-2 h", 2 * 3600),
+    ("2-8 h", 8 * 3600),
+    ("8-24 h", 24 * 3600),
+    ("1 d - 1 sem", 7 * 86400),
+    ("> 1 sem", None),
+)
+
+
+def duration_bucket(seconds):
+    """Label of the duration bucket a trade length falls into."""
+    for label, upper in DURATION_BUCKETS:
+        if upper is None or seconds < upper:
+            return label
+    return DURATION_BUCKETS[-1][0]

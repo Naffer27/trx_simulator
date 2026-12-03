@@ -11,7 +11,7 @@ from django.shortcuts import render
 
 from django.utils import timezone
 
-from .account_analytics import max_drawdown, period_table
+from .account_analytics import DURATION_BUCKETS, duration_bucket, max_drawdown, period_table
 from .audit import log_audit, EV_ADMIN_VIEW
 from django.db.models import Sum
 
@@ -121,6 +121,10 @@ def build_account_analysis(account):
     by_weekday = OrderedDict((i, _bucket()) for i in range(7))
     by_hour = OrderedDict((i, _bucket()) for i in range(24))
     dur_all, dur_win, dur_loss = [], [], []
+    points = []
+    by_bucket = OrderedDict((label, _bucket()) for label, _ in DURATION_BUCKETS)
+    by_cell = OrderedDict()
+    win_sum = loss_sum = ZERO
     curve = []
     running = ZERO
     for t in closed:
@@ -130,8 +134,10 @@ def build_account_analysis(account):
         curve.append(running)
         if pl > 0:
             wins += 1
+            win_sum += pl
         elif pl < 0:
             losses += 1
+            loss_sum += pl
         if best is None or pl > best:
             best = pl
         if worst is None or pl < worst:
@@ -140,10 +146,18 @@ def build_account_analysis(account):
             secs = (t["closed_at"] - t["opened_at"]).total_seconds()
             if secs >= 0:
                 dur_all.append(secs)
+                points.append({"hours": secs / 3600.0, "profit": pl, "symbol": t["symbol"]})
+                bb = by_bucket[duration_bucket(secs)]
+                bb["n"] += 1
+                bb["wins"] += 1 if pl > 0 else 0
+                bb["profit"] += pl
                 if pl > 0:
                     dur_win.append(secs)
                 elif pl < 0:
                     dur_loss.append(secs)
+        cell = by_cell.setdefault((t["closed_at"].weekday(), t["closed_at"].hour), _bucket())
+        cell["n"] += 1
+        cell["profit"] += pl
         for store, key in ((by_symbol, t["symbol"]), (by_side, t["trade_type"]),
                            (by_weekday, t["closed_at"].weekday()),
                            (by_hour, t["closed_at"].hour)):
@@ -169,6 +183,14 @@ def build_account_analysis(account):
         "duration_avg_win": _fmt_duration(_avg(dur_win)),
         "duration_avg_loss": _fmt_duration(_avg(dur_loss)),
         "duration_count": len(dur_all),
+        "avg_win": (win_sum / wins) if wins else ZERO,
+        "avg_loss": (loss_sum / losses) if losses else ZERO,
+        "points": points,
+        "by_duration": _finish((k, v) for k, v in by_bucket.items() if v["n"]),
+        "cells": [{"weekday": k[0], "hour": k[1], "n": v["n"], "profit": v["profit"]}
+                  for k, v in by_cell.items()],
+        "first_close": closed[0]["closed_at"] if closed else None,
+        "last_close": closed[-1]["closed_at"] if closed else None,
         "start_balance": start_balance,
         "drawdown": max_drawdown(start_balance, [t["profit_loss"] for t in closed]),
         "periods": period_table(closed, start_balance, timezone.now()),

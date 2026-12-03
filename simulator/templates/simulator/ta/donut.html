@@ -1,0 +1,12 @@
+{% load ui_language %}{% if chart %}
+<div class="ta-donut">
+  <svg viewBox="0 0 180 180" role="img" aria-label="{{ aria }}">
+    <g transform="rotate(-90 90 90)">
+      {% for s in chart.slices %}<circle cx="90" cy="90" r="{{ chart.r }}" fill="none" stroke-width="30" style="stroke:{{ s.color }}" stroke-dasharray="{{ s.dash }} {{ s.gap }}" stroke-dashoffset="{{ s.offset }}"><title>{{ s.label }}: {{ s.value }} ({{ s.pct }}%)</title></circle>{% endfor %}
+    </g>
+    <text class="ax" x="90" y="88" text-anchor="middle" style="font-size:20px;font-weight:700">{{ chart.total }}</text>
+    <text class="ax" x="90" y="106" text-anchor="middle">{% ui "Operaciones" %}</text>
+  </svg>
+  <ul class="ta-legend">{% for s in chart.slices %}<li><i style="background:{{ s.color }}"></i>{{ s.label }} <b>{{ s.value }}</b> <span>({{ s.pct }}%)</span></li>{% endfor %}</ul>
+</div>
+{% else %}<p class="ta-note">{% ui "Sin datos suficientes." %}</p>{% endif %}

@@ -4010,5 +4010,57 @@
   "Vista informativa. No modifica tu saldo ni tus operaciones.": {
     "es": "Vista informativa. No modifica tu saldo ni tus operaciones.",
     "en": "Informational view. It does not change your balance or your trades."
+  },
+  "Operaciones: Beneficio": {
+    "es": "Operaciones: Beneficio",
+    "en": "Trades: Profit"
+  },
+  "Mercado / Beneficio": {
+    "es": "Mercado / Beneficio",
+    "en": "Market / Profit"
+  },
+  "Ganadoras / Perdedoras / Número de operaciones": {
+    "es": "Ganadoras / Perdedoras / Número de operaciones",
+    "en": "Winners / Losers / Number of trades"
+  },
+  "Promedio de ganadoras y perdedoras": {
+    "es": "Promedio de ganadoras y perdedoras",
+    "en": "Average winner and loser"
+  },
+  "Compra/Venta / Número de operaciones": {
+    "es": "Compra/Venta / Número de operaciones",
+    "en": "Buy/Sell / Number of trades"
+  },
+  "Compra/Venta / Beneficio": {
+    "es": "Compra/Venta / Beneficio",
+    "en": "Buy/Sell / Profit"
+  },
+  "Duración / Número de operaciones": {
+    "es": "Duración / Número de operaciones",
+    "en": "Duration / Number of trades"
+  },
+  "Duración / Beneficio": {
+    "es": "Duración / Beneficio",
+    "en": "Duration / Profit"
+  },
+  "Mercado / Número de operaciones": {
+    "es": "Mercado / Número de operaciones",
+    "en": "Market / Number of trades"
+  },
+  "Duración (horas) / Beneficio": {
+    "es": "Duración (horas) / Beneficio",
+    "en": "Duration (hours) / Profit"
+  },
+  "Hora del día / Día de la semana (tamaño = operaciones)": {
+    "es": "Hora del día / Día de la semana (tamaño = operaciones)",
+    "en": "Hour of day / Day of week (size = trades)"
+  },
+  "Sin datos suficientes.": {
+    "es": "Sin datos suficientes.",
+    "en": "Not enough data."
+  },
+  "Balance reconstruido con tus operaciones cerradas, en orden de cierre.": {
+    "es": "Balance reconstruido con tus operaciones cerradas, en orden de cierre.",
+    "en": "Balance rebuilt from your closed trades, in closing order."
   }
 }

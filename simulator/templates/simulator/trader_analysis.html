@@ -28,6 +28,23 @@
   .ta-bar-val { text-align:right; }
   .ta-chart svg { width:100%; height:auto; display:block; }
   .ta-empty { color:var(--muted); padding:32px; text-align:center; }
+  .ta-chart svg, .ta-donut svg { width:100%; height:auto; display:block; }
+  .ta-chart .g { stroke:var(--border); stroke-width:1; }
+  .ta-chart .z { stroke:var(--muted); stroke-width:1; }
+  .ta-chart .ax { fill:var(--muted); font-size:11px; }
+  .ta-chart .bp { fill:var(--bull); } .ta-chart .bn { fill:var(--bear); }
+  .ta-chart .ar { fill:var(--gold); fill-opacity:.22; }
+  .ta-chart .ln { fill:none; stroke:var(--gold); stroke-width:2; }
+  .ta-chart .bl { stroke:#e0524a; stroke-width:2; }
+  .ta-chart .zg { fill:rgba(70,150,47,.08); } .ta-chart .zr { fill:rgba(204,74,40,.08); }
+  .ta-donut { display:grid; grid-template-columns:minmax(150px,200px) 1fr; gap:16px; align-items:center; }
+  .ta-legend { list-style:none; margin:0; padding:0; font-size:.8rem; }
+  .ta-legend li { margin:5px 0; display:flex; align-items:center; gap:8px; }
+  .ta-legend i { width:12px; height:12px; border-radius:3px; display:inline-block; flex:none; }
+  .ta-legend span { color:var(--muted); }
+  .ta-legend-row { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:8px; }
+  .ta-key { display:flex; gap:16px; font-size:.78rem; margin-bottom:6px; color:var(--muted); }
+  .ta-key i { width:18px; height:3px; display:inline-block; vertical-align:middle; margin-right:6px; }
 </style>
 {% endblock %}
 
@@ -47,17 +64,11 @@
   <div class="ta-panel ta-empty">{% ui "Aún no tienes operaciones cerradas. Cuando cierres operaciones verás aquí tu análisis." %}</div>
   {% else %}
 
-  <div class="ta-h">{% ui "Evolución del balance" %}</div>
+  <div class="ta-h">{% ui "Balance" %}</div>
   <div class="ta-panel ta-chart">
-    {% if balance_points %}
-    <svg viewBox="0 0 640 180" role="img" aria-label="Evolución del balance">
-      {% if baseline_y %}<line x1="10" x2="630" y1="{{ baseline_y }}" y2="{{ baseline_y }}" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="4 4"/>{% endif %}
-      <polyline fill="none" stroke="var(--gold)" stroke-width="2" points="{{ balance_points }}"/>
-    </svg>
-    <p class="ta-note">{% ui "Balance reconstruido con tus operaciones cerradas, en orden de cierre. La línea punteada es tu balance inicial." %}</p>
-    {% else %}
-    <p class="ta-note">{% ui "Se necesitan al menos 2 operaciones cerradas para dibujar la curva." %}</p>
-    {% endif %}
+    <div class="ta-key"><span><i style="background:var(--gold)"></i>{% ui "Balance" %}</span><span><i style="background:#e0524a"></i>{{ charts.reference_label }}</span></div>
+    {% include "simulator/ta/area.html" with chart=charts.balance aria="Balance" %}
+    <p class="ta-note">{% ui "Balance reconstruido con tus operaciones cerradas, en orden de cierre." %}</p>
   </div>
 
   <div class="ta-h">{% ui "Balance contra aportes" %}</div>
@@ -74,7 +85,7 @@
   <div class="ta-h">{% ui "Resultados por período" %}</div>
   <div class="ta-panel ta-table-wrap"><table class="ta-table">
     <tr><th>{% ui "Período" %}</th><th>{% ui "Beneficio" %}</th><th>Drawdown</th><th>{% ui "Operaciones" %}</th><th>{% ui "Ganadoras" %}</th><th>{% ui "Perdedoras" %}</th><th>{% ui "Acierto" %}</th></tr>
-    {% for r in a.periods %}<tr>
+    {% for r in periods %}<tr>
       <td>{{ r.label }}</td>
       <td class="{% if r.profit >= 0 %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</td>
       <td>{{ r.dd_abs|floatformat:2 }}{% if r.dd_pct is not None %} ({{ r.dd_pct|floatformat:1 }}%){% endif %}</td>
@@ -83,26 +94,39 @@
   </table></div>
   <p class="ta-note">{% ui "Drawdown = mayor caída desde un máximo de tu balance, calculada con operaciones cerradas." %}</p>
 
+  <div class="ta-two">
+    <div><div class="ta-h">{% ui "Operaciones: Beneficio" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/columns.html" with chart=charts.summary aria="Mejor, peor y promedio" %}</div></div>
+    <div><div class="ta-h">{% ui "Mercado / Beneficio" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/columns.html" with chart=charts.market_profit aria="Beneficio por mercado" %}</div></div>
+  </div>
+
+  <div class="ta-two">
+    <div><div class="ta-h">{% ui "Ganadoras / Perdedoras / Número de operaciones" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/donut.html" with chart=charts.wl_donut aria="Ganadoras y perdedoras" %}</div></div>
+    <div><div class="ta-h">{% ui "Promedio de ganadoras y perdedoras" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/columns.html" with chart=charts.wl_avg aria="Promedio ganadora y perdedora" %}</div></div>
+  </div>
+
+  <div class="ta-two">
+    <div><div class="ta-h">{% ui "Compra/Venta / Número de operaciones" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/donut.html" with chart=charts.side_donut aria="Compra y venta" %}</div></div>
+    <div><div class="ta-h">{% ui "Compra/Venta / Beneficio" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/columns.html" with chart=charts.side_profit aria="Beneficio compra y venta" %}</div></div>
+  </div>
+
+  <div class="ta-two">
+    <div><div class="ta-h">{% ui "Duración / Número de operaciones" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/donut.html" with chart=charts.dur_donut aria="Duración" %}</div></div>
+    <div><div class="ta-h">{% ui "Duración / Beneficio" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/columns.html" with chart=charts.dur_profit aria="Beneficio por duración" %}</div></div>
+  </div>
+
+  <div class="ta-two">
+    <div><div class="ta-h">{% ui "Mercado / Número de operaciones" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/donut.html" with chart=charts.market_count aria="Operaciones por mercado" %}</div></div>
+    <div><div class="ta-h">{% ui "Duración (horas) / Beneficio" %}</div><div class="ta-panel ta-chart">{% include "simulator/ta/scatter.html" with chart=charts.scatter aria="Duración contra beneficio" %}</div></div>
+  </div>
+
+  <div class="ta-h">{% ui "Hora del día / Día de la semana (tamaño = operaciones)" %}</div>
+  <div class="ta-panel ta-chart">{% include "simulator/ta/bubbles.html" with chart=charts.bubbles aria="Hora y día" %}</div>
+
   <div class="ta-h">{% ui "Duración de las operaciones" %}</div>
   <div class="ta-grid">
     <div class="ta-card"><div class="lbl">{% ui "Media" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg }}</div></div>
     <div class="ta-card"><div class="lbl">{% ui "Ganadoras" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg_win }}</div></div>
     <div class="ta-card"><div class="lbl">{% ui "Perdedoras" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg_loss }}</div></div>
-  </div>
-
-  <div class="ta-two">
-    <div>
-      <div class="ta-h">{% ui "Beneficio por mercado" %}</div>
-      <div class="ta-panel">
-        {% for r in bars_symbol %}<div class="ta-bar-row"><span>{{ r.label }}</span><div class="ta-bar-track"><div class="ta-bar-fill {% if r.positive %}p{% else %}n{% endif %}" style="width:{{ r.width }}%"></div></div><span class="ta-bar-val {% if r.positive %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</span></div>{% endfor %}
-      </div>
-    </div>
-    <div>
-      <div class="ta-h">{% ui "Compra / Venta" %}</div>
-      <div class="ta-panel">
-        {% for r in bars_side %}<div class="ta-bar-row"><span>{{ r.label }} ({{ r.n }})</span><div class="ta-bar-track"><div class="ta-bar-fill {% if r.positive %}p{% else %}n{% endif %}" style="width:{{ r.width }}%"></div></div><span class="ta-bar-val {% if r.positive %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</span></div>{% endfor %}
-      </div>
-    </div>
   </div>
 
   <div class="ta-two">

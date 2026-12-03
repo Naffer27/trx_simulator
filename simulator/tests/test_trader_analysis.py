@@ -48,8 +48,8 @@ class TraderAnalysisTests(TestCase):
         self.assertEqual(a["closed_count"], 2)
         self.assertEqual(a["drawdown"]["abs"], D("35"))
         self.assertContains(r, "Resultados por período")
-        self.assertContains(r, "Beneficio por mercado")
-        self.assertTrue(r.context["balance_points"])
+        self.assertContains(r, "Mercado / Beneficio")
+        self.assertIsNotNone(r.context["charts"]["balance"])
 
     def test_never_shows_another_users_trades(self):
         other = make_user()
@@ -82,3 +82,55 @@ class TraderAnalysisTests(TestCase):
         self.assertContains(r, reverse("simulator:trader_analysis"))
         self.assertContains(r, reverse("simulator:history"))
         self.assertEqual(self.client.get(reverse("simulator:history")).status_code, 200)
+
+
+class TraderAnalysisChartsTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.acc = make_account(self.user, account_type="STANDARD", tier=None,
+                                balance=D("85"))
+        TradingAccount.objects.filter(pk=self.acc.pk).update(initial_balance=D("100"))
+        _closed(self.acc, "20", hours_ago=30, symbol="XAUUSD")
+        _closed(self.acc, "-35", hours_ago=5, symbol="US30")
+        _closed(self.acc, "4", hours_ago=2, symbol="US30")
+        self.client.force_login(self.user)
+
+    def test_all_chart_blocks_are_built_and_rendered(self):
+        r = self.client.get(URL)
+        ch = r.context["charts"]
+        for key in ("balance", "summary", "market_profit", "market_count", "wl_donut",
+                    "wl_avg", "side_donut", "side_profit", "dur_donut", "dur_profit",
+                    "scatter", "bubbles"):
+            self.assertIsNotNone(ch[key], key)
+        html = r.content.decode()
+        self.assertIn("<polygon", html)      # area chart
+        self.assertIn("stroke-dasharray", html)  # donut slices
+        self.assertIn("<circle", html)       # scatter / bubbles
+
+    def test_chart_data_matches_analysis(self):
+        r = self.client.get(URL)
+        a = r.context["a"]
+        self.assertEqual(len(a["points"]), 3)
+        self.assertEqual(sum(b["n"] for b in a["by_duration"]), 3)
+        self.assertEqual(sum(c["n"] for c in a["cells"]), 3)
+        self.assertEqual(r.context["charts"]["market_count"]["total"], "3")
+
+    def test_english_cookie_translates_labels(self):
+        from django.conf import settings
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        r = self.client.get(URL)
+        self.assertContains(r, "Market / Profit")
+        self.assertContains(r, "Winners")
+        self.assertNotContains(r, ">Lunes<")
+        self.assertNotContains(r, ">Martes<")
+
+    def test_spanish_default(self):
+        r = self.client.get(URL)
+        self.assertContains(r, "Mercado / Beneficio")
+
+    def test_period_labels_translated_in_english(self):
+        from django.conf import settings
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        r = self.client.get(URL)
+        labels = [p["label"] for p in r.context["periods"]]
+        self.assertEqual(labels, ["Total", "Day", "Week", "Month", "Quarter", "Year"])
