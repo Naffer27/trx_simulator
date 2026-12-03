@@ -105,6 +105,8 @@ def login_2fa_view(request):
         _login_next = request.session.pop('login_next', None)   # CHARTS-LINK DIC-2026
         login(request, user, backend=pending['backend'])
         mark_session_verified(request)
+        from .trading_lock import unlock_after_totp_login
+        unlock_after_totp_login(request)   # CHARTS-LINK DIC-2026
         active = TradingAccount.objects.filter(user=user, status='Activo').order_by('-id').first()
         if active:
             request.session['account_id'] = active.id

@@ -99,6 +99,21 @@ def is_unlocked(request) -> bool:
     return (now - seen) < idle_seconds() and (now - at) < max_seconds()
 
 
+def unlock_after_totp_login(request) -> None:
+    """CHARTS-LINK DIC-2026: en el link aparte de MB Charts el login ya pidio
+    Authy, asi que no se pide un segundo codigo para el candado. Solo aplica
+    en la direccion de CHARTS_BASE_URL y con el candado de Authy encendido;
+    en el dominio principal todo sigue igual."""
+    if not _tfa_enabled() or email_mode():
+        return
+    from urllib.parse import urlparse
+    from .context_processors import _charts_base
+    charts_host = urlparse(_charts_base()).netloc.lower()
+    if charts_host and request.get_host().lower() == charts_host:
+        request.session[SESSION_KEY] = request.user.pk
+        request.session.modified = True
+
+
 def _touch(request) -> None:
     now = time.time()
     if now - float(request.session.get(SEEN_KEY, 0)) > 60:
