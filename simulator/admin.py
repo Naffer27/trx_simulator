@@ -6504,6 +6504,8 @@ class MoneyBrokerAdminSite(admin.AdminSite):
     All models remain registered on admin.site — only the visual grouping changes.
     """
 
+    index_template = "admin/moneybroker_index.html"
+
     _SECTIONS = [
         ("CORE OPERATIONS", "core_ops", [
             "kycprofile",
