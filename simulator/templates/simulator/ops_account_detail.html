@@ -68,12 +68,46 @@ svg { width:100%; height:auto; background:var(--panel); border:1px solid var(--l
     {% for r in a.by_side %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
   </table></div>
 
+  <h2>Duración de las operaciones</h2>
+  <div class="grid">
+    <div class="card"><div class="l">Duración media</div><div class="v" style="font-size:18px">{{ a.duration_avg }}</div></div>
+    <div class="card"><div class="l">Media ganadoras</div><div class="v" style="font-size:18px">{{ a.duration_avg_win }}</div></div>
+    <div class="card"><div class="l">Media perdedoras</div><div class="v" style="font-size:18px">{{ a.duration_avg_loss }}</div></div>
+  </div>
+  <p class="note">Tiempo entre apertura y cierre, sobre {{ a.duration_count }} operación(es) cerradas.</p>
+
+  <h2>Por hora del día (cierre, UTC)</h2>
+  <div class="scroll"><table><tr><th>Hora</th><th>Operaciones</th><th>Acierto</th><th>Beneficio</th></tr>
+    {% for r in a.by_hour %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
+  </table></div>
+
   <h2>Por día de la semana (cierre)</h2>
   <div class="scroll"><table><tr><th>Día</th><th>Operaciones</th><th>Acierto</th><th>Beneficio</th></tr>
     {% for r in a.by_weekday %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td><td>{{ r.win_rate|floatformat:1 }}%</td><td class="{% if r.profit >= 0 %}pos{% else %}neg{% endif %}">{{ r.profit|floatformat:2 }}</td></tr>{% endfor %}
   </table></div>
   {% else %}
   <p class="note">Esta cuenta aún no tiene operaciones cerradas.</p>
+  {% endif %}
+
+  <h2>Balance contra aportes</h2>
+  {% if funds.has_transfers %}
+  <div class="grid">
+    <div class="card"><div class="l">Aportado (wallet → cuenta)</div><div class="v" style="font-size:18px">{{ funds.funded|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Retirado a wallet</div><div class="v" style="font-size:18px">{{ funds.returned|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Aportado neto</div><div class="v" style="font-size:18px">{{ funds.net_funded|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Saldo actual</div><div class="v" style="font-size:18px">{{ funds.balance|floatformat:2 }}</div></div>
+    <div class="card"><div class="l">Resultado frente a aportes</div><div class="v {% if funds.result_vs_funded >= 0 %}pos{% else %}neg{% endif %}" style="font-size:18px">{{ funds.result_vs_funded|floatformat:2 }}</div></div>
+  </div>
+  <svg viewBox="0 0 640 120" role="img" aria-label="Aportado neto contra saldo actual">
+    {% for b in funds_bars %}
+    <text x="8" y="{{ b.y|add:20 }}" font-size="12" fill="#6e6e64">{{ b.label }}</text>
+    <rect x="120" y="{{ b.y }}" width="{{ b.w }}" height="28" fill="{% if forloop.first %}#9a9a8e{% else %}#101111{% endif %}"/>
+    <text x="{{ b.w|add:128 }}" y="{{ b.y|add:19 }}" font-size="12" fill="#171717">{{ b.value|floatformat:2 }}</text>
+    {% endfor %}
+  </svg>
+  <p class="note">Usa solo transferencias completadas entre wallet y cuenta. No incluye retiros externos.</p>
+  {% else %}
+  <p class="note">Sin transferencias wallet ↔ cuenta registradas (p. ej. cuenta demo o con saldo inicial). No hay aportes que comparar.</p>
   {% endif %}
 
   <h2>Posiciones abiertas ({{ open_positions|length }})</h2>

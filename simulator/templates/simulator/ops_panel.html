@@ -627,6 +627,29 @@ tr:hover td { background:#fafaf7; }
     {% endif %}
     {% endwith %}
 
+    <!-- Book A / Book B flow (read-only) -->
+    <div class="subsection">
+      <div class="subsection-header">
+        <span class="subsection-title">Flujo Libro A / Libro B</span>
+      </div>
+      {% if book_flow_error %}
+      <p class="ops-chart-note">No se pudo cargar el flujo de libros.</p>
+      {% elif book_flow %}
+      {% if not book_flow.has_data %}
+      <p class="ops-chart-note">Sin datos: el motor de ruteo no ha registrado decisiones (Shadow Mode apagado). Mientras tanto, toda operación se trata como Libro B. Solo lectura.</p>
+      {% else %}
+      <p class="ops-chart-note">Decisiones registradas por el motor de ruteo. Libro B = interno; Libro A = cubierto con liquidez. Solo lectura.</p>
+      {% endif %}
+      <div class="table-scroll"><table>
+        <tr><th>Libro</th><th>Decisiones</th><th>Últimas 24 h</th><th>Cuentas</th></tr>
+        <tr><td>Libro A (cubierto)</td><td>{{ book_flow.decisions_a }}</td><td>{{ book_flow.last24_a }}</td><td>{{ book_flow.accounts_a }}</td></tr>
+        <tr><td>Libro B (interno)</td><td>{{ book_flow.decisions_b }}</td><td>{{ book_flow.last24_b }}</td><td>{{ book_flow.accounts_b }}</td></tr>
+        <tr><td>Cuentas que pasaron por ambos</td><td colspan="3">{{ book_flow.accounts_both }}</td></tr>
+        <tr><td>Coberturas simuladas</td><td colspan="3">{{ book_flow.hedges_simulated }}</td></tr>
+      </table></div>
+      {% endif %}
+    </div>
+
     <!-- Scoped accounts list (read-only) -->
     <div class="subsection">
       <div class="subsection-header">
@@ -637,12 +660,13 @@ tr:hover td { background:#fafaf7; }
       <p class="ops-chart-note">No se pudo cargar la lista de cuentas.</p>
       {% elif scoped_accounts %}
       <div class="table-scroll"><table>
-        <tr><th>Usuario</th><th>Cuenta</th><th>Tipo</th><th>Saldo</th><th>Moneda</th><th>Abiertas</th><th>Operaciones</th><th>Creada</th></tr>
+        <tr><th>Usuario</th><th>Cuenta</th><th>Tipo</th><th>Libro</th><th>Saldo</th><th>Moneda</th><th>Abiertas</th><th>Operaciones</th><th>Creada</th></tr>
         {% for a in scoped_accounts %}
         <tr>
           <td>{{ a.user__username|default:"—" }}</td>
           <td><a href="{% url 'simulator:ops_account_detail' a.pk %}?account_scope={{ account_scope }}">#{{ a.pk }}</a></td>
           <td>{{ a.account_type }}</td>
+          <td>{{ a.book|default:"—" }}</td>
           <td>{{ a.balance|floatformat:2 }}</td>
           <td>{{ a.currency }}</td>
           <td>{{ a.open_positions }}</td>

@@ -4107,6 +4107,19 @@ def ops_panel_view(request):
         for r in _acc_rows:
             r["open_positions"] = _open.get(r["pk"], 0)
             r["trades_count"] = _trd.get(r["pk"], 0)
+        try:
+            from .ops_book_flow import build_book_flow as _bbf, book_label as _bl
+            _flow = _bbf(_ids)
+            _cur = _flow.pop("current_by_account")
+            for r in _acc_rows:
+                _b = _cur.get(r["pk"])
+                r["book"] = _bl(_b) if _b else "Libro B (por defecto)"
+            ctx["book_flow"] = _flow
+        except Exception as exc:
+            for r in _acc_rows:
+                r.setdefault("book", "—")
+            ctx["book_flow"] = None
+            ctx["book_flow_error"] = str(exc)
         ctx["scoped_accounts"] = _acc_rows
     except Exception as exc:
         ctx["scoped_accounts"] = []

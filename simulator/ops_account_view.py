@@ -10,7 +10,9 @@ from django.http import Http404
 from django.shortcuts import render
 
 from .audit import log_audit, EV_ADMIN_VIEW
-from .models import Position, Trade, TradingAccount
+from django.db.models import Sum
+
+from .models import InternalTransfer, Position, Trade, TradingAccount
 from .two_factor import staff_require_2fa
 
 ZERO = Decimal("0")
@@ -35,6 +37,64 @@ def _finish(rows):
     return out
 
 
+def _fmt_duration(seconds):
+    """Human duration like '2 h 05 min' or '45 s'."""
+    if seconds is None:
+        return "—"
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes, _ = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 48:
+        return f"{hours} h {minutes:02d} min"
+    days, hours = divmod(hours, 24)
+    return f"{days} d {hours} h"
+
+
+def _avg(values):
+    return (sum(values) / len(values)) if values else None
+
+
+def build_funds_summary(account):
+    """Net funds moved into the account from the wallet vs current balance.
+
+    Reads completed InternalTransfer rows only. Accounts funded another way
+    (e.g. demo accounts created with an initial balance) have no transfers.
+    """
+    qs = InternalTransfer.objects.filter(
+        trading_account=account, status=InternalTransfer.ST_COMPLETED)
+    funded = qs.filter(direction=InternalTransfer.DIR_TO_ACCOUNT).aggregate(t=Sum("amount"))["t"] or ZERO
+    returned = qs.filter(direction=InternalTransfer.DIR_TO_WALLET).aggregate(t=Sum("amount"))["t"] or ZERO
+    net = funded - returned
+    has = qs.exists()
+    balance = account.balance if account.balance is not None else ZERO
+    return {
+        "has_transfers": has,
+        "funded": funded,
+        "returned": returned,
+        "net_funded": net,
+        "balance": balance,
+        "result_vs_funded": (balance - net) if has else None,
+    }
+
+
+def _funds_bars(funds, width=640, height=120, pad=8):
+    """Two horizontal bars (net funded vs current balance) as SVG shapes."""
+    if not funds["has_transfers"]:
+        return []
+    top = max(abs(funds["net_funded"]), abs(funds["balance"]), Decimal("0.01"))
+    usable = width - 2 * pad - 120
+    out = []
+    for i, (label, val) in enumerate((("Aportado neto", funds["net_funded"]),
+                                      ("Saldo actual", funds["balance"]))):
+        w = max(float(abs(val) / top) * usable, 1.0)
+        out.append({"label": label, "value": val, "y": pad + i * 50, "w": round(w, 1)})
+    return out
+
+
 def build_account_analysis(account):
     """Aggregate closed-trade statistics for one account (pure reads)."""
     closed = list(
@@ -49,6 +109,8 @@ def build_account_analysis(account):
     by_symbol = OrderedDict()
     by_side = OrderedDict()
     by_weekday = OrderedDict((i, _bucket()) for i in range(7))
+    by_hour = OrderedDict((i, _bucket()) for i in range(24))
+    dur_all, dur_win, dur_loss = [], [], []
     curve = []
     running = ZERO
     for t in closed:
@@ -64,8 +126,17 @@ def build_account_analysis(account):
             best = pl
         if worst is None or pl < worst:
             worst = pl
+        if t["opened_at"] is not None:
+            secs = (t["closed_at"] - t["opened_at"]).total_seconds()
+            if secs >= 0:
+                dur_all.append(secs)
+                if pl > 0:
+                    dur_win.append(secs)
+                elif pl < 0:
+                    dur_loss.append(secs)
         for store, key in ((by_symbol, t["symbol"]), (by_side, t["trade_type"]),
-                           (by_weekday, t["closed_at"].weekday())):
+                           (by_weekday, t["closed_at"].weekday()),
+                           (by_hour, t["closed_at"].hour)):
             b = store.setdefault(key, _bucket())
             b["n"] += 1
             b["wins"] += 1 if pl > 0 else 0
@@ -83,6 +154,11 @@ def build_account_analysis(account):
         "by_symbol": _finish(sorted(by_symbol.items(), key=lambda kv: -kv[1]["n"])),
         "by_side": _finish(by_side.items()),
         "by_weekday": _finish((WEEKDAYS[k], v) for k, v in by_weekday.items() if v["n"]),
+        "by_hour": _finish((f"{k:02d}:00", v) for k, v in by_hour.items() if v["n"]),
+        "duration_avg": _fmt_duration(_avg(dur_all)),
+        "duration_avg_win": _fmt_duration(_avg(dur_win)),
+        "duration_avg_loss": _fmt_duration(_avg(dur_loss)),
+        "duration_count": len(dur_all),
         "curve": curve,
         "recent": list(reversed(closed))[:50],
     }
@@ -112,6 +188,7 @@ def ops_account_detail_view(request, account_id):
     log_audit(request, EV_ADMIN_VIEW, f"Staff accessed ops account analysis #{account.pk}")
 
     analysis = build_account_analysis(account)
+    funds = build_funds_summary(account)
     open_positions = list(
         Position.objects.filter(account=account)
         .order_by("-pk")
@@ -123,6 +200,8 @@ def ops_account_detail_view(request, account_id):
         "a": analysis,
         "open_positions": open_positions,
         "curve_points": _curve_points(analysis["curve"]),
+        "funds": funds,
+        "funds_bars": _funds_bars(funds),
         "scope": request.GET.get("account_scope", ""),
     }
     return render(request, "simulator/ops_account_detail.html", ctx)
