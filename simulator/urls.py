@@ -7,6 +7,7 @@ from .trader_analysis_view import trader_analysis_view
 from . import investor_review_views, pamm_demo_views
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
+from .charts_login import login_dispatch  # CHARTS-LOGIN DIC-2026
 from . import session_security, passkey_login
 from .trading_lock import require_trading_unlock, trading_unlock_view  # TRADING-LOCK NOV-2026 (Owner)
 from .auth_password_views import (
@@ -145,7 +146,7 @@ urlpatterns = [
     path("passkeys/revoke/", passkey_login.revoke, name="passkey_revoke"),
     # Autenticación
     path("register/", register_view, name="register"),
-    path("login/", login_view, name="login"),
+    path("login/", login_dispatch, name="login"),
     path("login/2fa/", login_2fa_view, name="login_2fa"),
     path("logout/", logout_view, name="logout"),
 

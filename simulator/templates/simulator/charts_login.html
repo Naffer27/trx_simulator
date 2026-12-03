@@ -1,0 +1,47 @@
+{% load ui_language %}{% ui_language as ui_lang %}<!DOCTYPE html>
+<html lang="{{ ui_lang }}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MB Charts</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0B0E13; color: #C3CAD6;
+         display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+  .card { background: #11161E; border: 1px solid #1F2632; border-radius: 14px;
+          padding: 28px 24px; width: 100%; max-width: 380px; text-align: center; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 auto 16px; }
+  .logo { width: 40px; height: 40px; border-radius: 10px; background: #F5C518; color: #0B0E13; font-weight: 700;
+          display: flex; align-items: center; justify-content: center; }
+  .brand-name { color: #E8ECF2; font-size: 20px; font-weight: 700; }
+  h1 { color: #E8ECF2; font-size: 18px; margin-bottom: 6px; font-weight: 600; }
+  .sub { color: #8A94A6; font-size: 13px; margin-bottom: 22px; line-height: 1.5; }
+  input[type=text], input[type=password] { width: 100%; background: #0B0E13; border: 1px solid #2C3442; border-radius: 10px; padding: 12px;
+                     color: #fff; font-size: 24px; letter-spacing: 10px; text-align: center; margin-bottom: 14px; }
+  input.user { font-size: 15px; letter-spacing: normal; }
+  input:focus { outline: none; border-color: #F5C518; }
+  button, .btn { display: block; width: 100%; background: #F5C518; color: #0B0E13; border: none; border-radius: 10px;
+                 padding: 12px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .error { color: #F6465D; font-size: 13px; margin-bottom: 12px; }
+  .hint { color: #5F6672; font-size: 12px; margin-top: 16px; }
+  .resend { background: none; color: #8A94A6; font-size: 13px; font-weight: 400; margin-top: 12px; text-decoration: underline; }
+  .back { display: inline-block; margin-top: 14px; color: #8A94A6; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand"><span class="logo">MB</span><span class="brand-name">Charts</span></div>
+  <h1>Entra a tu gráfico</h1>
+  <div class="sub">Tu usuario y el código de Authy. Nada más.</div>
+  <form method="post" autocomplete="off">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input class="user" type="text" name="username" value="{{ username }}" placeholder="Usuario o correo" autocomplete="username" autocapitalize="none" autofocus>
+    <input type="text" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    <button type="submit">Entrar al gráfico</button>
+  </form>
+  <div class="hint">El código cambia cada 30 segundos. ¿Aún no tienes Authy? Actívalo desde tu panel en moneybrokersglobal.com.</div>
+</div>
+</body>
+</html>
