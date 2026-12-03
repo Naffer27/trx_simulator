@@ -4086,6 +4086,33 @@ def ops_panel_view(request):
     except Exception as exc:
         ctx["broker_report"] = {"error": str(exc)}
 
+    # ── Scoped account list (read-only): every account of the selected scope,
+    # with or without open positions. SELECT only; no writes, no engine calls.
+    try:
+        from django.db.models import Count
+        from .reporting_scope import normalize_scope as _norm_scope, scope_accounts as _scope_accounts
+        _scope = _norm_scope(request.GET.get("account_scope"))
+        _acc_qs = _scope_accounts(TradingAccount.objects.all(), _scope)
+        ctx["scoped_accounts_total"] = _acc_qs.count()
+        _acc_rows = list(
+            _acc_qs.select_related("user")
+            .order_by("user__username", "pk")
+            .values("pk", "user__username", "account_type", "balance", "currency", "created_at")[:300]
+        )
+        _ids = [r["pk"] for r in _acc_rows]
+        _open = dict(Position.objects.filter(account_id__in=_ids)
+                     .values_list("account_id").annotate(n=Count("id")))
+        _trd = dict(Trade.objects.filter(account_id__in=_ids)
+                    .values_list("account_id").annotate(n=Count("id")))
+        for r in _acc_rows:
+            r["open_positions"] = _open.get(r["pk"], 0)
+            r["trades_count"] = _trd.get(r["pk"], 0)
+        ctx["scoped_accounts"] = _acc_rows
+    except Exception as exc:
+        ctx["scoped_accounts"] = []
+        ctx["scoped_accounts_total"] = 0
+        ctx["scoped_accounts_error"] = str(exc)
+
     # ── Operational attention: support tickets ────────────────────────────────
     try:
         _open_statuses = [SupportTicket.STATUS_OPEN, SupportTicket.STATUS_PENDING]

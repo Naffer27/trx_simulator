@@ -627,6 +627,38 @@ tr:hover td { background:#fafaf7; }
     {% endif %}
     {% endwith %}
 
+    <!-- Scoped accounts list (read-only) -->
+    <div class="subsection">
+      <div class="subsection-header">
+        <span class="subsection-title">Cuentas del alcance: {{ scope_label|default:"Cuentas reales" }} ({{ scoped_accounts_total|default:0 }})</span>
+      </div>
+      <p class="ops-chart-note">Todas las cuentas de este alcance, con o sin posiciones abiertas. Solo lectura.</p>
+      {% if scoped_accounts_error %}
+      <p class="ops-chart-note">No se pudo cargar la lista de cuentas.</p>
+      {% elif scoped_accounts %}
+      <div class="table-scroll"><table>
+        <tr><th>Usuario</th><th>Cuenta</th><th>Tipo</th><th>Saldo</th><th>Moneda</th><th>Abiertas</th><th>Operaciones</th><th>Creada</th></tr>
+        {% for a in scoped_accounts %}
+        <tr>
+          <td>{{ a.user__username|default:"—" }}</td>
+          <td>#{{ a.pk }}</td>
+          <td>{{ a.account_type }}</td>
+          <td>{{ a.balance|floatformat:2 }}</td>
+          <td>{{ a.currency }}</td>
+          <td>{{ a.open_positions }}</td>
+          <td>{{ a.trades_count }}</td>
+          <td>{{ a.created_at|date:"Y-m-d H:i" }}</td>
+        </tr>
+        {% endfor %}
+      </table></div>
+      {% if scoped_accounts_total > scoped_accounts|length %}
+      <p class="ops-chart-note">Mostrando las primeras {{ scoped_accounts|length }} de {{ scoped_accounts_total }}.</p>
+      {% endif %}
+      {% else %}
+      <p class="ops-chart-note">No hay cuentas en este alcance.</p>
+      {% endif %}
+    </div>
+
     <!-- Broker PnL -->
     {% with pnl=broker_report.pnl %}
     {% if pnl %}
