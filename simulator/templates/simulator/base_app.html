@@ -699,7 +699,7 @@
       <div class="sb-section-label">{% ui "Mercados" %}</div>
 
       <!-- Panel de Trading -->
-      <a href="{% url 'simulator:dashboard_v2' %}"
+      <a href="{{ charts_base }}{% url 'simulator:dashboard_v2' %}"{% if charts_base %} target="_blank" rel="noopener"{% endif %}
          class="sb-link {% if active_section == 'trading' %}active{% endif %}">
         <span class="sb-icon"><i class="fa-solid fa-chart-line"></i></span>
         <span class="sb-text">MB Charts</span>

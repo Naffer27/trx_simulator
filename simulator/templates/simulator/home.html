@@ -647,7 +647,7 @@
       <div class="hx-balance">${{ account.balance|floatformat:2 }}</div>
       <div class="hx-sub">{% ui "Equity" %} <b>{% if display_equity is None %}—{% else %}${{ display_equity|floatformat:2 }}{% endif %}</b> ·
         {{ open_positions_count }} {% ui_plural open_positions_count "posición abierta" "posiciones abiertas" %}</div>
-      <a href="{% url 'simulator:dashboard_v2' %}" class="hx-cta"><i class="fa-solid fa-chart-line"></i> {% ui "Operar en MB Charts →" %}</a>
+      <a href="{{ charts_base }}{% url 'simulator:dashboard_v2' %}"{% if charts_base %} target="_blank" rel="noopener"{% endif %} class="hx-cta"><i class="fa-solid fa-chart-line"></i> {% ui "Operar en MB Charts →" %}</a>
     </div>
 
     <div class="hx-grid">
@@ -895,7 +895,7 @@
     <a href="{% url 'simulator:pamm_adelanto' %}" class="qa-btn qa-secondary">
       <i class="fa-solid fa-people-group" aria-hidden="true"></i> PAMM
     </a>
-    <a href="{% url 'simulator:dashboard_v2' %}" class="qa-btn qa-secondary">
+    <a href="{{ charts_base }}{% url 'simulator:dashboard_v2' %}"{% if charts_base %} target="_blank" rel="noopener"{% endif %} class="qa-btn qa-secondary">
       <i class="fa-solid fa-chart-line"></i>
       {% ui "Ir al Terminal" %}
     </a>

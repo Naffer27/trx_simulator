@@ -254,6 +254,11 @@ def login_view(request):
             from .login_2fa import begin_login_challenge
             challenge = begin_login_challenge(request, user)
             if challenge is not None:
+                # CHARTS-LINK DIC-2026: recordar a dónde iba tras el código de Authy.
+                from .safe_next import safe_next as _safe_next
+                _n = _safe_next(request, request.POST.get("next") or request.GET.get("next"))
+                if _n:
+                    request.session["login_next"] = _n
                 return challenge
             auth_login(request, user)
             security_log("auth.login_success", level="info", ip=ip,
@@ -269,9 +274,12 @@ def login_view(request):
             )
             if active:
                 request.session["account_id"] = active.id
-            return redirect("simulator:home")
+            from .safe_next import safe_next as _safe_next
+            return redirect(_safe_next(request, request.POST.get("next") or request.GET.get("next")) or "simulator:home")
 
-    return render(request, 'simulator/login.html', {'error': error, 'form': LoginForm()})
+    from .safe_next import safe_next as _safe_next
+    _next_val = _safe_next(request, request.POST.get("next") or request.GET.get("next")) or ""
+    return render(request, 'simulator/login.html', {'error': error, 'form': LoginForm(), 'next': _next_val})
 
 
 # -----------------------

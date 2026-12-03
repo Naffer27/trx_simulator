@@ -184,6 +184,7 @@
 
     <form method="post" action="{% url 'simulator:login' %}" autocomplete="on">
       {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
       <div class="field">
         <label for="id_username">{% ui "Username" %}</label>

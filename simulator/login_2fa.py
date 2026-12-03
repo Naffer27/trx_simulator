@@ -102,6 +102,7 @@ def login_2fa_view(request):
                 device.save(update_fields=['login_last_step', 'login_failures', 'login_locked_until'])
     if verified:
         request.session.pop(KEY, None)
+        _login_next = request.session.pop('login_next', None)   # CHARTS-LINK DIC-2026
         login(request, user, backend=pending['backend'])
         mark_session_verified(request)
         active = TradingAccount.objects.filter(user=user, status='Activo').order_by('-id').first()
@@ -111,7 +112,8 @@ def login_2fa_view(request):
         from .audit import log_audit, EV_AUTH_LOGIN_SUCCESS
         security_log('auth.login_success', level='info', user_id=user.pk, username=user.username)
         log_audit(request, EV_AUTH_LOGIN_SUCCESS, 'Login success after TOTP', detail={'ip': get_client_ip(request)})
-        return redirect('simulator:home')
+        from .safe_next import safe_next
+        return redirect(safe_next(request, _login_next) or 'simulator:home')
     if request.method == 'POST':
         from .observability import security_log, get_client_ip
         security_log('auth.2fa_failed', user_id=user.pk, ip=get_client_ip(request), reason='rate_limited' if status == 429 else 'invalid_code')
