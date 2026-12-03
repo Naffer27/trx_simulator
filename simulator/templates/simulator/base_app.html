@@ -712,6 +712,13 @@
         <span class="sb-text">{% ui "Análisis" %}</span>
       </a>
 
+      <!-- Análisis avanzado -->
+      <a href="{% url 'simulator:trader_analysis' %}"
+         class="sb-link {% if active_section == 'analysis_pro' %}active{% endif %}">
+        <span class="sb-icon"><i class="fa-solid fa-chart-pie"></i></span>
+        <span class="sb-text">{% ui "Análisis avanzado" %}</span>
+      </a>
+
       <!-- ══ HIDDEN ITEMS — code preserved, visually disabled ══ -->
       <!-- To re-enable: remove class="sb-hidden" and data-sb-future attribute -->
 

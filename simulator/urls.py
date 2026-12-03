@@ -3,6 +3,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from .crm_views import crm_metrics_view
 from .ops_account_view import ops_account_detail_view
+from .trader_analysis_view import trader_analysis_view
 from . import investor_review_views, pamm_demo_views
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
@@ -174,6 +175,7 @@ urlpatterns = [
 
     # History
     path("history/", history_view, name="history"),
+    path("analysis/", trader_analysis_view, name="trader_analysis"),
 
     # Retiros crypto
     path("withdraw/",                 withdraw_view,                       name="withdraw"),

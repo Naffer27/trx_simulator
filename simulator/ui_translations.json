@@ -3894,5 +3894,121 @@
   "Abrir cuenta": {
     "es": "Abrir cuenta",
     "en": "Open account"
+  },
+  "Análisis avanzado": {
+    "es": "Análisis avanzado",
+    "en": "Advanced analysis"
+  },
+  "Operaciones cerradas": {
+    "es": "Operaciones cerradas",
+    "en": "Closed trades"
+  },
+  "Tasa de acierto": {
+    "es": "Tasa de acierto",
+    "en": "Win rate"
+  },
+  "Beneficio total": {
+    "es": "Beneficio total",
+    "en": "Total profit"
+  },
+  "Drawdown máximo": {
+    "es": "Drawdown máximo",
+    "en": "Max drawdown"
+  },
+  "Duración media": {
+    "es": "Duración media",
+    "en": "Average duration"
+  },
+  "Aún no tienes operaciones cerradas. Cuando cierres operaciones verás aquí tu análisis.": {
+    "es": "Aún no tienes operaciones cerradas. Cuando cierres operaciones verás aquí tu análisis.",
+    "en": "You have no closed trades yet. Your analysis will appear here once you close trades."
+  },
+  "Evolución del balance": {
+    "es": "Evolución del balance",
+    "en": "Balance over time"
+  },
+  "Balance reconstruido con tus operaciones cerradas, en orden de cierre. La línea punteada es tu balance inicial.": {
+    "es": "Balance reconstruido con tus operaciones cerradas, en orden de cierre. La línea punteada es tu balance inicial.",
+    "en": "Balance rebuilt from your closed trades, in closing order. The dashed line is your starting balance."
+  },
+  "Se necesitan al menos 2 operaciones cerradas para dibujar la curva.": {
+    "es": "Se necesitan al menos 2 operaciones cerradas para dibujar la curva.",
+    "en": "At least 2 closed trades are needed to draw the curve."
+  },
+  "Balance contra aportes": {
+    "es": "Balance contra aportes",
+    "en": "Balance vs. funds added"
+  },
+  "Aportado neto": {
+    "es": "Aportado neto",
+    "en": "Net funded"
+  },
+  "Saldo actual": {
+    "es": "Saldo actual",
+    "en": "Current balance"
+  },
+  "Resultado frente a aportes": {
+    "es": "Resultado frente a aportes",
+    "en": "Result vs. funds added"
+  },
+  "Esta cuenta no tiene transferencias registradas desde tu wallet, así que no hay aportes que comparar.": {
+    "es": "Esta cuenta no tiene transferencias registradas desde tu wallet, así que no hay aportes que comparar.",
+    "en": "This account has no recorded transfers from your wallet, so there are no funds to compare."
+  },
+  "Resultados por período": {
+    "es": "Resultados por período",
+    "en": "Results by period"
+  },
+  "Beneficio": {
+    "es": "Beneficio",
+    "en": "Profit"
+  },
+  "Operaciones": {
+    "es": "Operaciones",
+    "en": "Trades"
+  },
+  "Ganadoras": {
+    "es": "Ganadoras",
+    "en": "Winners"
+  },
+  "Perdedoras": {
+    "es": "Perdedoras",
+    "en": "Losers"
+  },
+  "Acierto": {
+    "es": "Acierto",
+    "en": "Win rate"
+  },
+  "Drawdown = mayor caída desde un máximo de tu balance, calculada con operaciones cerradas.": {
+    "es": "Drawdown = mayor caída desde un máximo de tu balance, calculada con operaciones cerradas.",
+    "en": "Drawdown = largest drop from a peak of your balance, calculated from closed trades."
+  },
+  "Duración de las operaciones": {
+    "es": "Duración de las operaciones",
+    "en": "Trade duration"
+  },
+  "Media": {
+    "es": "Media",
+    "en": "Average"
+  },
+  "Beneficio por mercado": {
+    "es": "Beneficio por mercado",
+    "en": "Profit by market"
+  },
+  "Compra / Venta": {
+    "es": "Compra / Venta",
+    "en": "Buy / Sell"
+  },
+  "Por hora del día (UTC)": {
+    "es": "Por hora del día (UTC)",
+    "en": "By hour of day (UTC)"
+  },
+  "Por día de la semana": {
+    "es": "Por día de la semana",
+    "en": "By day of week"
+  },
+  "Vista informativa. No modifica tu saldo ni tus operaciones.": {
+    "es": "Vista informativa. No modifica tu saldo ni tus operaciones.",
+    "en": "Informational view. It does not change your balance or your trades."
   }
 }

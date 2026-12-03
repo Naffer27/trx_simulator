@@ -1,0 +1,126 @@
+{% extends "simulator/base_app.html" %}
+{% load ui_language %}
+
+{% block title %}{% ui "Análisis avanzado" %} — Money Broker{% endblock %}
+{% block page_title %}{% ui "Análisis avanzado" %}{% endblock %}
+
+{% block extra_head %}
+<style>
+  body { background: var(--bg-app) !important; }
+  .ta-wrap { max-width:1200px; margin:0 auto; padding:24px 16px 48px; }
+  .ta-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; margin-bottom:24px; }
+  .ta-card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; }
+  .ta-card .lbl { font-size:.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
+  .ta-card .val { font-size:1.35rem; font-weight:700; color:var(--text-primary); }
+  .ta-pos { color:var(--bull); } .ta-neg { color:var(--bear); }
+  .ta-h { font-size:.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin:28px 0 10px; }
+  .ta-note { font-size:.75rem; color:var(--muted); margin:6px 0 12px; }
+  .ta-panel { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; }
+  .ta-two { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+  .ta-table-wrap { overflow-x:auto; }
+  .ta-table { width:100%; border-collapse:collapse; font-size:.82rem; }
+  .ta-table th, .ta-table td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .ta-table th { color:var(--muted); font-size:.68rem; text-transform:uppercase; letter-spacing:.06em; }
+  .ta-bar-row { display:grid; grid-template-columns:90px 1fr 80px; align-items:center; gap:10px; margin:7px 0; font-size:.8rem; }
+  .ta-bar-track { background:rgba(128,128,128,.15); border-radius:4px; height:12px; overflow:hidden; }
+  .ta-bar-fill { height:100%; border-radius:4px; }
+  .ta-bar-fill.p { background:var(--bull); } .ta-bar-fill.n { background:var(--bear); }
+  .ta-bar-val { text-align:right; }
+  .ta-chart svg { width:100%; height:auto; display:block; }
+  .ta-empty { color:var(--muted); padding:32px; text-align:center; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ta-wrap">
+
+  <div class="ta-grid">
+    <div class="ta-card"><div class="lbl">{% ui "Balance" %}</div><div class="val">${{ account.balance|floatformat:2 }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Operaciones cerradas" %}</div><div class="val">{{ a.closed_count }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Tasa de acierto" %}</div><div class="val">{{ a.win_rate|floatformat:1 }}%</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Beneficio total" %}</div><div class="val {% if a.total_profit >= 0 %}ta-pos{% else %}ta-neg{% endif %}">{{ a.total_profit|floatformat:2 }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Drawdown máximo" %}</div><div class="val ta-neg">{{ a.drawdown.abs|floatformat:2 }}{% if a.drawdown.pct is not None %} <span style="font-size:.85rem">({{ a.drawdown.pct|floatformat:1 }}%)</span>{% endif %}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Duración media" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg }}</div></div>
+  </div>
+
+  {% if not a.closed_count %}
+  <div class="ta-panel ta-empty">{% ui "Aún no tienes operaciones cerradas. Cuando cierres operaciones verás aquí tu análisis." %}</div>
+  {% else %}
+
+  <div class="ta-h">{% ui "Evolución del balance" %}</div>
+  <div class="ta-panel ta-chart">
+    {% if balance_points %}
+    <svg viewBox="0 0 640 180" role="img" aria-label="Evolución del balance">
+      {% if baseline_y %}<line x1="10" x2="630" y1="{{ baseline_y }}" y2="{{ baseline_y }}" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="4 4"/>{% endif %}
+      <polyline fill="none" stroke="var(--gold)" stroke-width="2" points="{{ balance_points }}"/>
+    </svg>
+    <p class="ta-note">{% ui "Balance reconstruido con tus operaciones cerradas, en orden de cierre. La línea punteada es tu balance inicial." %}</p>
+    {% else %}
+    <p class="ta-note">{% ui "Se necesitan al menos 2 operaciones cerradas para dibujar la curva." %}</p>
+    {% endif %}
+  </div>
+
+  <div class="ta-h">{% ui "Balance contra aportes" %}</div>
+  {% if funds.has_transfers %}
+  <div class="ta-grid">
+    <div class="ta-card"><div class="lbl">{% ui "Aportado neto" %}</div><div class="val">{{ funds.net_funded|floatformat:2 }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Saldo actual" %}</div><div class="val">{{ funds.balance|floatformat:2 }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Resultado frente a aportes" %}</div><div class="val {% if funds.result_vs_funded >= 0 %}ta-pos{% else %}ta-neg{% endif %}">{{ funds.result_vs_funded|floatformat:2 }}</div></div>
+  </div>
+  {% else %}
+  <p class="ta-note">{% ui "Esta cuenta no tiene transferencias registradas desde tu wallet, así que no hay aportes que comparar." %}</p>
+  {% endif %}
+
+  <div class="ta-h">{% ui "Resultados por período" %}</div>
+  <div class="ta-panel ta-table-wrap"><table class="ta-table">
+    <tr><th>{% ui "Período" %}</th><th>{% ui "Beneficio" %}</th><th>Drawdown</th><th>{% ui "Operaciones" %}</th><th>{% ui "Ganadoras" %}</th><th>{% ui "Perdedoras" %}</th><th>{% ui "Acierto" %}</th></tr>
+    {% for r in a.periods %}<tr>
+      <td>{{ r.label }}</td>
+      <td class="{% if r.profit >= 0 %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</td>
+      <td>{{ r.dd_abs|floatformat:2 }}{% if r.dd_pct is not None %} ({{ r.dd_pct|floatformat:1 }}%){% endif %}</td>
+      <td>{{ r.n }}</td><td>{{ r.wins }}</td><td>{{ r.losses }}</td><td>{{ r.win_rate|floatformat:1 }}%</td>
+    </tr>{% endfor %}
+  </table></div>
+  <p class="ta-note">{% ui "Drawdown = mayor caída desde un máximo de tu balance, calculada con operaciones cerradas." %}</p>
+
+  <div class="ta-h">{% ui "Duración de las operaciones" %}</div>
+  <div class="ta-grid">
+    <div class="ta-card"><div class="lbl">{% ui "Media" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Ganadoras" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg_win }}</div></div>
+    <div class="ta-card"><div class="lbl">{% ui "Perdedoras" %}</div><div class="val" style="font-size:1.1rem">{{ a.duration_avg_loss }}</div></div>
+  </div>
+
+  <div class="ta-two">
+    <div>
+      <div class="ta-h">{% ui "Beneficio por mercado" %}</div>
+      <div class="ta-panel">
+        {% for r in bars_symbol %}<div class="ta-bar-row"><span>{{ r.label }}</span><div class="ta-bar-track"><div class="ta-bar-fill {% if r.positive %}p{% else %}n{% endif %}" style="width:{{ r.width }}%"></div></div><span class="ta-bar-val {% if r.positive %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</span></div>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <div class="ta-h">{% ui "Compra / Venta" %}</div>
+      <div class="ta-panel">
+        {% for r in bars_side %}<div class="ta-bar-row"><span>{{ r.label }} ({{ r.n }})</span><div class="ta-bar-track"><div class="ta-bar-fill {% if r.positive %}p{% else %}n{% endif %}" style="width:{{ r.width }}%"></div></div><span class="ta-bar-val {% if r.positive %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</span></div>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="ta-two">
+    <div>
+      <div class="ta-h">{% ui "Por hora del día (UTC)" %}</div>
+      <div class="ta-panel">
+        {% for r in bars_hour %}<div class="ta-bar-row"><span>{{ r.label }}</span><div class="ta-bar-track"><div class="ta-bar-fill {% if r.positive %}p{% else %}n{% endif %}" style="width:{{ r.width }}%"></div></div><span class="ta-bar-val {% if r.positive %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</span></div>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <div class="ta-h">{% ui "Por día de la semana" %}</div>
+      <div class="ta-panel">
+        {% for r in bars_weekday %}<div class="ta-bar-row"><span>{{ r.label }}</span><div class="ta-bar-track"><div class="ta-bar-fill {% if r.positive %}p{% else %}n{% endif %}" style="width:{{ r.width }}%"></div></div><span class="ta-bar-val {% if r.positive %}ta-pos{% else %}ta-neg{% endif %}">{{ r.profit|floatformat:2 }}</span></div>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  {% endif %}
+  <p class="ta-note" style="margin-top:24px">{% ui "Vista informativa. No modifica tu saldo ni tus operaciones." %}</p>
+</div>
+{% endblock %}
