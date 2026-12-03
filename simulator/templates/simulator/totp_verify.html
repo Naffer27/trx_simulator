@@ -8,42 +8,92 @@
 <title>{% ui "Verificar 2FA — Money Broker" %}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Courier New', monospace; background: #0d0d0d; color: #c8c8c8;
-         display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-  .card { background: #141414; border: 1px solid #222; border-radius: 8px;
-          padding: 32px; width: 100%; max-width: 360px; text-align: center; }
-  h1 { color: #fff; font-size: 16px; margin-bottom: 4px; }
-  .sub { color: #888; font-size: 12px; margin-bottom: 28px; }
-  label { display: block; color: #888; font-size: 11px; margin-bottom: 6px; text-align: left; }
-  input[type=text] { width: 100%; background: #1a1a1a; border: 1px solid #333;
-                     border-radius: 4px; padding: 12px; color: #fff;
-                     font-family: 'Courier New', monospace; font-size: 24px;
-                     letter-spacing: 10px; text-align: center; margin-bottom: 16px; }
-  input:focus { outline: none; border-color: #4af; }
-  button { width: 100%; background: #1a5276; color: #fff; border: none;
-           border-radius: 4px; padding: 12px; font-size: 13px; cursor: pointer; }
-  button:hover { background: #2471a3; }
-  .error { color: #e74c3c; font-size: 12px; margin-bottom: 12px; }
-  .hint { color: #555; font-size: 11px; margin-top: 16px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0B0E13; color: #C3CAD6;
+         display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+  .card { background: #11161E; border: 1px solid #1F2632; border-radius: 14px;
+          padding: 28px 24px; width: 100%; max-width: 380px; text-align: center; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 auto 16px; }
+  .logo { width: 40px; height: 40px; border-radius: 10px; background: #F5C518; color: #0B0E13; font-weight: 700;
+          display: flex; align-items: center; justify-content: center; }
+  .brand-name { color: #E8ECF2; font-size: 20px; font-weight: 700; }
+  h1 { color: #E8ECF2; font-size: 18px; margin-bottom: 6px; font-weight: 600; }
+  .sub { color: #8A94A6; font-size: 13px; margin-bottom: 20px; line-height: 1.5; }
+  input.plain { width: 100%; background: #0B0E13; border: 1px solid #2C3442; border-radius: 10px; padding: 12px;
+                color: #fff; font-size: 24px; letter-spacing: 10px; text-align: center; margin-bottom: 16px; }
+  .boxes { display: none; gap: 8px; justify-content: center; margin-bottom: 16px; }
+  .js .boxes { display: flex; }
+  .js input.plain { display: none; }
+  .boxes input { width: 42px; height: 50px; background: #0B0E13; border: 1px solid #2C3442; border-radius: 10px;
+                 color: #fff; font-size: 22px; text-align: center; padding: 0; }
+  input:focus { outline: none; border-color: #F5C518; }
+  button { display: block; width: 100%; background: #F5C518; color: #0B0E13; border: none; border-radius: 10px;
+           padding: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #FFD43B; }
+  .error { color: #F6465D; font-size: 13px; margin-bottom: 12px; }
+  .hint { color: #5F6672; font-size: 12px; margin-top: 16px; }
+  .back { display: inline-block; margin-top: 10px; color: #8A94A6; font-size: 13px; }
+  .back:hover { color: #C3CAD6; }
 </style>
 </head>
 <body>
+<script>document.body.classList.add('js');</script>
 <div class="mb-auth-language">{% include "simulator/includes/language_switch.html" %}</div>
 <div class="card">
-  <h1>{% ui "🔐 Verificación 2FA" %}</h1>
-  <div class="sub">{% ui "Ingresa el código de 6 dígitos de Authy, Google Authenticator u otra app compatible." %}</div>
+  <div class="brand"><span class="logo">MB</span><span class="brand-name">Money Broker</span></div>
+  <h1>{% ui "Verificación 2FA" %}</h1>
+  <div class="sub">{% ui "Abre Authy y escribe el código de 6 dígitos." %}</div>
 
-  <form method="post">
+  <form method="post" id="totp-form">
     {% csrf_token %}
-    <label>{% ui "Código TOTP" %}</label>
-    <input type="text" name="code" maxlength="6" inputmode="numeric"
-           autocomplete="one-time-code" placeholder="000000" autofocus>
+    <input class="plain" type="text" name="code" id="totp-code" maxlength="6" inputmode="numeric"
+           autocomplete="one-time-code" placeholder="000000" autofocus aria-label="{% ui 'Código TOTP' %}">
+    <div class="boxes" id="totp-boxes" aria-hidden="true"></div>
     {% if error %}<div class="error">{% ui error %}</div>{% endif %}
     <button type="submit">{% ui "Verificar" %}</button>
   </form>
 
   <div class="hint">{% ui "El código cambia cada 30 segundos." %}</div>
-  {% if login_challenge %}<p><a href="{% url 'simulator:login' %}">{% ui "Volver al inicio de sesión" %}</a></p>{% endif %}
+  {% if login_challenge %}<a class="back" href="{% url 'simulator:login' %}">&larr; {% ui "Volver al inicio de sesión" %}</a>{% endif %}
 </div>
+<script>
+(function () {
+  var hidden = document.getElementById('totp-code');
+  var wrap = document.getElementById('totp-boxes');
+  if (!hidden || !wrap) return;
+  var boxes = [];
+  for (var i = 0; i < 6; i++) {
+    var b = document.createElement('input');
+    b.type = 'text'; b.inputMode = 'numeric'; b.maxLength = 1;
+    b.autocomplete = i === 0 ? 'one-time-code' : 'off';
+    wrap.appendChild(b); boxes.push(b);
+  }
+  wrap.removeAttribute('aria-hidden');
+  function sync() { hidden.value = boxes.map(function (x) { return x.value; }).join(''); }
+  function fill(text) {
+    var digits = (text || '').replace(/\D/g, '').slice(0, 6);
+    boxes.forEach(function (x, k) { x.value = digits[k] || ''; });
+    sync();
+    boxes[Math.min(digits.length, 5)].focus();
+  }
+  boxes.forEach(function (b, i) {
+    b.addEventListener('input', function () {
+      var v = b.value.replace(/\D/g, '');
+      if (v.length > 1) { fill(v); return; }
+      b.value = v; sync();
+      if (v && i < 5) boxes[i + 1].focus();
+    });
+    b.addEventListener('keydown', function (e) {
+      if (e.key === 'Backspace' && !b.value && i > 0) { boxes[i - 1].value = ''; boxes[i - 1].focus(); sync(); }
+      if (e.key === 'ArrowLeft' && i > 0) boxes[i - 1].focus();
+      if (e.key === 'ArrowRight' && i < 5) boxes[i + 1].focus();
+    });
+    b.addEventListener('paste', function (e) {
+      e.preventDefault(); fill((e.clipboardData || window.clipboardData).getData('text'));
+    });
+    b.addEventListener('focus', function () { b.select(); });
+  });
+  boxes[0].focus();
+})();
+</script>
 </body>
 </html>
