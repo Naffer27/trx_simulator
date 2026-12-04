@@ -11,6 +11,9 @@ urlpatterns = [
     # Admin — path controlled by ADMIN_URL env var (default: admin/)
     path(settings.ADMIN_URL, admin.site.urls),
 
+    # Puente MT5 (404 mientras MT5_ENABLED=false)
+    path('mt5/', include(('mt5_bridge.urls', 'mt5'), namespace='mt5')),
+
     # Monta TODAS las rutas del app en la raíz "/" con namespace "simulator"
     path('', include(('simulator.urls', 'simulator'), namespace='simulator')),
 
