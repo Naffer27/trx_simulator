@@ -225,6 +225,10 @@ class EnableForMbAccountTests(TestCase):
         self.assertContains(r, "Usar en MetaTrader 5")
         self.assertContains(r, "Activar MT5")
 
+    def test_la_tarjeta_tiene_ancla_para_llegar_desde_el_panel(self):
+        r = self.client.get(reverse("mt5:accounts"))
+        self.assertContains(r, 'id="mb-7"')
+
     def test_activar_vincula_y_copia_el_saldo_mb(self):
         r = self.enable()
         acct = Mt5Account.objects.get()

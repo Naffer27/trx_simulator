@@ -1,5 +1,5 @@
 {% extends "simulator/base_app.html" %}
-{% load ui_language %}
+{% load ui_language %}{% load mt5_tags %}
 {% block title %}{% ui "Dashboard — Money Broker" %}{% endblock %}
 {% block page_title %}{% ui "Dashboard" %}{% endblock %}
 
@@ -648,6 +648,7 @@
       <div class="hx-sub">{% ui "Equity" %} <b>{% if display_equity is None %}—{% else %}${{ display_equity|floatformat:2 }}{% endif %}</b> ·
         {{ open_positions_count }} {% ui_plural open_positions_count "posición abierta" "posiciones abiertas" %}</div>
       <a href="{{ charts_base }}{% url 'simulator:dashboard_v2' %}"{% if charts_base %} target="_blank" rel="noopener"{% endif %} class="hx-cta"><i class="fa-solid fa-chart-line"></i> {% ui "Operar en MB Charts →" %}</a>
+      {% mt5_url account as mt5_link %}{% if mt5_link %}<a href="{{ mt5_link }}" class="hx-cta" style="background:transparent;border:1px solid var(--gold);color:var(--gold);margin-top:8px"><i class="fa-solid fa-desktop"></i> {% ui "Usar en MetaTrader 5" %}</a>{% endif %}
     </div>
 
     <div class="hx-grid">
