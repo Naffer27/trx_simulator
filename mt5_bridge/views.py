@@ -58,12 +58,26 @@ def _wallet_balance(user):
     return wallet.available_balance if wallet else None
 
 
-def _mb_accounts(user):
+def _mb_model():
     try:
-        model = apps.get_model("simulator", "TradingAccount")
+        return apps.get_model("simulator", "TradingAccount")
     except LookupError:
+        return None
+
+
+def _mb_accounts(user):
+    model = _mb_model()
+    if model is None:
         return []
-    return list(model.objects.filter(user=user).order_by("-id")[:6])
+    return list(model.objects.filter(user=user).order_by("-id")[:12])
+
+
+def _get_mb_account(user, pk):
+    """Cuenta MB del cliente, o None. Nunca devuelve la de otra persona."""
+    model = _mb_model()
+    if model is None:
+        return None
+    return model.objects.filter(user=user, pk=pk).first()
 
 
 def _leverages():
@@ -73,9 +87,13 @@ def _leverages():
 @_guard
 def accounts_view(request):
     accounts = list(request.user.mt5_accounts.all())
+    by_mb = {a.mb_account_id: a for a in accounts if a.mb_account_id is not None}
+    mb_accounts = _mb_accounts(request.user)
+    for mb in mb_accounts:
+        mb.mt5 = by_mb.get(mb.pk)  # su puerta MT5, si ya la activo
     ctx = {
-        "accounts": accounts,
-        "mb_accounts": _mb_accounts(request.user),
+        "accounts": [a for a in accounts if a.mb_account_id is None],  # sueltas
+        "mb_accounts": mb_accounts,
         "wallet_balance": _wallet_balance(request.user),
         "leverages": _leverages(),
         "allow_real": bool(_cfg("MT5_ALLOW_REAL", False)),
@@ -130,6 +148,49 @@ def open_view(request):
         messages.error(request, str(exc))
         return redirect("mt5:accounts")
     messages.success(request, f"Cuenta MT5 {account.login} creada. Entra con la contraseña que elegiste.")
+    return redirect("mt5:accounts")
+
+
+@_guard
+@require_POST
+def enable_view(request, mb_id):
+    """Activa MT5 en una cuenta MB existente (misma cuenta, dos puertas)."""
+    mb = _get_mb_account(request.user, mb_id)
+    if mb is None:
+        raise Http404()
+    if request.user.mt5_accounts.filter(mb_account_id=mb.pk).exists():
+        return redirect("mt5:accounts")  # ya activada: no se repite
+
+    if not (request.user.email or "").strip():
+        messages.error(request, "Agrega un correo a tu perfil antes de activar MT5.")
+        return redirect("mt5:accounts")
+    is_demo = str(getattr(mb, "account_type", "")).upper() == "DEMO"
+    if not is_demo and not _cfg("MT5_ALLOW_REAL", False):
+        messages.error(request, "MT5 en cuentas con dinero real llega cuando conectemos el servidor MT5 real. Por ahora solo cuentas demo.")
+        return redirect("mt5:accounts")
+    try:
+        leverage = int(request.POST.get("leverage", ""))
+    except ValueError:
+        leverage = 0
+    if leverage not in _leverages():
+        messages.error(request, "Elige un apalancamiento de la lista.")
+        return redirect("mt5:accounts")
+    password = request.POST.get("password", "")
+    if password != request.POST.get("password2", ""):
+        messages.error(request, "Las contraseñas no coinciden.")
+        return redirect("mt5:accounts")
+
+    group = _cfg("MT5_GROUP_DEMO", "demo\\mb") if is_demo else _cfg("MT5_GROUP_REAL", "real\\mb")
+    try:
+        account = services.enable_for_mb_account(
+            user=request.user, mb_account_id=mb.pk, mb_balance=getattr(mb, "balance", 0),
+            group=group, leverage=leverage, is_demo=is_demo, password=password,
+            request_id=f"mbacct-{mb.pk}",
+        )
+    except Mt5Error as exc:
+        messages.error(request, str(exc))
+        return redirect("mt5:accounts")
+    messages.success(request, f"MT5 activado en la cuenta MB #{mb.pk}. Login {account.login}: entra con la contraseña que elegiste.")
     return redirect("mt5:accounts")
 
 

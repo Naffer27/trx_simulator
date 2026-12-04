@@ -1,6 +1,7 @@
 """Casos de uso del CRM sobre MT5. Todo pasa por el adaptador (factory)."""
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Iterable, Optional
 
 from django.contrib.auth import get_user_model
@@ -58,6 +59,40 @@ def open_account(*, user, group: str, leverage: int, is_demo: bool, password: st
             )
     except IntegrityError:
         return Mt5Account.objects.get(request_id=request_id)
+
+
+def enable_for_mb_account(*, user, mb_account_id: int, mb_balance, group: str, leverage: int,
+                          is_demo: bool, password: str, request_id: str) -> Mt5Account:
+    """Da acceso MT5 a una cuenta MB existente (una cuenta, dos puertas).
+
+    La vista debe haber comprobado ANTES que la cuenta MB es del cliente.
+    Es idempotente: si la cuenta MB ya tiene login MT5, devuelve ese mismo
+    (no se crea otro). En demo, el saldo MT5 arranca igual al saldo MB.
+    """
+    _require_enabled()
+    linked = Mt5Account.objects.filter(mb_account_id=mb_account_id).first()
+    if linked is not None:
+        if linked.user_id != user.pk:
+            raise Mt5InvalidRequest("esa cuenta ya esta vinculada a otro cliente")
+        return linked
+
+    account = open_account(
+        user=user, group=group, leverage=leverage, is_demo=is_demo,
+        password=password, request_id=request_id,
+    )
+    if account.mb_account_id is not None and account.mb_account_id != mb_account_id:
+        raise Mt5InvalidRequest("request_id ya se uso con otra cuenta")
+    if account.mb_account_id is None:
+        account.mb_account_id = mb_account_id
+        account.save(update_fields=["mb_account_id", "updated_at"])
+        if is_demo and Decimal(str(mb_balance or 0)) > 0:
+            factory.get_adapter().balance_operation(
+                login=account.login, amount=Decimal(str(mb_balance)),
+                comment=f"Saldo inicial cuenta MB #{mb_account_id}",
+                request_id=f"mbseed-{mb_account_id}",
+            )
+            sync_account(account)
+    return account
 
 
 def sync_account(account: Mt5Account) -> Mt5Account:

@@ -58,42 +58,29 @@
 
   {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
 
-  <div class="section">Cuentas MB · motor propio</div>
+  <div class="section">Tus cuentas · cada una se opera en MB Charts o en MetaTrader 5</div>
   <div class="grid">
     {% for a in mb_accounts %}
     <div class="card">
-      <div class="row"><span class="name">Cuenta MB #{{ a.id }}</span><span class="tag">{{ a.account_type }}</span></div>
+      <div class="row"><span class="name">Cuenta MB #{{ a.id }}</span>
+        <span>{% if a.mt5 %}<span class="tag mt5">MT5 activo</span> {% endif %}<span class="tag">{{ a.account_type }}</span></span></div>
       <div class="big">${{ a.balance }}</div>
-      <div class="meta">Equity ${{ a.equity }}</div>
+      <div class="meta">Equity ${{ a.equity }}{% if a.mt5 %} · Apalancamiento 1:{{ a.mt5.leverage }}{% endif %}</div>
       <div class="btns"><a class="btn" href="{{ dashboard_url }}">Abrir en MB Charts</a></div>
-    </div>
-    {% empty %}
-    <div class="card"><div class="empty">Todavía no tienes cuentas MB.</div></div>
-    {% endfor %}
-  </div>
 
-  <div class="section">Cuentas MT5 · MetaTrader 5</div>
-  <div class="grid">
-    {% for a in accounts %}
-    <div class="card">
-      <div class="row"><span class="name">MT5 · {{ a.login }}</span><span class="tag mt5">{% if a.is_demo %}Demo{% else %}Real{% endif %}</span></div>
-      <div class="big">{% if a.last_balance is not None %}${{ a.last_balance }}{% else %}—{% endif %}</div>
-      <div class="meta">{% if a.last_equity is not None %}Equity ${{ a.last_equity }} · {% endif %}Apalancamiento 1:{{ a.leverage }}</div>
-      <div class="btns">
-        <span class="soon">MB Charts: próximamente</span>
-      </div>
+      {% if a.mt5 %}
       <details>
         <summary>Usar en MetaTrader 5</summary>
         <table class="kv">
-          <tr><td>Login</td><td>{{ a.login }}</td></tr>
+          <tr><td>Login</td><td>{{ a.mt5.login }}</td></tr>
           <tr><td>Servidor</td><td>{{ server_name }}</td></tr>
-          <tr><td>Contraseña</td><td>La que elegiste al crear la cuenta</td></tr>
+          <tr><td>Contraseña</td><td>La que elegiste al activar MT5</td></tr>
         </table>
         <a class="btn" href="https://www.metatrader5.com/es/download" target="_blank" rel="noopener">Descargar MetaTrader 5</a>
       </details>
       <details>
-        <summary>Restablecer contraseña</summary>
-        <form method="post" action="{% url 'mt5:reset_password' a.pk %}">
+        <summary>Restablecer contraseña MT5</summary>
+        <form method="post" action="{% url 'mt5:reset_password' a.mt5.pk %}">
           {% csrf_token %}
           <label>Código de Authy</label>
           <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
@@ -105,43 +92,49 @@
           <div class="btns" style="margin-top:12px"><button class="primary" type="submit">Guardar contraseña</button></div>
         </form>
       </details>
+      {% else %}
+      <details>
+        <summary>Usar en MetaTrader 5</summary>
+        {% if not has_email %}
+          <div class="msg error" style="margin-top:10px">Agrega un correo a tu perfil antes de activar MT5.</div>
+        {% else %}
+        <div class="hint">Misma cuenta, otra puerta. Elige la contraseña con la que entrarás desde la app MT5: no la guardamos ni la enviamos por correo.</div>
+        <form method="post" action="{% url 'mt5:enable' a.id %}">
+          {% csrf_token %}
+          <label>Apalancamiento</label>
+          <select name="leverage">{% for l in leverages %}<option value="{{ l }}"{% if l == 100 %} selected{% endif %}>1:{{ l }}</option>{% endfor %}</select>
+          <label>Contraseña MT5</label>
+          <input type="password" name="password" autocomplete="new-password" required>
+          <label>Repite la contraseña</label>
+          <input type="password" name="password2" autocomplete="new-password" required>
+          <div class="hint">8 a 16 caracteres, sin espacios, con al menos 3 tipos: mayúscula, minúscula, número y símbolo.</div>
+          <div class="btns" style="margin-top:12px"><button class="primary" type="submit">Activar MT5</button></div>
+        </form>
+        {% endif %}
+      </details>
+      {% endif %}
     </div>
     {% empty %}
-    <div class="card"><div class="empty">Todavía no tienes cuentas MT5.</div></div>
+    <div class="card"><div class="empty">Todavía no tienes cuentas.</div></div>
     {% endfor %}
   </div>
+
   {% if accounts %}
-  <form method="post" action="{% url 'mt5:sync' %}" style="margin-bottom:20px">{% csrf_token %}<button type="submit">Actualizar saldos</button></form>
+  <div class="section">Cuentas MT5 sueltas</div>
+  <div class="grid">
+    {% for a in accounts %}
+    <div class="card">
+      <div class="row"><span class="name">MT5 · {{ a.login }}</span><span class="tag mt5">{% if a.is_demo %}Demo{% else %}Real{% endif %}</span></div>
+      <div class="big">{% if a.last_balance is not None %}${{ a.last_balance }}{% else %}—{% endif %}</div>
+      <div class="meta">Apalancamiento 1:{{ a.leverage }} · Servidor {{ server_name }}</div>
+    </div>
+    {% endfor %}
+  </div>
   {% endif %}
 
-  <div class="section">Abrir cuenta MT5</div>
-  <div class="card">
-    {% if not has_email %}
-      <div class="msg error">Agrega un correo a tu perfil antes de abrir una cuenta MT5.</div>
-    {% elif not can_open %}
-      <div class="empty">Llegaste al máximo de {{ max_accounts }} cuentas MT5.</div>
-    {% else %}
-    <h2>Nueva cuenta</h2>
-    <div class="sub">Elige tu contraseña: no la guardamos ni la enviamos por correo.</div>
-    <form method="post" action="{% url 'mt5:open' %}">
-      {% csrf_token %}
-      <input type="hidden" name="request_id" value="{{ request_id }}">
-      <label>Tipo de cuenta</label>
-      <select name="kind">
-        <option value="demo">Demo</option>
-        {% if allow_real %}<option value="real">Real</option>{% endif %}
-      </select>
-      <label>Apalancamiento</label>
-      <select name="leverage">{% for l in leverages %}<option value="{{ l }}"{% if l == 100 %} selected{% endif %}>1:{{ l }}</option>{% endfor %}</select>
-      <label>Contraseña de la cuenta</label>
-      <input type="password" name="password" autocomplete="new-password" required>
-      <label>Repite la contraseña</label>
-      <input type="password" name="password2" autocomplete="new-password" required>
-      <div class="hint">8 a 16 caracteres, sin espacios, con al menos 3 tipos: mayúscula, minúscula, número y símbolo.</div>
-      <div class="btns" style="margin-top:14px"><button class="primary" type="submit">Abrir cuenta MT5</button></div>
-    </form>
-    {% endif %}
-  </div>
+  {% if mb_accounts %}
+  <form method="post" action="{% url 'mt5:sync' %}" style="margin-bottom:20px">{% csrf_token %}<button type="submit">Actualizar saldos MT5</button></form>
+  {% endif %}
 </div>
 </body>
 </html>

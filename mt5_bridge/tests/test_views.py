@@ -38,7 +38,7 @@ class ViewTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "Mis cuentas")
         self.assertContains(r, "#F5C518")
-        self.assertContains(r, "Abrir cuenta MT5")
+        self.assertContains(r, "Todavía no tienes cuentas")
 
     def test_sin_sesion_manda_al_login(self):
         self.client.logout()
@@ -185,3 +185,89 @@ class ResetPasswordViewTests(TestCase):
         r = self.client.post(self.url, {"code": "123456", "password": "Nueva#Clave77", "password2": "Nueva#Clave77"})
         self.assertEqual(r.status_code, 404)
         self.assertTrue(factory.get_adapter().verify_password(self.acct.login, PW))
+
+
+class FakeMb:
+    def __init__(self, pk, account_type="DEMO", balance="5000.00", equity="5000.00"):
+        self.id = self.pk = pk
+        self.account_type = account_type
+        self.balance = balance
+        self.equity = equity
+
+
+@override_settings(MT5_ENABLED=True, MT5_ADAPTER="simulated")
+class EnableForMbAccountTests(TestCase):
+    """Una cuenta MB, dos puertas: MB Charts y MT5."""
+
+    def setUp(self):
+        factory.reset_adapter()
+        cache.clear()
+        self.user = make_user()
+        self.client.force_login(self.user)
+        self.mb = FakeMb(7)
+        p1 = mock.patch("mt5_bridge.views._get_mb_account", side_effect=lambda u, pk: self.mb if pk == self.mb.pk and u == self.user else None)
+        p2 = mock.patch("mt5_bridge.views._mb_accounts", side_effect=lambda u: [self.mb])
+        p1.start(); p2.start()
+        self.addCleanup(p1.stop); self.addCleanup(p2.stop)
+
+    def tearDown(self):
+        factory.reset_adapter()
+        cache.clear()
+
+    def enable(self, pk=7, **over):
+        data = {"leverage": "100", "password": PW, "password2": PW}
+        data.update(over)
+        return self.client.post(reverse("mt5:enable", args=[pk]), data, follow=True)
+
+    def test_cada_cuenta_muestra_las_dos_puertas(self):
+        r = self.client.get(reverse("mt5:accounts"))
+        self.assertContains(r, "Abrir en MB Charts")
+        self.assertContains(r, "Usar en MetaTrader 5")
+        self.assertContains(r, "Activar MT5")
+
+    def test_activar_vincula_y_copia_el_saldo_mb(self):
+        r = self.enable()
+        acct = Mt5Account.objects.get()
+        self.assertEqual(acct.mb_account_id, 7)
+        self.assertEqual(str(acct.last_balance), "5000.00")
+        self.assertContains(r, "MT5 activado")
+        self.assertContains(r, str(acct.login))
+        self.assertContains(r, "MT5 activo")
+        self.assertNotContains(r, "Activar MT5</button>")
+
+    def test_activar_dos_veces_no_crea_otra(self):
+        self.enable(); self.enable()
+        self.assertEqual(Mt5Account.objects.count(), 1)
+
+    def test_cuenta_de_otra_persona_es_404(self):
+        self.assertEqual(self.client.post(reverse("mt5:enable", args=[99]), {}).status_code, 404)
+        self.assertEqual(Mt5Account.objects.count(), 0)
+
+    def test_cuenta_real_se_bloquea_mientras_no_haya_servidor_real(self):
+        self.mb.account_type = "ECN"
+        r = self.enable()
+        self.assertEqual(Mt5Account.objects.count(), 0)
+        self.assertContains(r, "dinero real")
+
+    def test_contrasena_floja_no_activa(self):
+        self.enable(password="abc", password2="abc")
+        self.assertEqual(Mt5Account.objects.count(), 0)
+
+    def test_contrasenas_distintas_no_activan(self):
+        self.enable(password2="Otra#2026x")
+        self.assertEqual(Mt5Account.objects.count(), 0)
+
+    def test_sin_correo_no_activa(self):
+        self.user.email = ""; self.user.save()
+        self.enable()
+        self.assertEqual(Mt5Account.objects.count(), 0)
+
+    @override_settings(MT5_ENABLED=False)
+    def test_apagado_es_404(self):
+        self.assertEqual(self.client.post(reverse("mt5:enable", args=[7]), {}).status_code, 404)
+
+    def test_la_contrasena_no_queda_en_la_base_ni_en_pantalla(self):
+        r = self.enable()
+        self.assertNotContains(r, PW)
+        acct = Mt5Account.objects.get()
+        self.assertNotIn(PW, str(acct.__dict__))

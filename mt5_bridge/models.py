@@ -29,6 +29,14 @@ class Mt5Account(models.Model):
     is_demo = models.BooleanField(default=True)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
 
+    # Cuenta MB (simulator.TradingAccount) a la que da acceso este login: una
+    # cuenta, dos puertas (MB Charts y MT5). Es solo el numero de la cuenta, sin
+    # llave foranea a otra app, para no acoplar migraciones ni tocar su tabla.
+    mb_account_id = models.PositiveIntegerField(
+        null=True, blank=True, unique=True,
+        help_text="ID de la cuenta MB vinculada (vacio si es una cuenta MT5 suelta)",
+    )
+
     # Clave de idempotencia de la creacion: repetir la misma solicitud no
     # crea otra cuenta (ni aqui ni en MT5).
     request_id = models.CharField(max_length=64, unique=True)
