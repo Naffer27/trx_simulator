@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from . import factory
 from .contracts import Mt5InvalidRequest, Mt5NotConfigured
+from .passwords import validate_password
 from .models import Mt5Account
 
 User = get_user_model()
@@ -19,8 +20,12 @@ def _require_enabled() -> None:
         raise Mt5NotConfigured("MT5 esta apagado (MT5_ENABLED=false)")
 
 
-def open_account(*, user, group: str, leverage: int, is_demo: bool, request_id: str) -> Mt5Account:
+def open_account(*, user, group: str, leverage: int, is_demo: bool, password: str,
+                 request_id: str) -> Mt5Account:
     """Abre una cuenta MT5 para `user` y la vincula en el CRM.
+
+    `password` la elige el cliente: se valida, se entrega al servidor MT5 y
+    NO se guarda ni se registra en ningun lado de Money Broker.
 
     Es idempotente por `request_id`: repetir la llamada devuelve la misma
     cuenta. Si la cuenta se crea en MT5 pero falla el guardado local, el
@@ -36,11 +41,12 @@ def open_account(*, user, group: str, leverage: int, is_demo: bool, request_id: 
         if existing.user_id != user.pk:
             raise Mt5InvalidRequest("request_id ya pertenece a otro cliente")
         return existing
+    validate_password(password)
 
     name = (user.get_full_name() or user.get_username()).strip()
     snap = factory.get_adapter().create_account(
         name=name, email=(user.email or "").strip(), group=group,
-        leverage=leverage, is_demo=is_demo, request_id=request_id,
+        leverage=leverage, is_demo=is_demo, password=password, request_id=request_id,
     )
     try:
         with transaction.atomic():
@@ -75,3 +81,16 @@ def sync_all(user: Optional[object] = None) -> int:
         sync_account(acct)
         n += 1
     return n
+
+
+def reset_password(account: Mt5Account, new_password: str) -> None:
+    """Pone una contrasena nueva elegida por el cliente.
+
+    Quien llama (la vista) debe haber verificado ANTES el codigo Authy del
+    cliente; este servicio no decide eso. La contrasena no se guarda.
+    """
+    _require_enabled()
+    if account.status != Mt5Account.STATUS_ACTIVE:
+        raise Mt5InvalidRequest("la cuenta no esta activa")
+    validate_password(new_password)
+    factory.get_adapter().set_password(login=account.login, new_password=new_password)

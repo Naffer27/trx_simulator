@@ -114,8 +114,12 @@ class OrderResult:
 class Mt5Adapter(Protocol):
     def create_account(
         self, *, name: str, email: str, group: str, leverage: int,
-        is_demo: bool, request_id: Optional[str] = None,
+        is_demo: bool, password: str, request_id: Optional[str] = None,
     ) -> Mt5Account: ...
+
+    def set_password(
+        self, *, login: int, new_password: str,
+    ) -> None: ...
 
     def get_account(self, login: int) -> Mt5Account: ...
 

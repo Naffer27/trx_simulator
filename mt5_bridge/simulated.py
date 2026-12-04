@@ -8,6 +8,7 @@ conciliacion; el adaptador real usa los calculos del servidor.
 """
 from __future__ import annotations
 
+import hashlib
 import threading
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -44,6 +45,7 @@ class _Acct:
         self.login, self.name, self.email = login, name, email
         self.group, self.leverage, self.is_demo = group, leverage, is_demo
         self.balance = D("0")
+        self.pw_hash = ""
 
 
 class SimulatedMt5:
@@ -131,14 +133,30 @@ class SimulatedMt5:
         return d
 
     # -- API del adaptador ---------------------------------------------
-    def create_account(self, *, name, email, group, leverage, is_demo, request_id=None):
+    @staticmethod
+    def _hash(login: int, password: str) -> str:
+        return hashlib.sha256(f"{login}:{password}".encode()).hexdigest()
+
+    def verify_password(self, login: int, password: str) -> bool:
+        """Solo para tests del simulador: el MT5 real no expone esto."""
+        with self._lock:
+            return self._acct(login).pw_hash == self._hash(login, password)
+
+    def set_password(self, *, login, new_password) -> None:
+        with self._lock:
+            if not new_password:
+                raise Mt5InvalidRequest("contrasena vacia")
+            self._acct(login).pw_hash = self._hash(login, new_password)
+
+    def create_account(self, *, name, email, group, leverage, is_demo, password, request_id=None):
         with self._lock:
             prev = self._remembered(request_id)
             if prev is not None:
                 return prev
-            if leverage <= 0 or not name or not email:
-                raise Mt5InvalidRequest("nombre, correo y apalancamiento son obligatorios")
+            if leverage <= 0 or not name or not email or not password:
+                raise Mt5InvalidRequest("nombre, correo, apalancamiento y contrasena son obligatorios")
             a = _Acct(self._next_login, name, email, group, int(leverage), bool(is_demo))
+            a.pw_hash = self._hash(a.login, password)
             self._next_login += 1
             self._accounts[a.login] = a
             return self._remember(request_id, self._snapshot(a))

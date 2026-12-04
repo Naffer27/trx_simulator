@@ -12,7 +12,8 @@ from mt5_bridge.simulated import SimulatedMt5
 
 def new_account(mt5, deposit="10000", leverage=100):
     acct = mt5.create_account(name="Ana Perez", email="ana@example.com",
-                              group="real\\live", leverage=leverage, is_demo=False)
+                              group="real\\live", leverage=leverage, is_demo=False,
+                              password="Clave#2026x")
     if deposit:
         mt5.balance_operation(login=acct.login, amount=D(deposit), comment="deposito")
     return acct.login
@@ -26,23 +27,23 @@ class AccountTests(unittest.TestCase):
         self.assertIsInstance(self.mt5, Mt5Adapter)
 
     def test_crear_cuenta_inicia_en_cero_y_con_login_unico(self):
-        a = self.mt5.create_account(name="A", email="a@x.com", group="g", leverage=100, is_demo=True)
-        b = self.mt5.create_account(name="B", email="b@x.com", group="g", leverage=100, is_demo=True)
+        a = self.mt5.create_account(name="A", email="a@x.com", group="g", leverage=100, is_demo=True, password="Clave#2026x")
+        b = self.mt5.create_account(name="B", email="b@x.com", group="g", leverage=100, is_demo=True, password="Clave#2026x")
         self.assertEqual(a.balance, D("0"))
         self.assertNotEqual(a.login, b.login)
         self.assertTrue(a.is_demo)
 
     def test_crear_cuenta_con_mismo_request_id_no_duplica(self):
-        kw = dict(name="A", email="a@x.com", group="g", leverage=100, is_demo=False, request_id="r1")
+        kw = dict(name="A", email="a@x.com", group="g", leverage=100, is_demo=False, password="Clave#2026x", request_id="r1")
         a = self.mt5.create_account(**kw)
         b = self.mt5.create_account(**kw)
         self.assertEqual(a.login, b.login)
 
     def test_datos_invalidos_lanzan_error(self):
         with self.assertRaises(Mt5InvalidRequest):
-            self.mt5.create_account(name="", email="a@x.com", group="g", leverage=100, is_demo=False)
+            self.mt5.create_account(name="", email="a@x.com", group="g", leverage=100, is_demo=False, password="Clave#2026x")
         with self.assertRaises(Mt5InvalidRequest):
-            self.mt5.create_account(name="A", email="a@x.com", group="g", leverage=0, is_demo=False)
+            self.mt5.create_account(name="A", email="a@x.com", group="g", leverage=0, is_demo=False, password="Clave#2026x")
 
     def test_cuenta_inexistente_lanza_error(self):
         with self.assertRaises(Mt5AccountNotFound):
