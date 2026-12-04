@@ -134,6 +134,7 @@ INSTALLED_APPS = [
 
     # Tu app
     "simulator",
+    "mt5_bridge",   # puente MT5 (apagado por defecto: MT5_ENABLED=false)
 ]
 
 # Middleware
