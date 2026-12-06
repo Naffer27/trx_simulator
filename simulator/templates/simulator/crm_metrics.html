@@ -1,10 +1,14 @@
-{% load static l10n crm_access %}<!doctype html>
+{% load static l10n crm_access ui_language %}{% ui_language as ui_lang %}<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Métricas de clientes · Money Broker</title>
 <link rel="stylesheet" href="{% static 'simulator/crm/metrics.css' %}">
+<style>
+.topbar nav a.back-dash { height:auto; margin-bottom:0; background:var(--gold); color:#101111; border:1px solid var(--gold); border-radius:8px; padding:7px 13px; font-weight:700; }
+.topbar nav a.back-dash:hover { background:#ffd93d; border-color:#ffd93d; color:#101111; }
+</style>
 </head>
 <body>
 <a class="skip" href="#main">Saltar al contenido</a>
@@ -14,6 +18,7 @@
 <span class="logo">MB</span> Money Broker <span class="brand-muted">· Backoffice</span>
 </a>
 <nav aria-label="Navegación principal">
+<a href="{% url 'simulator:home' %}" class="back-dash">&larr; {% if ui_lang == 'en' %}Dashboard{% else %}Panel principal{% endif %}</a>
 <a href="#clientes">Clientes</a>
 <a class="active" aria-current="page" href="{% url 'simulator:crm_metrics' %}">Métricas</a>
 <a href="{% url 'simulator:support_panel_queue' %}">Soporte</a>

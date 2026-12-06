@@ -1,4 +1,4 @@
-{% load l10n crm_access pamm_demo %}
+{% load l10n crm_access pamm_demo ui_language %}{% ui_language as ui_lang %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,6 +41,10 @@ a:focus-visible,button:focus-visible,select:focus-visible,.ops-section-header:fo
   justify-content:space-between;
   gap:18px;
 }
+.hdr-left { display:flex; align-items:center; gap:18px; min-width:0; flex-wrap:wrap; }
+.back-dash { display:inline-flex; align-items:center; gap:6px; background:var(--ops-gold); color:#101111; border:1px solid var(--ops-gold);
+  border-radius:8px; padding:8px 14px; font-size:12px; font-weight:700; text-decoration:none; white-space:nowrap; transition:background .15s,border-color .15s; }
+.back-dash:hover { background:#ffd93d; border-color:#ffd93d; }
 .page-header h1 {
   display:flex;
   align-items:center;
@@ -236,7 +240,10 @@ tr:hover td { background:#fafaf7; }
 
 <!-- ── Page header ────────────────────────────────────────────────── -->
 <div class="page-header">
-  <h1>Money Broker &mdash; Ops Panel</h1>
+  <div class="hdr-left">
+    <a href="{% url 'simulator:home' %}" class="back-dash">&larr; {% if ui_lang == 'en' %}Dashboard{% else %}Panel principal{% endif %}</a>
+    <h1>Money Broker &mdash; Ops Panel</h1>
+  </div>
   <div class="page-meta">
     <strong>{{ git_version }}</strong>
     &nbsp;&nbsp;|&nbsp;&nbsp;
