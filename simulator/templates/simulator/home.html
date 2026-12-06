@@ -110,6 +110,41 @@
 .hx-period .period-selector { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
 @media (max-width: 520px) { .hx-balance { font-size: 1.8rem; } .hx-period .hx-lbl { display: none; } }
 
+/* ─── MOBILE-ORDER-DEC26: en móvil, cuentas arriba → operar → balance/wallet → transferir ───
+   Solo CSS (sin mover HTML ni tocar lógica): .hx-accs pasa a display:contents y el contenedor
+   es flex column, así los bloques se reordenan con `order`. Escritorio queda igual. */
+@media (max-width: 700px) {
+  .hx-page { display: flex; flex-direction: column; }
+  .hx-page .hx-accs { display: contents; }
+  .hx-page .hx-greet { order: -9; margin-bottom: 6px; }
+  .hx-page .hx-flash { order: -8; }
+  .hx-page .hx-grp { order: -7; margin-bottom: 8px; }
+  .hx-page .hx-top { order: -6; }
+  .hx-page .hx-wal { order: -5; }
+  .hx-page .hx-xfer { order: -4; }
+  .hx-page .hx-accs > .hx-real-note { order: -3; }
+  .hx-page .hx-period { order: -2; }
+  /* cuentas: pastillas compactas que se deslizan de lado */
+  .hx-grp-row { flex-wrap: nowrap; overflow-x: auto; gap: 8px; scrollbar-width: none; padding-bottom: 2px; }
+  .hx-grp-row::-webkit-scrollbar { display: none; }
+  .hx-ac { width: auto; min-width: 118px; flex: none; padding: 8px 12px; border-radius: 12px; gap: 2px; }
+  .hx-ac-id { margin-top: 0; font-size: .7rem; }
+  .hx-ac-bal { font-size: 1.05rem; }
+  .hx-ac-new { min-height: 0; min-width: 96px; font-size: .78rem; }
+  /* tarjeta de la cuenta y botón de operar más compactos */
+  .hx-hero { padding: 14px; }
+  .hx-balance { font-size: 1.7rem; }
+  .hx-hero .hx-cta { margin-top: 10px; padding: 11px; font-size: .86rem; }
+  .hx-metric { padding: 10px 12px; }
+  .hx-metric b { font-size: 1.05rem; }
+  /* wallet y transferencia más finas */
+  .hx-wal { padding: 12px 14px; gap: 10px; }
+  .hx-wal-amt { font-size: 1.4rem; }
+  .hx-wal-btns { width: 100%; }
+  .hx-wal-btns .hx-btn { flex: 1; text-align: center; padding: 9px 12px; }
+  .hx-xfer { padding: 12px 14px; }
+}
+
 /* ─── Stats Grid ─── */
 .stats-grid {
   display: grid;
@@ -504,7 +539,7 @@
 {% endblock %}
 
 {% block content %}
-<div>
+<div class="hx-page">
 
   <!-- ╔══════════════ HOME-REDESIGN-NOV26 (Owner) — cuentas + tarjeta principal + 2×2 ══════════════╗
        Mismos datos y variables que antes (account, all_accounts, pnl_today, margin_used,
