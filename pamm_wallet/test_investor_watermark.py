@@ -83,6 +83,31 @@ class InvestorWatermarkTests(TestCase):
         self.assertEqual(Decimal(self.proof(self.close(12540))["fee"]), 0)
         self.assertEqual((WalletTransaction.objects.count(), BrokerLedger.objects.count()), counts)
 
+    def test_each_investor_sees_only_their_own_signed_receipt(self):
+        b = self.users["inversor-b"]
+        self.subscribe(4000, self.rate(50))
+        second_rate = self.rate(30)
+        payments.submit(b, "deposit", 2000, uuid4())
+        services.request_movement(self.pool.pk, b, self.pool.next_period, "aporte", 2000,
+                                  uuid4(), accepted_version=second_rate.pk)
+        self.close(0)
+        signed = self.close(6600)
+        for user, fee, peak, other_fee, other_peak in (
+            (self.a, "$200,00", "$4.200,00", "$60,00", "$2.140,00"),
+            (b, "$60,00", "$2.140,00", "$200,00", "$4.200,00"),
+        ):
+            with self.subTest(investor=user.username):
+                self.client.force_login(user)
+                view = self.client.get(reverse("inversion", args=[self.pool.pk]))
+                self.assertContains(view, f"Período {signed.number} · Comisión {fee}")
+                self.assertContains(view, f"<dt>Máximo único por inversor</dt><dd>{peak}</dd>")
+                self.assertNotContains(view, f"Período {signed.number} · Comisión {other_fee}")
+                self.assertNotContains(view, other_peak)
+                self.assertTrue(all(m.wallet.user_id == user.pk for m in view.context["movements"]))
+                self.assertTrue(all(t.wallet.user_id == user.pk for t in view.context["entries"]))
+                for name in ("ops", "pamm_fee_ledger"):
+                    self.assertEqual(self.client.get(reverse(name, args=[self.pool.pk])).status_code, 403)
+
     def test_new_cash_at_high_and_partial_exit(self):
         self.subscribe(6100, self.rate(50))
         self.close(0)
