@@ -866,6 +866,15 @@
       </a>
       {% endif %}
 
+      {% can_view_support_admin user as can_support_admin %}
+      {% if can_support_admin %}
+      <a href="{% url 'simulator:support_panel_queue' %}"
+         class="sb-link {% if active_section == 'support_panel' %}active{% endif %}">
+        <span class="sb-icon"><i class="fa-solid fa-user-shield" aria-hidden="true"></i></span>
+        <span class="sb-text">{% if ui_lang == 'en' %}Support admin{% else %}Soporte admin{% endif %}</span>
+      </a>
+      {% endif %}
+
       {% endblock %}
     </nav>
 

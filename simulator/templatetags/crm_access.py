@@ -12,7 +12,8 @@ def can_view_crm(user):
 @register.simple_tag
 def can_view_support_admin(user):
     # Solo Owner y Ops admin ven el enlace al panel de soporte interno (/staff/support/).
-    return bool(getattr(user, 'is_active', False) and is_ops_admin(user))
+    # is_staff primero: evita consultas a la BD para clientes normales en cada pagina.
+    return bool(getattr(user, 'is_active', False) and getattr(user, 'is_staff', False) and is_ops_admin(user))
 
 
 @register.filter
