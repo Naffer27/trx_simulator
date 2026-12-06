@@ -1,0 +1,44 @@
+{
+  "entorno": "Ensayo local con USD ficticios",
+  "estrategia": "Atlas FX",
+  "inversor": "inversor-a",
+  "antes": {
+    "periodo": 11,
+    "inversion": "3463.59",
+    "maximo": "3463.59",
+    "billetera": "9541.41"
+  },
+  "salida": {
+    "periodo": 12,
+    "rescate": "3463.59",
+    "porcentaje": 100,
+    "billetera": "13005.00",
+    "unidades": "0",
+    "inversion": "0.00",
+    "maximo": "0.00",
+    "comision": "0.00",
+    "abonos": 1,
+    "movimiento": 5,
+    "asiento_billetera": 10
+  },
+  "reingreso": {
+    "periodo": 13,
+    "aporte": "1000.00",
+    "tarifa_porcentual": 25,
+    "billetera": "12005.00",
+    "inversion": "1000.00",
+    "maximo": "1000.00",
+    "comision": "0.00",
+    "cargos": 1,
+    "movimiento": 6,
+    "asiento_billetera": 11
+  },
+  "cierres_previos_conservados": 11,
+  "cierres_visibles": 13,
+  "firmas": [
+    "operador",
+    "revisor"
+  ],
+  "diferencia_en_libro": "0.00",
+  "reintentos_sin_duplicados": true
+}

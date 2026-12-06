@@ -1,4 +1,5 @@
 {% extends "simulator/base_app.html" %}
+{% load crm_access %}
 {% block title %}{% block panel_title %}PAMM{% endblock %} · Money Broker{% endblock %}
 {% block page_title %}PAMM{% endblock %}
 {% block extra_styles %}{% include "simulator/pamm_demo/adelanto/styles.html" %}{% endblock %}
@@ -6,9 +7,10 @@
 <section class="pamm-showcase" aria-label="Adelanto PAMM">
   <div class="pamm-bar"><strong><span aria-hidden="true">MB</span> Money Broker <small>/ PAMM</small></strong><p>Adelanto · cifras ficticias</p></div>
   <nav class="pamm-tabs" aria-label="Paneles del adelanto PAMM">
-    {% if page == "ops" %}
+    {% if page == "ops" or page == "ensayos" %}
     <a href="{% url 'simulator:ops_panel' %}">Volver a Operaciones</a>
-    <a href="{% url 'simulator:pamm_adelanto_ops' %}?estrategia={{ key }}" aria-current="page">Ops PAMM</a>
+    <a href="{% url 'simulator:pamm_adelanto_ops' %}?estrategia={{ key }}"{% if page == "ops" %} aria-current="page"{% endif %}>Ops PAMM</a>
+    {% can_view_crm request.user as owner %}{% if owner %}<a href="{% url 'simulator:pamm_ensayos_titular' %}"{% if page == "ensayos" %} aria-current="page"{% endif %}>Mis ensayos PAMM</a>{% endif %}
     {% else %}
     <a href="{% url 'simulator:pamm_adelanto' %}" {% if page == "explorar" %}aria-current="page"{% endif %}>Explorar estrategias</a>
     <a href="{% url 'simulator:pamm_adelanto_inversion' %}?estrategia={{ key }}" {% if page == "inversion" %}aria-current="page"{% endif %}>Mi inversión</a>

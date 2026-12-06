@@ -7,12 +7,15 @@ from django.utils import timezone
 from simulator.pamm_execution import PammExecutionUnavailable, PammReportError, PoolValuation, VenueOrderReport
 from .fictitious_venue import QUANTITY, SYMBOL
 from .models import Pool, TrialVenueOrder
+from .ib_volume import estimate_fill
 
 SCENARIO = "partial_outage"
 DELAYED_ACK = "delayed_ack"
 
 
 def reference(pool, period, scenario):
+    if scenario == "ib_volume":
+        return f"volumen-ib:{pool.pk}:{period}"
     prefix = "acuse-ficticio" if scenario == DELAYED_ACK else "caida-ficticia"
     return f"{prefix}:{pool.pk}:{period}"
 
@@ -30,9 +33,11 @@ def reconnect(pool, period):
         if pool.next_period != period or buy is None:
             raise ValueError("No hay una compra parcial en este período.")
         if buy.completed_at is None:
+            previous_units = buy.filled
             buy.filled = int(QUANTITY)
             buy.completed_at = timezone.now()
             buy.save(update_fields=["filled", "completed_at"])
+            estimate_fill(buy, previous_units, buy.completed_at)
 
 
 class OutageVenue:
@@ -103,6 +108,7 @@ class OutageVenue:
                                venue_id=uuid4(), initial_fill=fill, filled=fill,
                                scenario=self.scenario, delay_next_lookup=lose_reply,
                                completed_at=None if partial else timezone.now())
+        estimate_fill(row, 0, row.received_at)
         return self.report(row), lose_reply
 
     def read_pool_valuation(self, pool_account, period):

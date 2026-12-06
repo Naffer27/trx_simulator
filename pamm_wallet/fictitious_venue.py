@@ -7,6 +7,7 @@ from simulator.pamm_execution import PammExecutionUnavailable, PammReportError, 
 
 SCENARIOS = {
     "normal": "Ejecución completa",
+    "ib_volume": "Volumen IB con registro persistente",
     "flat": "Resultado neto cero para probar un rescate",
     "partial": "Ejecución parcial y completada",
     "partial_outage": "Ejecución parcial, caída y reconexión",
@@ -97,7 +98,7 @@ class FictitiousVenue:
 
 
 def make_venue(context):
-    if context.scenario in ("partial_outage", "delayed_ack"):
+    if context.scenario in ("partial_outage", "delayed_ack", "ib_volume"):
         from .outage_venue import OutageVenue
         return OutageVenue(context)
     return FictitiousVenue(context.pool_account, context.period, context.opening_equity, context.scenario)

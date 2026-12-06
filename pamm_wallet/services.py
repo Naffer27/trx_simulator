@@ -10,13 +10,14 @@ from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from simulator.models import Wallet, WalletTransaction
+from simulator.models import BrokerLedger, PammSuccessFee, Wallet, WalletTransaction
 from simulator.pamm_execution import PoolValuation
 from simulator.permission_levels import is_ops_admin
 from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet
-from . import certification
-from .models import Lot, Movement, Period, Pool
-from .settlement import statement
+from . import certification, gold_valuation, redemption_pricing, watermarks
+from .gold_settlement import open_statement
+from .models import Lot, Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
+from .settlement import split_commission, statement
 
 
 def local_only():
@@ -59,7 +60,7 @@ def require_open(pool, number):
 
 
 @transaction.atomic
-def request_movement(pool_id, actor, number, kind, value, key):
+def request_movement(pool_id, actor, number, kind, value, key, *, accepted_version=0, redemption_mode=RedemptionPolicy.Mode.CLOSE):
     pool = locked_pool(pool_id)
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied
@@ -73,16 +74,33 @@ def request_movement(pool_id, actor, number, kind, value, key):
         if (existing.pool_id, existing.wallet_id, existing.period, existing.kind, existing.value) != (
                 pool.pk, wallet.pk, number, kind, amount):
             raise ValueError("La referencia ya pertenece a otra solicitud.")
+        if kind == "aporte" and (existing.fee_version_id or 0) != int(accepted_version):
+            raise ValueError("Esta referencia ya identifica un aporte con otras condiciones.")
         return existing
     require_open(pool, number)
+    quote = None
     if kind == "rescate":
         if amount > 100 or not pool.lots.filter(wallet=wallet).exists():
             raise ValueError("Selecciona entre 0,01 y 100 % de una participación existente.")
         if pool.movements.filter(period=number, wallet=wallet, kind=kind, cancelled=False).exists():
             raise ValueError("Ya tienes un rescate pendiente para este período.")
+        policy = RedemptionPolicy.current(pool.fee_strategy)
+        mode = policy.mode if policy else RedemptionPolicy.Mode.CLOSE
+        if mode != redemption_mode:
+            raise ValueError("Cambió la modalidad de rescate. Actualiza la página y revisa las condiciones.")
+        if mode == RedemptionPolicy.Mode.REQUEST:
+            quote = redemption_pricing.capture(pool, number, wallet.pk, amount, policy)
     elif kind != "aporte":
         raise ValueError("Movimiento desconocido.")
-    m = Movement.objects.create(pool=pool, wallet=wallet, period=number, key=key, kind=kind, value=amount)
+    if kind == "aporte" and not SubscriptionPolicy.is_open(pool.fee_strategy):
+        raise ValueError("Los aportes a esta estrategia están pausados.")
+    accepted_at = timezone.now()
+    version = PammSuccessFee.current(pool.fee_strategy, at=accepted_at) if kind == "aporte" else None
+    if kind == "aporte" and int(accepted_version) != (version.pk if version else 0):
+        raise ValueError("La comisión de éxito cambió. Revisa la tarifa antes de confirmar el aporte.")
+    m = Movement.objects.create(pool=pool, wallet=wallet, period=number, key=key, kind=kind, value=amount,
+                                fee_version=version, redemption_quote=quote,
+                                accepted_at=accepted_at if kind == "aporte" or quote else None)
     if kind == "aporte":
         m.entry = debit_wallet(wallet.pk, amount, WalletTransaction.TX_TRANSFER_OUT,
                                note=f"Reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
@@ -96,6 +114,8 @@ def cancel_movement(pool_id, actor, movement_id):
     m = pool.movements.get(pk=movement_id, wallet__user=actor)
     if m.cancelled:
         return m
+    if m.redemption_quote:
+        raise ValueError("El rescate ya tiene un precio fijado y es definitivo.")
     require_open(pool, m.period)
     if m.kind == "aporte":
         m.reversal = credit_wallet(m.wallet_id, m.value, WalletTransaction.TX_TRANSFER_IN,
@@ -106,7 +126,23 @@ def cancel_movement(pool_id, actor, movement_id):
 
 
 def pending(pool, number):
-    return list(pool.movements.filter(period=number, cancelled=False, settled=False).order_by("pk"))
+    return list(pool.movements.filter(period=number, cancelled=False, settled=False).select_related("fee_version").order_by("pk"))
+
+
+def cutoff_statement(pool, number, gross, free_cash, movements, receipt):
+    position = receipt.get("gold_position")
+    if position is None:
+        prior = gold_valuation.prior_position(pool, number)
+        if prior and Decimal(prior["ounces"]):
+            raise ValueError("Se requiere el extracto del oro abierto antes de preparar el cierre.")
+    calculate = open_statement if position and Decimal(position["ounces"]) > 0 else statement
+    if any(m.redemption_quote for m in movements):
+        report = redemption_pricing.settle(calculate, pool, gross, free_cash, movements, receipt)
+    else:
+        report = calculate(pool, gross, free_cash, movements)
+    if report.get("hwm_method") == "investor":
+        watermarks.investor_receipts(pool, report)
+    return split_commission(report, pool, number)
 
 
 def prepare(pool_id, actor, number, gross, free_cash, *, revision=1):
@@ -173,7 +209,7 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
         raise ValueError("La valoración ya fue usada o es anterior al último cierre.")
     if not pool.movements.filter(period=number, cancelled=False).exists() and not pool.lots.exists():
         raise ValueError("Primero registra un aporte.")
-    report = statement(pool, gross, free_cash, pending(pool, number))
+    report = cutoff_statement(pool, number, gross, free_cash, pending(pool, number), certified.receipt if certified else {})
     return Period.objects.create(pool=pool, number=number, revision=revision, gross=gross, free_cash=free_cash,
                                  prepared_by=actor, statement=report, valued_at=valuation.as_of,
                                  valuation_ref=valuation.reference,
@@ -232,7 +268,7 @@ def _post_approval(pool_id, actor, number, revision, checked):
             checked is None or checked != period.fictitious_execution):
         raise ValueError("El extracto difiere de la primera firma. Retira el borrador y revisa el corte.")
     movements = pending(pool, number)
-    report = statement(pool, period.gross, period.free_cash, movements)
+    report = cutoff_statement(pool, number, period.gross, period.free_cash, movements, period.fictitious_execution)
     if pool.next_period != number or report != period.statement:
         raise ValueError("El libro ya no coincide con el cierre preparado.")
     for row in report["lots"]:
@@ -243,10 +279,12 @@ def _post_approval(pool_id, actor, number, revision, checked):
             lot.units, lot.high_water = row["units"], row["high"]
             lot.save(update_fields=["units", "high_water"])
     for item in report["subscriptions"]:
-        # Subscriptions at the same high-water mark share one fee basis.
-        lot = pool.lots.filter(wallet_id=item["wallet"], high_water=report["nav"]).order_by("pk").first()
+        # Merge only subscriptions with the same high-water mark and accepted terms.
+        version_id = item.get("fee_version")
+        high = item.get("high", report["nav"])
+        lot = pool.lots.filter(wallet_id=item["wallet"], high_water=high, fee_version_id=version_id).order_by("pk").first()
         if lot is None:
-            Lot.objects.create(pool=pool, wallet_id=item["wallet"], units=item["units"], high_water=report["nav"])
+            Lot.objects.create(pool=pool, wallet_id=item["wallet"], units=item["units"], high_water=high, fee_version_id=version_id)
         else:
             lot.units = str(Fraction(lot.units) + Fraction(item["units"]))
             lot.save(update_fields=["units"])
@@ -259,7 +297,12 @@ def _post_approval(pool_id, actor, number, revision, checked):
                                         note=f"{note} · rescate {m.pk}", initiated_by=actor)
         m.settled = True
         m.save(update_fields=["entry", "settled"])
-    fee = Decimal(report["fee"])
+    broker_fee = Decimal(report.get("broker_fee", "0"))
+    if broker_fee:
+        period.broker_fee_entry = BrokerLedger.objects.create(
+            revenue_type=BrokerLedger.REV_PAMM_SUCCESS_FEE, amount=broker_fee, economic_date=period.valued_at.date(),
+            meta={"source": "pamm_rehearsal", "pool": pool.pk, "period": period.pk, "contract": report["contract"]})
+    fee = Decimal(report.get("master_fee", report["fee"]))
     if fee:
         period.fee_entry = credit_wallet(pool.master_id, fee, WalletTransaction.TX_TRANSFER_IN,
                                          note=f"{note} · comisión master", initiated_by=actor)
@@ -274,5 +317,5 @@ def _post_approval(pool_id, actor, number, revision, checked):
     pool.next_period += 1
     pool.save(update_fields=["equity", "next_period"])
     period.approved_by, period.approved_at = actor, timezone.now()
-    period.save(update_fields=["approved_by", "approved_at", "fee_entry"])
+    period.save(update_fields=["approved_by", "approved_at", "fee_entry", "broker_fee_entry"])
     return period

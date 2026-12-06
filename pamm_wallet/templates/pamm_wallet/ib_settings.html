@@ -1,0 +1,27 @@
+{% extends "pamm_wallet/base.html" %}
+{% load pamm_demo %}
+{% block content %}
+{% include "pamm_wallet/ops_nav.html" %}
+<div class="heading"><h1>Comisiones IB de {{ pool.name }}</h1>
+<p>Ensayo local con USD ficticios. Los importes son estimaciones y las billeteras conservan su saldo.</p></div>
+<section class="card"><h2>Regla vigente</h2>
+{% if current.enabled %}
+<p>Activa · {{ current.get_sides_display }} · {% if current.fixed_rate != None %}{{ current.fixed_rate|usd }} por lote{% else %}Tarifa vigente de cada IB{% endif %} · A cargo de {{ current.get_funding_display }}.</p>
+{% if example != None %}<p>Ejemplo: si un referido posee el 25 % del fondo y se ejecutan 2 lotes elegibles, la base de su IB es 0,50 lotes y su comisión estimada es {{ example|usd }}.</p>{% endif %}
+{% else %}<p>Apagada. Las ejecuciones nuevas no generan estimaciones IB.</p>{% endif %}
+{% if pending %}<p>Versión programada para el {{ pending.effective_from|date:"Y-m-d H:i:s" }} UTC · {% if pending.enabled %}Activa{% else %}Apagada{% endif %}.</p>{% endif %}
+</section>
+{% if can_edit %}<section class="card"><h2>Cambiar regla</h2>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+{% if pending %}<p>Guardar otra versión sustituye la programación pendiente.</p>{% endif %}
+<button type="submit">Guardar nueva versión</button></form></section>{% endif %}
+<section class="card"><h2>Historial de reglas</h2><div class="table-wrap"><table>
+<thead><tr><th>Vigencia UTC</th><th>Estado</th><th>Ejecuciones</th><th>Tarifa USD/lote</th><th>Costo a cargo de</th><th>Autorizó</th><th>Motivo</th></tr></thead>
+<tbody>{% for rule in history %}<tr><td>{{ rule.effective_from|date:"Y-m-d H:i:s" }}</td><td>{% if rule.replaced_by_id %}Programación sustituida{% elif rule.effective_from > now %}Programada · {% if rule.enabled %}activa{% else %}apagada{% endif %}{% elif rule.enabled %}Activa desde esa fecha{% else %}Apagada desde esa fecha{% endif %}</td><td>{{ rule.get_sides_display }}</td><td>{{ rule.fixed_rate|default_if_none:"Tarifa del IB" }}</td><td>{{ rule.get_funding_display }}</td><td>{{ rule.author.username }}</td><td>{{ rule.reason }}</td></tr>{% empty %}<tr><td colspan="7">Todavía no se ha guardado ninguna regla.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card"><h2>Ejecuciones de prueba</h2>
+<p>En el <a href="{% url 'venue_rehearsal' pool.pk %}">proveedor ficticio</a>, elige «Volumen IB con registro persistente», «Ejecución parcial, caída y reconexión» o «Confirmación perdida y consulta posterior». En PAMM-TEST, 10 unidades equivalen a 1 lote. Cada ejecución usa las participaciones y tarifas vigentes en ese instante.</p>
+{% for fill in fills %}<p><strong>Período {{ fill.order.period }} · {% if fill.order.side == "buy" %}Apertura{% else %}Cierre{% endif %} · {{ fill.lots|pamm_number:4 }} lotes</strong> · {{ fill.executed_at|date:"Y-m-d H:i:s" }} UTC · Regla #{{ fill.policy_id }} · {{ fill.policy.get_funding_display }}</p>
+<ul>{% for row in fill.allocations %}<li>{{ row.ib }} · {{ row.lots|pamm_number:6 }} lotes · {% if row.issue %}{{ row.issue }}{% else %}{{ row.rate|usd }}/lote · {{ row.amount|usd }}{% endif %}</li>{% empty %}<li>Sin inversores con un IB elegible para esta ejecución.</li>{% endfor %}</ul>
+{% empty %}<p>Todavía no hay ejecuciones cubiertas por una regla activa.</p>{% endfor %}
+</section><a href="{% url 'ops' pool.pk %}">Volver a {{ pool.name }}</a>
+{% endblock %}

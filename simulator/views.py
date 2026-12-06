@@ -229,6 +229,11 @@ def register_view(request):
 @rate_limit("login", limit=8, window=300)
 def login_view(request):
     error = None
+    if request.method == "GET":
+        if request.GET.get("next") == reverse("simulator:pamm_ensayos_titular"):
+            request.session["return_to_pamm_trials"] = True
+        else:
+            request.session.pop("return_to_pamm_trials", None)
 
     if request.method == 'POST':
         username = request.POST.get('username', '')
@@ -252,6 +257,7 @@ def login_view(request):
                       detail={"username": username, "ip": ip, "reason": "bad_credentials"})
         else:
             from .login_2fa import begin_login_challenge
+            return_to_trials = request.session.get("return_to_pamm_trials", False)
             challenge = begin_login_challenge(request, user)
             if challenge is not None:
                 # CHARTS-LINK DIC-2026: recordar a dónde iba tras el código de Authy.
@@ -259,6 +265,9 @@ def login_view(request):
                 _n = _safe_next(request, request.POST.get("next") or request.GET.get("next"))
                 if _n:
                     request.session["login_next"] = _n
+                # Starting the TOTP challenge clears the previous session.
+                if return_to_trials:
+                    request.session["return_to_pamm_trials"] = True
                 return challenge
             auth_login(request, user)
             security_log("auth.login_success", level="info", ip=ip,
@@ -847,6 +856,8 @@ def _dashboard_period_start(period, now):
 
 @login_required
 def home_view(request):
+    if request.session.pop("return_to_pamm_trials", False):
+        return redirect("simulator:pamm_ensayos_titular")
     account = _resolve_account(request)
     if not account:
         return redirect("simulator:accounts")

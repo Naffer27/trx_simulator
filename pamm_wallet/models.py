@@ -8,14 +8,64 @@ class Pool(models.Model):
     execution_account = models.CharField(max_length=100, unique=True)
     master = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
     members = models.ManyToManyField("simulator.Wallet", related_name="pamm_pools", blank=True)
+    strategy_key = models.SlugField(max_length=100, blank=True, default="")
+
+    @property
+    def fee_strategy(self):
+        return self.strategy_key or f"pool-{self.pk}"
+
     equity = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0"))
     next_period = models.PositiveIntegerField(default=1)
+
+
+class WatermarkRule(models.Model):
+    class Mode(models.TextChoices):
+        LOT = "lot", "Por aporte"
+        INVESTOR = "investor", "Único por inversor"
+
+    pool = models.ForeignKey(Pool, related_name="watermark_rules", on_delete=models.PROTECT)
+    mode = models.CharField(max_length=10, choices=Mode.choices)
+    from_period = models.PositiveIntegerField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+
+class SubscriptionPolicy(models.Model):
+    strategy = models.SlugField(max_length=100, db_index=True)
+    accepting = models.BooleanField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    @classmethod
+    def current(cls, strategy):
+        return cls.objects.filter(strategy=strategy).order_by("-pk").first()
+
+    @classmethod
+    def is_open(cls, strategy):
+        policy = cls.current(strategy)
+        return policy is None or policy.accepting
+
+
+class RedemptionPolicy(models.Model):
+    class Mode(models.TextChoices):
+        CLOSE = "close", "Al cierre del período"
+        REQUEST = "request", "Al aceptar la solicitud"
+
+    strategy = models.CharField(max_length=100, db_index=True)
+    mode = models.CharField(max_length=10, choices=Mode.choices)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @classmethod
+    def current(cls, strategy):
+        return cls.objects.filter(strategy=strategy).order_by("-pk").first()
 
 
 class Lot(models.Model):
     """One subscription vintage. Canonical fractions preserve its exact unit count and HWM."""
     pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="lots")
     wallet = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
+    fee_version = models.ForeignKey("simulator.PammSuccessFee", null=True, on_delete=models.PROTECT, related_name="+")
     units = models.TextField()
     high_water = models.TextField()
 
@@ -23,6 +73,9 @@ class Lot(models.Model):
 class Movement(models.Model):
     pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="movements")
     wallet = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
+    fee_version = models.ForeignKey("simulator.PammSuccessFee", null=True, on_delete=models.PROTECT, related_name="+")
+    accepted_at = models.DateTimeField(null=True)
+    redemption_quote = models.JSONField(null=True, editable=False)
     period = models.PositiveIntegerField()
     key = models.UUIDField(unique=True)
     kind = models.CharField(max_length=12, choices=[("aporte", "Aporte en USD"), ("rescate", "Rescate en %")])
@@ -55,6 +108,7 @@ class Period(models.Model):
     withdrawal_reason = models.TextField(blank=True, default="")
     statement = models.JSONField()
     fictitious_execution = models.JSONField(default=dict, blank=True)
+    broker_fee_entry = models.OneToOneField("simulator.BrokerLedger", null=True, on_delete=models.PROTECT)
     fee_entry = models.OneToOneField("simulator.WalletTransaction", null=True, on_delete=models.PROTECT)
 
     class Meta:
@@ -116,3 +170,70 @@ class MasterInstruction(models.Model):
     status = models.CharField(max_length=20, default="unknown")
     venue_id = models.CharField(max_length=180, blank=True)
     filled = models.DecimalField(max_digits=24, decimal_places=8, default=Decimal(0))
+
+
+class IBVolumePolicy(models.Model):
+    class Sides(models.TextChoices):
+        OPEN = "open", "Aperturas"
+        CLOSE = "close", "Cierres"
+        BOTH = "both", "Aperturas y cierres"
+
+    class Funding(models.TextChoices):
+        BROKER = "broker", "Broker"
+        MASTER = "master", "Comisión del master"
+
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="ib_policies")
+    enabled = models.BooleanField(default=False)
+    sides = models.CharField(max_length=5, choices=Sides.choices)
+    funding = models.CharField(max_length=6, choices=Funding.choices)
+    # A null rate uses each IB's existing, versioned PER_LOT agreement.
+    fixed_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    effective_from = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=250)
+    replaced_by = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        indexes = [models.Index(fields=["pool", "effective_from"], name="pamm_ib_effective")]
+        constraints = [models.CheckConstraint(condition=models.Q(fixed_rate__isnull=True) | models.Q(fixed_rate__gte=0),
+                                              name="pamm_ib_nonnegative_rate")]
+
+
+class IBVolumeFill(models.Model):
+    """A non-payable simulation recorded with the venue's actual fill."""
+    order = models.ForeignKey(TrialVenueOrder, on_delete=models.PROTECT, related_name="ib_fills")
+    cumulative_units = models.PositiveIntegerField()
+    executed_at = models.DateTimeField()
+    policy = models.ForeignKey(IBVolumePolicy, on_delete=models.PROTECT)
+    lots = models.TextField()
+    fund_units = models.TextField()
+    allocations = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order", "cumulative_units"], name="pamm_ib_fill_once")]
+
+
+class MasterContract(models.Model):
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="master_contracts")
+    master = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
+    share_percent = models.DecimalField(max_digits=5, decimal_places=2)
+    from_period = models.PositiveIntegerField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reference = models.CharField(max_length=120)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(share_percent__gte=0, share_percent__lte=100),
+                                              name="pamm_master_share_range")]
+
+
+class TerminalFill(models.Model):
+    """Execution from the interactive sandbox venue. One fill per market instruction."""
+    ticket = models.OneToOneField(MasterInstruction, on_delete=models.PROTECT)
+    rejected = models.BooleanField(default=False)
+    exit_key = models.UUIDField(unique=True)
+    closes = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="exit_fill")
+    price = models.DecimalField(max_digits=20, decimal_places=8)
+    realized = models.DecimalField(max_digits=20, decimal_places=2)
+    executed_at = models.DateTimeField(auto_now_add=True)

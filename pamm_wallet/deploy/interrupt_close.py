@@ -86,7 +86,7 @@ def snapshot():
     from simulator.models import BrokerLedger, Deposit, PayoutAttempt, PayoutWebhookEvent, Wallet, WalletTransaction, WithdrawalRequest
     from simulator.wallet_ledger import reconcile_wallet
 
-    external = (Deposit, TrialPayment, WithdrawalRequest, PayoutAttempt, PayoutWebhookEvent, BrokerLedger)
+    external = (Deposit, TrialPayment, WithdrawalRequest, PayoutAttempt, PayoutWebhookEvent)
     with transaction.atomic():
         balances = {}
         for w in Wallet.objects.all():
@@ -94,6 +94,8 @@ def snapshot():
             balances[w.pk] = w.available_balance
         hashes = {m.__name__: fingerprint(m.objects.all()) for m in (Pool, Lot, Movement, Period, Wallet, WalletTransaction)}
         payments = {m.__name__: fingerprint(m.objects.all()) for m in external}
+        payments["BrokerLedger"] = fingerprint(BrokerLedger.objects.exclude(revenue_type=BrokerLedger.REV_PAMM_SUCCESS_FEE))
+        hashes["PammBrokerLedger"] = fingerprint(BrokerLedger.objects.filter(revenue_type=BrokerLedger.REV_PAMM_SUCCESS_FEE))
         return balances, hashes, payments
 
 
@@ -130,7 +132,7 @@ def crash_after_writes(draft, reviewer, expected_credits):
 
 def verify_committed(draft, reviewer, before, after):
     from pamm_wallet.models import Period
-    from simulator.models import WalletTransaction
+    from simulator.models import BrokerLedger, WalletTransaction
 
     prepared = (draft.prepared_by_id, draft.prepared_at)
     draft.refresh_from_db()
@@ -159,7 +161,15 @@ def verify_committed(draft, reviewer, before, after):
             add(move.entry, move.wallet_id, payout)
         else:
             require(move.entry_id is None, "Abono inesperado en un rescate de valor cero.")
-    fee = Decimal(report["fee"])
+    broker_fee = Decimal(report.get("broker_fee", 0))
+    booked = BrokerLedger.objects.filter(revenue_type=BrokerLedger.REV_PAMM_SUCCESS_FEE, meta__period=draft.pk)
+    require(booked.count() == int(bool(broker_fee)), "Ingreso omitido o duplicado en el libro del broker.")
+    if broker_fee:
+        entry = draft.broker_fee_entry
+        require(entry and entry.amount == broker_fee and entry.meta.get("period") == draft.pk, "Parte del broker incorrecta.")
+    else:
+        require(draft.broker_fee_entry_id is None, "Ingreso inesperado del broker.")
+    fee = Decimal(report.get("master_fee", report["fee"]))
     if fee:
         add(draft.fee_entry, pool.master_id, fee)
     else:
@@ -188,7 +198,7 @@ def run(args, state, profile):
         return
     require(draft.number == draft.pool.next_period, "El borrador ya no pertenece al período abierto.")
     report = draft.statement
-    pending_credits = sum(Decimal(v) > 0 for v in report["payouts"].values()) + (Decimal(report["fee"]) > 0)
+    pending_credits = sum(Decimal(v) > 0 for v in report["payouts"].values()) + (Decimal(report.get("master_fee", report["fee"])) > 0)
     directory = Path(tempfile.mkdtemp(prefix="interrupcion-", dir=state))
     backup(state, directory)
     print(f"{draft.pool.name}, período {draft.number}, versión {draft.revision}. Respaldo: {directory}", flush=True)

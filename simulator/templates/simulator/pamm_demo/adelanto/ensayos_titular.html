@@ -1,0 +1,35 @@
+{% extends report_layout %}
+{% load pamm_demo %}
+{% block panel_title %}Mis ensayos PAMM{% endblock %}
+{% block panel %}
+<div class="pm-heading"><div><h1>Mis ensayos PAMM</h1><p>Importes ficticios en USD. Cada sección muestra los datos de su propio ensayo a la fecha indicada.</p></div></div>
+<nav class="pm-filters" aria-label="Ir a un ensayo">{% for t in trials %}<a class="pm-link" href="#{{ t.key }}">{{ t.title }}</a>{% endfor %}</nav>
+{% for t in trials %}<section class="pm-card" id="{{ t.key }}">
+<h2>{{ t.title }}</h2>
+{% if t.data %}{% with d=t.data %}
+<p>{{ d.fund }} · Copia del {{ d.captured }}</p>
+<div class="pm-stats"><div class="pm-stat"><small>Capital del fondo</small><strong>{{ d.equity|usd }}</strong></div><div class="pm-stat"><small>Período abierto</small><strong>{{ d.next_period }}</strong></div></div>
+{% if t.key == "comisiones" %}<p>Cuatro aportes sumaron USD 26.000. Sobre USD 1.000 de ganancia nueva se cobró una comisión de USD 200. El reparto del contrato de ejemplo fue 75 % para el master y 25 % para el broker.</p>{% endif %}
+{% if t.key == "oro" %}<p>El inversor A rescató la mitad de su participación con seis onzas de oro abiertas. En los cierres puedes comparar el precio de cada día y la comisión provisional.</p>{% endif %}
+{% if t.key == "vps" %}<p>Los ensayos incluyeron rescates simultáneos, restauración del respaldo, interrupción antes de confirmar un cierre, ejecución parcial y pérdida de la confirmación del proveedor ficticio.</p>{% endif %}
+{% if t.key == "local" or t.key == "comisiones" %}<details {% if t.key == "local" %}open{% endif %}><summary>Tarifas por estrategia y contrato privado del master</summary>
+<dl class="pm-lines">{% for r in d.rates %}<dt>{{ r.strategy }} · Comisión de éxito</dt><dd>{{ r.rate|pamm_number }} %</dd>{% endfor %}</dl>
+{% for c in d.contracts %}<p>Contrato registrado el {{ c.recorded_at }} UTC · {{ c.share_percent|pamm_number }} % de la comisión para el master desde el período {{ c.from_period }}.</p>{% empty %}<p>El ensayo conserva su reparto inicial del 100 % al master. Aún no tiene un contrato posterior registrado.</p>{% endfor %}
+<p>El inversor acepta la tarifa al aportar. La parte del master se calcula sobre la comisión cobrada.</p></details>{% endif %}
+<details {% if t.key == "oro" %}open{% endif %}><summary>Participaciones y billeteras</summary><div class="table-wrap"><table><thead><tr><th>Usuario ficticio</th><th>Inversión en el fondo</th><th>Billetera disponible</th></tr></thead><tbody>
+{% for w in d.balances %}<tr><th>{{ w.user }}</th><td>{{ w.investment|usd }}</td><td>{{ w.available|usd }}</td></tr>{% endfor %}
+</tbody></table></div></details>
+<details {% if t.key == "vps" or t.key == "comisiones" %}open{% endif %}><summary>Historial de cierres y firmas</summary><div class="table-wrap"><table><thead><tr><th>Período / versión</th><th>Estado</th><th>Preparó / revisó</th><th>Bruto</th><th>Aportes</th><th>Rescates</th><th>Master</th><th>Broker</th><th>Fondo final</th></tr></thead><tbody>
+{% for p in d.periods %}<tr><th>{{ p.number }} / {{ p.revision }}</th><td>{{ p.status }}</td><td>{{ p.operator }} / {{ p.reviewer }}</td><td>{{ p.gross|usd }}</td><td>{{ p.deposits|usd }}</td><td>{{ p.redemptions|usd }}</td><td>{{ p.master|usd }}</td><td>{{ p.broker|usd }}</td><td>{{ p.equity|usd }}</td></tr>{% if p.ounces %}<tr><td colspan="9">Oro {{ p.ounces }} oz · Precio {{ p.mark|usd }} · Efectivo libre {{ p.free|usd }} · Comisión provisional {{ p.provisional|usd }}</td></tr>{% endif %}{% empty %}<tr><td colspan="9">Sin cierres.</td></tr>{% endfor %}</tbody></table></div></details>
+<details><summary>Aportes y rescates</summary><div class="table-wrap"><table><thead><tr><th>Período</th><th>Usuario</th><th>Solicitud</th><th>Valor solicitado</th><th>Tarifa aceptada</th><th>Estado</th></tr></thead><tbody>
+{% for m in d.movements %}<tr><th>{{ m.period }}</th><td>{{ m.user }}</td><td>{{ m.kind|capfirst }}</td><td>{% if m.kind == "aporte" %}{{ m.value|usd }}{% else %}{{ m.value|pamm_number }} %{% endif %}</td><td>{% if m.rate != None %}{{ m.rate|pamm_number }} %{% else %}—{% endif %}</td><td>{{ m.status }}</td></tr>{% endfor %}</tbody></table></div></details>
+<details><summary>Depósitos, retiros y libro de billeteras</summary>
+{% for p in d.deposits %}<p>Depósito #{{ p.id }} · {{ p.user }} · {{ p.amount_usd|usd }} · {{ p.status }}</p>{% endfor %}
+{% for p in d.withdrawals %}<p>Retiro #{{ p.id }} · {{ p.user }} · Bruto {{ p.amount_usd|usd }} · Tarifa {{ p.fee_amount|usd }} · Neto {{ p.net_amount|usd }} · {{ p.status }}</p>{% endfor %}
+<div class="table-wrap"><table><thead><tr><th>Fecha (UTC)</th><th>Usuario</th><th>Movimiento</th><th>Importe</th><th>Saldo posterior</th></tr></thead><tbody>{% for tx in d.ledger %}<tr><th>{{ tx.created_at|slice:":19" }}</th><td>{{ tx.user }}</td><td>{{ tx.tx_type }}</td><td>{{ tx.amount|usd }}</td><td>{{ tx.balance_after|usd }}</td></tr>{% endfor %}</tbody></table></div></details>
+{% if d.orders or d.instructions %}<details><summary>Órdenes del master y proveedor ficticio</summary>
+{% for o in d.instructions %}<p>Período {{ o.period }} · {{ o.symbol }} · {{ o.side }} · Solicitado {{ o.quantity }} · Ejecutado {{ o.filled }} · {{ o.status }}</p>{% endfor %}
+{% for o in d.orders %}<p>Período {{ o.period }} · {{ o.side }} · Primera ejecución {{ o.initial_fill }} · Total ejecutado {{ o.filled }} · {{ o.scenario }}</p>{% endfor %}</details>{% endif %}
+{% if t.key == "local" or t.key == "oro" %}<details><summary>Configuración de IB en el ensayo</summary>{% for ib in d.ib_policies %}<p>Desde {{ ib.effective_from }} UTC · {% if ib.enabled %}Estimación activa{% else %}Desactivada{% endif %} · {{ ib.sides }} · {{ ib.funding }} · {% if ib.fixed_rate != None %}{{ ib.fixed_rate|pamm_number }} USD por lote{% else %}Tarifa individual del IB{% endif %}</p>{% empty %}<p>Estimación por volumen desactivada. Este ensayo no tiene una regla registrada.</p>{% endfor %}</details>{% endif %}
+{% endwith %}{% else %}<p>Todavía no se ha cargado una copia de este ensayo.</p>{% endif %}
+</section>{% endfor %}{% endblock %}
