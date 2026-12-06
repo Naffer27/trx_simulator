@@ -82,11 +82,13 @@
     'Límite de posiciones alcanzado': 'Position limit reached', 'Margen insuficiente': 'Insufficient margin', 'No se pudo cerrar la posición': 'Could not close the position',
     'Posición cerrada por el servidor': 'Position closed by the server', 'Sin conexión con el servidor': 'No connection to the server',
     'Sin conexión con el servidor. Reintentando…': 'No connection to the server. Retrying…',
-    'Sin respuesta al cancelar. Revisa Órdenes.': 'No response when cancelling. Check Orders.', 'Sin respuesta al cerrar. Revisa Posiciones.': 'No response when closing. Check Positions.'
+    'Sin respuesta al cancelar. Revisa Órdenes.': 'No response when cancelling. Check Orders.', 'Sin respuesta al cerrar. Revisa Posiciones.': 'No response when closing. Check Positions.',
+    'Cerrar posiciones ▾': 'Close positions ▾', 'Cerrar todas las compras': 'Close all buys',
+    'Cerrar todas las ventas': 'Close all sells', 'Cerrar todas las posiciones': 'Close all positions'
   };
   var EN_RX = [
     [/^Cuenta (\S+) · (.+)$/, 'Account $1 · $2'], [/^(\d+) símbolos$/, '$1 symbols'], [/^(\d+) gráficos$/, '$1 charts'],
-    [/^Cerrar posición (.+)$/, 'Close position $1'], [/^Operar (.+) \(elegir este gráfico\)$/, 'Trade $1 (select this chart)']
+    [/^Cerrar posición (.+)$/, 'Close position $1'], [/^(\d+) posiciones cerradas$/, '$1 positions closed'], [/^Operar (.+) \(elegir este gráfico\)$/, 'Trade $1 (select this chart)']
   ];
   function trTxt(s) {
     var k = (s || '').trim(); if (!k) return null;

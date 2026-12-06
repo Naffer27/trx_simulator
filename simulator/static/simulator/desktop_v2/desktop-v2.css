@@ -358,3 +358,11 @@ body.v2 {
 .v2-stop-actions button { padding: 11px 15px; border: 1px solid var(--border); border-radius: 8px; }
 .v2-stop-actions button[type="submit"] { background: var(--brand); color: #111; font-weight: 700; }
 .v2-stop-editor button:disabled { opacity: .6; cursor: wait; }
+
+/* Cerrar posiciones (Opción B): a la derecha, justo debajo de la línea de márgenes, sobre la columna Acción.
+   Solo MB Charts (#v2-bulk-bar); el dashboard clásico usa su propio estilo. */
+#v2-bulk-bar { justify-content: flex-end; padding: 8px 16px; }
+#v2-bulk-bar .money-bulk-status { order: -1; }
+#v2-bulk-bar .money-bulk-menu { font-size: 12.5px; }
+#v2-bulk-bar .money-bulk-menu summary { padding: 7px 14px; border-radius: 8px; }
+#v2-bulk-bar .money-bulk-options { left: auto; right: 0; }
