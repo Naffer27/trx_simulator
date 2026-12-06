@@ -256,6 +256,8 @@ tr:hover td { background:#fafaf7; }
 <nav class="section-nav">
   {% can_view_crm request.user as owner_can_view_crm %}
   {% if owner_can_view_crm %}<a href="{% url 'simulator:crm_metrics' %}" class="attn">Métricas de clientes</a>{% endif %}
+  {% can_view_support_admin request.user as can_support_admin %}
+  {% if can_support_admin %}<a href="{% url 'simulator:support_panel_queue' %}" class="attn">{% if ui_lang == 'en' %}Support admin{% else %}Soporte admin{% endif %}</a>{% endif %}
   <a href="#sec-support" {% if open_tickets_count %}class="attn"{% endif %}>
     🎫 Support {% if open_tickets_count %}({{ open_tickets_count }}){% endif %}
   </a>

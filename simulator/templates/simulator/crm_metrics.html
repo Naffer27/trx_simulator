@@ -21,7 +21,7 @@
 <a href="{% url 'simulator:home' %}" class="back-dash">&larr; {% if ui_lang == 'en' %}Dashboard{% else %}Panel principal{% endif %}</a>
 <a href="#clientes">Clientes</a>
 <a class="active" aria-current="page" href="{% url 'simulator:crm_metrics' %}">Métricas</a>
-<a href="{% url 'simulator:support_panel_queue' %}">Soporte</a>
+<a href="{% url 'simulator:support_panel_queue' %}">{% if ui_lang == 'en' %}Support admin{% else %}Soporte admin{% endif %}</a>
 <a href="#fuentes">IB</a>
 <a href="{% url 'simulator:ops_panel' %}">Ops</a>
 <span class="owner-badge">
