@@ -145,6 +145,27 @@
   .hx-xfer { padding: 12px 14px; }
 }
 
+@media (max-width: 700px) { #hx-xfer-toggle { display: none; } }
+/* DESKTOP-ORDER-DEC26 — escritorio (≥701px): balance → cuentas → (transferir al tocar el botón) → cuenta activa.
+   Solo presentación: mismo HTML, mismos datos; móvil (≤700px) no cambia. */
+@media (min-width: 701px) {
+  .hx-page { display: flex; flex-direction: column; }
+  .hx-page .hx-accs { display: contents; }
+  .hx-page .hx-greet { order: -9; }
+  .hx-page .hx-flash { order: -8; }
+  .hx-page .hx-wal { order: -7; padding: 14px 20px; margin-bottom: 12px; }
+  .hx-page .hx-wal-amt { font-size: 1.5rem; }
+  .hx-page .hx-xfer { order: -6; display: none; }
+  .hx-page .hx-xfer.open { display: block; }
+  .hx-page .hx-grp { order: -5; margin-bottom: 8px; }
+  .hx-page .hx-accs > .hx-real-note { order: -4; margin-bottom: 14px; }
+  .hx-grp-row { gap: 10px; }
+  .hx-ac { width: 190px; padding: 10px 14px; border-radius: 14px; gap: 2px; }
+  .hx-ac-id { margin-top: 2px; }
+  .hx-ac-bal { font-size: 1.2rem; }
+  .hx-ac-new { min-height: 0; width: 150px; }
+}
+
 /* ─── Stats Grid ─── */
 .stats-grid {
   display: grid;
@@ -568,6 +589,7 @@
       <div class="hx-wal-btns">
         <a class="hx-btn gold" href="{% url 'simulator:deposit' %}">{% ui "Depositar" %}</a>
         <a class="hx-btn" href="{% url 'simulator:withdraw' %}">{% ui "Retirar" %}</a>
+        {% if transfer_options|length > 1 %}<button type="button" class="hx-btn" id="hx-xfer-toggle" aria-expanded="false" aria-controls="hx-xfer">{% ui "Transferir" %}</button>{% endif %}
       </div>
     </div>
     {% endif %}
@@ -641,6 +663,15 @@
       amt.addEventListener('input', refresh);
       mx.addEventListener('click', function () { var f = find(from.value); if (f) { amt.value = f.bal.toFixed(2); refresh(); } });
       fillTo(); refresh();
+    })();
+    </script>
+    <script>
+    (function () {
+      var b = document.getElementById('hx-xfer-toggle'), f = document.getElementById('hx-xfer');
+      if (!b || !f) return;
+      b.addEventListener('click', function () {
+        var o = f.classList.toggle('open'); b.setAttribute('aria-expanded', o ? 'true' : 'false');
+      });
     })();
     </script>
     {% endif %}
