@@ -13,8 +13,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from .pamm_demo import FEE_RATE, MARKS, OPENING, OPENING_NAV, close_period, demo_close, max_drawdown
+from .models import PammSuccessFee
 from .pamm_execution import get_pamm_a_book_adapter
-from .permission_levels import is_ops_admin
+from .permission_levels import is_ops_admin, is_owner_root
 from .two_factor import staff_require_2fa
 
 
@@ -61,7 +62,7 @@ STRATEGIES = (
 )
 
 
-def period_context(close, marks):
+def period_context(close, marks, *, fee_pct=FEE_RATE * 100):
     investor = close.rows[0]
     opening_pool = sum(row.stake.units * OPENING_NAV for row in close.rows)
     return {
@@ -73,7 +74,7 @@ def period_context(close, marks):
         "closing_units": sum(row.next_stake.units for row in close.rows),
         "reconciled": close.pool + close.master_wallet,
         "investor_count": sum(not row.stake.master for row in close.rows),
-        "fee_pct": FEE_RATE * 100, "gross_pct": 100 * (close.gross / opening_pool - 1),
+        "fee_pct": fee_pct, "gross_pct": 100 * (close.gross / opening_pool - 1),
         "master_total": close.rows[-1].net + close.master_wallet,
         "marks": marks, "drawdown": max_drawdown(marks),
         "share_pct": 100 * investor.net / close.pool,
@@ -90,12 +91,12 @@ def chart_points(marks):
     )
 
 
-def add_quote(context, request):
+def add_quote(context, request, *, check_example_stake=True):
     form = QuoteForm(request.GET if "importe" in request.GET or "movimiento" in request.GET else None)
     context["form"] = form
     if form.is_bound and form.is_valid():
         amount = Fraction(form.cleaned_data["importe"])
-        if form.cleaned_data["movimiento"] == "retiro" and amount > context["investor"].net:
+        if check_example_stake and form.cleaned_data["movimiento"] == "retiro" and amount > context["investor"].net:
             form.add_error("importe", "El retiro supera el valor de tu participación simulada.")
         else:
             context.update(quote_units=amount / context["close"].nav, quote_amount=amount,
@@ -131,8 +132,9 @@ def _render_preview(request, page, key, master_keys):
     catalog = []
     units = sum(stake.units for stake in OPENING)
     for strategy_key, name, initials, market, risk, marks in STRATEGIES:
-        close = close_period(OPENING, units * marks[-1][1])
-        strategy = period_context(close, marks)
+        public_fee = PammSuccessFee.percent_for(PammSuccessFee.current(strategy_key))
+        close = close_period(OPENING, units * marks[-1][1], fee_rate=Fraction(public_fee) / 100)
+        strategy = period_context(close, marks, fee_pct=public_fee)
         strategy.update(key=strategy_key, name=name, initials=initials, market=market, risk=risk,
                         chart_points=chart_points(marks))
         catalog.append(strategy)
@@ -148,6 +150,7 @@ def _render_preview(request, page, key, master_keys):
         (item["key"] for item in catalog if item["key"] in master_keys), None
     )
     if page == "ops":
+        context["show_owner_gold_example"] = is_owner_root(request.user)
         context["active_section"] = "ops_panel"
         context["high_drawdown_count"] = sum(item["drawdown"] > 10 for item in catalog)
     if page == "explorar":
@@ -162,7 +165,7 @@ def _render_preview(request, page, key, master_keys):
             funds.sort(key=lambda item: item["drawdown"])
         context.update(risks=risks, risk_filter=risk, order=order, visible_funds=funds)
     if page == "inversion":
-        add_quote(context, request)
+        add_quote(context, request, check_example_stake=False)
     return render(request, f"simulator/pamm_demo/adelanto/{page}.html", context)
 
 

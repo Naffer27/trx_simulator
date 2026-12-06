@@ -1,0 +1,9 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}
+{% block content %}{% include "pamm_wallet/ops_nav.html" %}
+<h1>Libro contable de comisiones</h1><p>{{ pool.name }} · USD ficticios · Cierres con dos firmas</p>
+<section class="card"><div class="table-wrap"><table><thead><tr><th>Período</th><th>Comisión del cierre</th><th>Abono al master</th><th>Ingreso del broker</th><th>Diferencia</th></tr></thead>
+<tbody>{% for e in entries %}<tr><td>{{ e.period.number }}</td><td>{{ e.fee|usd }}</td>
+<td>{{ e.master|usd }}{% if e.period.fee_entry_id %} · Movimiento #{{ e.period.fee_entry_id }}{% endif %}</td>
+<td>{{ e.broker|usd }}{% if e.period.broker_fee_entry_id %} · Asiento #{{ e.period.broker_fee_entry_id }}{% endif %}</td>
+<td>{{ e.difference|usd }}</td></tr>{% empty %}<tr><td colspan="5">Todavía no hay cierres firmados.</td></tr>{% endfor %}</tbody></table></div></section>
+<a href="{% url 'ops' pool.pk %}">Volver al historial de Ops</a>{% endblock %}

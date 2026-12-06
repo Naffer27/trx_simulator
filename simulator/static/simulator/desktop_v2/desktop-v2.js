@@ -132,6 +132,7 @@
   function spreadTxt(q) {
     if (q.bid === null || q.ask === null || q.bid === undefined || q.ask === undefined) return '—';
     var d = q.ask - q.bid;
+    if (q.spreadUnit) return (d / q.spreadUnit).toFixed(1);
     if (q.kind === 'crypto') return d.toFixed(2);
     return (d / (q.kind === 'jpy' ? 0.01 : 0.0001)).toFixed(1);
   }
@@ -932,6 +933,7 @@
     document.documentElement.setAttribute('data-theme', getTheme());
     API.getQuotes().then(function (qs) {
       D.quotes = qs; qs.forEach(function (q) { D.q[q.sym] = q; });
+      if (qs.length && !D.q[S.sym]) S.sym = qs[0].sym;
       return Promise.all(qs.map(function (q) { return API.getCandles(q.sym, '1H', 30).then(function (c) { D.spark[q.sym] = c; }); }));
     }).then(refreshTrading).then(function () {
       setTheme(getTheme());

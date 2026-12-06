@@ -8,4 +8,5 @@
 <section class="pm-card"><h2>Todas las cuentas PAMM</h2><div class="table-wrap"><table><thead><tr><th>Estrategia</th><th>Capital</th><th>Inversores</th><th>Rendimiento</th><th>Drawdown</th><th>Cierre</th></tr></thead><tbody>{% for fund in catalog %}<tr><th>{{ fund.name }}</th><td>{{ fund.close.pool|usd }}</td><td>{{ fund.investor_count }}</td><td>{{ fund.gross_pct|pamm_number }} %</td><td>{{ fund.drawdown|pamm_number }} %</td><td><a class="pm-link" href="{% url 'simulator:pamm_adelanto_ops' %}?estrategia={{ fund.key }}#cierre">Ver reparto</a></td></tr>{% endfor %}</tbody></table></div></section>
 <section class="pm-card" id="cierre"><h2>Cierre del período · {{ name }}</h2><p>Fondo inicial {{ opening_pool|usd }} · Patrimonio bruto al cierre {{ close.gross|usd }}</p>{% include "simulator/pamm_demo/reparto.html" %}
 <p class="pm-result">Fondo {{ close.pool|usd }} + billetera del master {{ close.master_wallet|usd }} = {{ reconciled|usd }}.</p><small>Conexión A-Book pendiente · Ejecución real desactivada</small></section>
+{% if show_owner_gold_example %}{% include "simulator/pamm_demo/adelanto/ejemplo_oro.html" %}{% endif %}
 {% endblock %}

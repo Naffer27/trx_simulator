@@ -21,7 +21,7 @@ def seed(passwords):
     OpsAdminProfile.objects.create(user=users["operador"], assigned_by=users["revisor"])
     wallets = {name: get_or_create_wallet(user)[0] for name, user in users.items()}
     credit_wallet(wallets["inversor-c"].pk, 2000, WalletTransaction.TX_CORRECTION, note="Saldo ficticio para nuevos aportes")
-    pool = Pool.objects.create(name="Atlas FX", execution_account="ensayo-atlas-usd", master=wallets["master"])
+    pool = Pool.objects.create(name="Atlas FX", strategy_key="atlas", execution_account="ensayo-atlas-usd", master=wallets["master"])
     pool.members.add(*(wallets[name] for name in ("inversor-a", "inversor-b", "inversor-c", "master")))
     for name, value in (("inversor-a", 10000), ("inversor-b", 5000), ("master", 1000)):
         credit_wallet(wallets[name].pk, value, WalletTransaction.TX_CORRECTION, note="Saldo ficticio inicial")

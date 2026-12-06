@@ -1,0 +1,9 @@
+{% load pamm_demo %}
+<dl class="details"><dt>Valor bruto antes de movimientos</dt><dd>{{ receipt.gross|usd }}</dd>
+<dt>Máximo al inicio</dt><dd>{{ receipt.opening_peak|usd }}</dd>
+<dt>Comisión cobrada</dt><dd>{{ receipt.fee|usd }}</dd>
+<dt>Capital al cierre tras movimientos</dt><dd>{{ receipt.value|usd }}</dd>
+{% if receipt.estimated_net %}<dt>Valor estimado tras la comisión provisional</dt><dd>{{ receipt.estimated_net|usd }}</dd>{% endif %}
+<dt>Máximo al cierre</dt><dd>{{ receipt.peak|usd }}</dd></dl>
+{% if receipt.parts %}<table><thead><tr><th>Tarifa aceptada</th><th>Ganancia sujeta a comisión</th><th>Comisión del tramo</th></tr></thead><tbody>
+{% for part in receipt.parts %}<tr><td>{{ part.rate|pamm_number }} %</td><td>{{ part.base|usd }}</td><td>{{ part.fee|usd }}</td></tr>{% endfor %}</tbody></table>{% endif %}

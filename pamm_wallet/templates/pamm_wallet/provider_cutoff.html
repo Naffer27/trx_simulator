@@ -11,6 +11,7 @@
 <dl class="details"><dt>Patrimonio</dt><dd>{{ cutoff.valuation.equity|usd }}</dd>
 <dt>Efectivo libre</dt><dd>{{ cutoff.valuation.withdrawable_cash|usd }}</dd>
 <dt>Costes de ejecución</dt><dd>{{ cutoff.receipt.cost_usd|usd }}</dd></dl>
+{% include "pamm_wallet/gold_details.html" with position=cutoff.receipt.gold_position %}
 <div class="table-wrap"><table><thead><tr><th>Orden del proveedor</th><th>Instrumento</th><th>Sentido</th><th>Unidades</th><th>Precio medio</th></tr></thead>
 <tbody>{% for order in cutoff.receipt.events %}<tr><td>{{ order.venue_id }}</td><td>{{ order.symbol }}</td><td>{{ order.side }}</td><td>{{ order.quantity }}</td><td>{{ order.price }}</td></tr>
 {% empty %}<tr><td colspan="5">El proveedor confirmó un período sin órdenes.</td></tr>{% endfor %}</tbody></table></div>

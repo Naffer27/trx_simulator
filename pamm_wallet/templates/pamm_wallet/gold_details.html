@@ -1,0 +1,9 @@
+{% load pamm_demo %}{% if position %}
+<dl class="details">
+  <dt>Oro abierto (onzas troy)</dt><dd>{{ position.ounces }}</dd>
+  <dt>Precio medio de entrada por onza</dt><dd>{{ position.entry|usd }}</dd>
+  <dt>Precio de valoración por onza</dt><dd>{{ position.mark|usd }}</dd>
+  <dt>Resultado flotante</dt><dd>{{ position.floating|usd }}</dd>
+  <dt>Margen retenido al corte</dt><dd>{{ position.margin|usd }}</dd>
+  {% if report.provisional %}<dt>Comisión estimada sobre unidades que siguen invertidas</dt><dd>{{ report.provisional|usd }}</dd>{% endif %}
+</dl>{% endif %}

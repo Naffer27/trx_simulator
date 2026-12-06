@@ -9,13 +9,14 @@ from django.db import transaction
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_safe
+from simulator.models import PammSuccessFee, Wallet
 from simulator.pamm_demo import OPENING_NAV
 from simulator.wallet_ledger import InsufficientFunds
-from . import certification, master_orders, outage_venue, services
+from . import certification, master_orders, outage_venue, services, watermarks
 from .fictitious_venue import SCENARIOS
 from .venue_rehearsal import rehearse
-from .models import Movement, Period, Pool
+from .models import Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
 
 
 def select_pool(actor, page, pool_id):
@@ -52,7 +53,8 @@ def dashboard(request, page="explorar", pool_id=None):
                 services.cancel_movement(pool.pk, actor, int(request.POST["movement"]))
             elif page == "inversion" and action == "request":
                 services.request_movement(pool.pk, actor, int(request.POST["period"]), request.POST["kind"],
-                                          request.POST["value"], request.POST["key"])
+                                          request.POST["value"], request.POST["key"], accepted_version=request.POST.get("fee_version", 0),
+                                          redemption_mode=request.POST.get("redemption_mode", RedemptionPolicy.Mode.CLOSE))
             elif page == "master" and action in ("send_order", "retry_order"):
                 if action == "retry_order":
                     ticket = get_object_or_404(pool.instructions, pk=UUID(request.POST["key"]), actor=actor)
@@ -88,25 +90,70 @@ def dashboard(request, page="explorar", pool_id=None):
     context = dict(pool=pool, scoped_pool_id=pool.pk, nav=nav, page=page, last=last, draft=draft, is_ops=is_ops,
                    is_master=is_master, can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
                    certification_mode=bool(certification.adapter_path(pool)), error=error)
+    if page in ("explorar", "inversion"):
+        public = PammSuccessFee.current(pool.fee_strategy)
+        context.update(fee_percent=PammSuccessFee.percent_for(public), fee_version=public.pk if public else 0)
     if page == "inversion":
-        from simulator.models import Wallet
+        policy = RedemptionPolicy.current(pool.fee_strategy)
+        context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
+        context["redemption_mode"] = policy.mode if policy else RedemptionPolicy.Mode.CLOSE
         wallet = get_object_or_404(Wallet, user=actor, currency="USD")
         units = sum((Fraction(lot.units) for lot in lots if lot.wallet_id == wallet.pk), Fraction(0))
-        context.update(wallet=wallet, value=units*nav, units=units, key=uuid4(),
-                       movements=pool.movements.filter(wallet=wallet).order_by("-pk"),
+        estimates = last.statement.get("net_by_wallet", {}) if last else {}
+        value = Decimal(estimates[str(wallet.pk)]) if str(wallet.pk) in estimates else units * nav
+        owned = [lot for lot in lots if lot.wallet_id == wallet.pk]
+        peak = sum((Fraction(lot.units) * Fraction(lot.high_water) for lot in owned), Fraction())
+        closes = pool.periods.filter(approved_at__isnull=False).order_by("-number").values_list("number", "statement")
+        receipts = [(n, book["investors"][str(wallet.pk)]) for n, book in closes
+                    if str(wallet.pk) in book.get("investors", {})]
+        context.update(investor_hwm=watermarks.investor_method(pool), investor_receipts=receipts,
+                       investor_peak=peak, recovery=max(0, peak - units * nav))
+        context.update(wallet=wallet, value=value, units=units, key=uuid4(),
+                       movements=pool.movements.filter(wallet=wallet).select_related("fee_version").order_by("-pk"),
                        entries=wallet.transactions.order_by("-pk"))
+    from .terminal_venue import ADAPTER
+    context["terminal_available"] = certification.adapter_path(pool) == ADAPTER
+    if page in ("master", "ops") and context["terminal_available"]:
+        context["terminal_orders"] = pool.instructions.select_related("terminalfill").order_by("-period", "-terminalfill__pk")
     if page == "master" and certification.adapter_path(pool):
         context.update(instruction_key=uuid4(), instructions=pool.instructions.filter(period=pool.next_period).order_by("symbol", "key"))
     if page in ("ops", "master"):
         context["periods"] = (pool.periods.filter(approved_at__isnull=False)
                               .select_related("prepared_by", "approved_by").order_by("-number"))
-        context["fee"] = sum((Decimal(p.statement["fee"]) for p in context["periods"]), Decimal("0.00"))
+        context["fee"] = sum((Decimal(p.statement.get("master_fee", p.statement["fee"])) for p in context["periods"]), Decimal("0.00"))
     if page == "ops":
+        displayed = list(context["periods"])
+        if draft:
+            displayed.append(draft)
+        ids = {int(k) for period in displayed for k in period.statement.get("investors", {})}
+        names = dict(Wallet.objects.filter(pk__in=ids).values_list("pk", "user__username"))
+        for period in displayed:
+            period.investor_receipts = [(names[int(k)], k, row)
+                                        for k, row in period.statement.get("investors", {}).items()]
         context["previous_draft"] = latest if latest and latest.withdrawn_at else None
         context["next_revision"] = latest.revision + 1 if latest else 1
         context["withdrawals"] = (pool.periods.filter(withdrawn_at__isnull=False)
                                   .select_related("prepared_by", "withdrawn_by").order_by("-number", "-revision"))
     return render(request, "pamm_wallet/panel.html", context, status=400 if error else 200)
+
+
+@never_cache
+@login_required
+@require_safe
+def fee_ledger(request, pool_id):
+    services.local_only()
+    pool = select_pool(request.user, "ops", pool_id)
+    periods = pool.periods.filter(approved_at__isnull=False).select_related(
+        "fee_entry", "broker_fee_entry").order_by("-number")
+    entries = []
+    for period in periods:
+        charged = Decimal(period.statement["fee"])
+        master = period.fee_entry.amount if period.fee_entry_id else Decimal(0)
+        broker = period.broker_fee_entry.amount if period.broker_fee_entry_id else Decimal(0)
+        entries.append({"period": period, "fee": charged, "master": master, "broker": broker,
+                        "difference": charged - master - broker})
+    return render(request, "pamm_wallet/fee_ledger.html", {"pool": pool, "entries": entries,
+                  "page": "ops", "is_ops": True, "scoped_pool_id": pool.pk})
 
 
 def current_revision(pool):

@@ -45,7 +45,7 @@ MARKS = (("Inicio", 100), ("Semana 1", 103), ("Semana 2", 101),
          ("Semana 3", 106), ("Cierre", 110))
 
 
-def close_period(stakes, equity):
+def close_period(stakes, equity, *, fee_rate=FEE_RATE):
     """Redeem fee units at gross NAV and pay the same cash out of the pool."""
     total_units = sum(stake.units for stake in stakes)
     if equity <= 0 or total_units <= 0:
@@ -56,7 +56,7 @@ def close_period(stakes, equity):
         gross = stake.units * nav
         gain = stake.units * max(nav - stake.high_water, 0)
         # Round each nonnegative cash fee half-up to whole cents.
-        fee = Fraction((gain * FEE_RATE * 100 + Fraction(1, 2)) // 1, 100)
+        fee = Fraction((gain * fee_rate * 100 + Fraction(1, 2)) // 1, 100)
         if stake.master:
             fee = Fraction(0)
         net = gross - fee

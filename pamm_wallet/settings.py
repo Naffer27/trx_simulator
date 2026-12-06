@@ -13,12 +13,14 @@ DATABASES = {"default": {
 }}
 APP_ENV = "development"
 PAMM_ENABLED = False
+PAMM_INVESTOR_HWM_STRATEGIES = ("atlas",)
 PAMM_CERTIFICATION_ADAPTERS = {}
 PAMM_REHEARSAL_ADAPTER_FACTORY = "pamm_wallet.fictitious_venue.make_venue"
 SECRET_KEY = secrets.token_urlsafe(64)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 INSTALLED_APPS = [
     "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
+    "django.contrib.admin.apps.SimpleAdminConfig", "django.contrib.messages",
     "django.contrib.staticfiles", "simulator", "pamm_wallet",
 ]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -27,10 +29,12 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
 ]
 ROOT_URLCONF = "pamm_wallet.urls"
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True,
-              "OPTIONS": {"context_processors": ["django.contrib.auth.context_processors.auth"]}}]
+              "OPTIONS": {"context_processors": ["django.contrib.auth.context_processors.auth",
+                  "django.template.context_processors.request", "django.contrib.messages.context_processors.messages"]}}]
 SESSION_COOKIE_NAME = "pamm_local_session"
 CSRF_COOKIE_NAME = "pamm_local_csrf"
 LOGIN_URL = "/ingresar/"

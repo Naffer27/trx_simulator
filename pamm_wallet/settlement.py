@@ -1,9 +1,29 @@
 """Price the frozen book, before new subscriptions, in exact units and whole USD cents."""
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from fractions import Fraction
 
-from simulator.pamm_demo import FEE_RATE, OPENING_NAV, Stake, close_period
+from simulator.pamm_demo import OPENING_NAV, Stake
+from simulator.models import PammSuccessFee
+from . import watermarks
+
+
+def lot_rate(lot):
+    return Fraction(PammSuccessFee.percent_for(lot.fee_version)) / 100
+
+
+def current_contract(pool, number):
+    return pool.master_contracts.filter(master_id=pool.master_id, from_period__lte=number).order_by("-from_period", "-pk").first()
+
+
+def split_commission(report, pool, number):
+    contract = current_contract(pool, number)
+    if contract:
+        fee = Decimal(report["fee"])
+        earned = (fee * contract.share_percent / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        report.update(master_fee=str(earned), broker_fee=str(fee - earned), master_share=str(contract.share_percent),
+                      contract=contract.pk, contract_master=pool.master_id)
+    return report
 
 
 def dollars(cents):
@@ -19,8 +39,9 @@ def distribute_cents(amounts):
     return floors
 
 
-def statement(pool, gross, free_cash, movements):
-    lots = list(pool.lots.order_by("pk"))
+def statement(pool, gross, free_cash, movements, *, lots=None):
+    if lots is None:
+        lots = list(pool.lots.select_related("fee_version").order_by("pk"))
     stakes = [Stake(str(lot.pk), Fraction(lot.units), Fraction(lot.high_water), lot.wallet_id == pool.master_id)
               for lot in lots]
     by_wallet = defaultdict(list)
@@ -32,19 +53,20 @@ def statement(pool, gross, free_cash, movements):
     exits = {m.wallet_id: m for m in movements if m.kind == "rescate"}
     if stakes and not gross and subscriptions:
         raise ValueError("Con el patrimonio agotado, devuelve o cancela los aportes antes de preparar el cierre.")
+    shared = watermarks.investor_method(pool)
+    previous = watermarks.previous_nav(pool) if shared else 0
+    bases = [Fraction()] * len(lots)
     if stakes and gross:
-        close = close_period(stakes, Fraction(gross))
-        nav = close.nav
-        fees = [int(row.fee * 100) for row in close.rows]
-        # Round the fee once per investor, including when earlier subscriptions
-        # carry different high-water marks. Single lots use the reference calculation.
+        nav = Fraction(gross) / sum(stake.units for stake in stakes)
+        bases = watermarks.fee_bases(lots, [stake.units for stake in stakes], nav, previous, shared=shared)
+        fees = [0] * len(stakes)
         for indexes in by_wallet.values():
-            if len(indexes) > 1 and not stakes[indexes[0]].master:
-                exact = [max(0, nav - stakes[i].high_water) * stakes[i].units * FEE_RATE * 100
+            if not stakes[indexes[0]].master:
+                exact = [bases[i] * lot_rate(lots[i]) * 100
                          for i in indexes]
-                for i, fee in zip(indexes, distribute_cents([Fraction(x) for x in exact])):
-                    fees[i] = fee
-        net = distribute_cents([row.gross * 100 - fee for row, fee in zip(close.rows, fees)])
+                for i, amount in zip(indexes, distribute_cents(exact)):
+                    fees[i] = amount
+        net = distribute_cents([stake.units * nav * 100 - fee for stake, fee in zip(stakes, fees)])
     else:
         nav = Fraction(0) if stakes else OPENING_NAV
         fees = [0] * len(lots)
@@ -73,6 +95,17 @@ def statement(pool, gross, free_cash, movements):
         raise ValueError("El efectivo libre no cubre los rescates y la comisión del cierre.")
     total_in = sum((m.value for m in subscriptions), Decimal("0.00"))
     ending = gross + total_in - fee - withdrawn
-    return dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),
+    for row, lot in zip(rows, lots):
+        if lot.fee_version_id:
+            row.update(fee_version=lot.fee_version_id, fee_percent=str(lot.fee_version.percent))
+    for item, movement in zip(incoming, subscriptions):
+        if movement.fee_version_id:
+            item.update(fee_version=movement.fee_version_id, fee_percent=str(movement.fee_version.percent))
+    report = dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),
                 deposits=str(total_in), withdrawals=str(withdrawn), fee=str(fee), equity=str(ending),
                 lots=rows, subscriptions=incoming, payouts=payouts)
+    if shared:
+        for row, base in zip(rows, bases):
+            row["fee_base"] = str(base if row["wallet"] != pool.master_id else 0)
+        watermarks.closing_basis(report, lots, exits, crystallize=True, previous=previous)
+    return report

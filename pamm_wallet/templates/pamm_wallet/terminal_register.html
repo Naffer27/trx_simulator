@@ -1,0 +1,4 @@
+<section class="card"><h2>Órdenes del fondo · MB Charts</h2>
+{% if page == "master" %}<p><a href="{% url 'terminal' %}?cuenta={{ pool.pk }}">Operar {{ pool.name }} en MB Charts</a></p>{% endif %}
+<table><thead><tr><th>Período</th><th>Instrumento</th><th>Orden</th><th>Unidades ejecutadas</th><th>Precio</th><th>Estado</th><th>Referencia del proveedor</th></tr></thead>
+<tbody>{% for t in terminal_orders %}<tr><td>{{ t.period }}</td><td>{{ t.symbol }}</td><td>{% if t.side == 'buy' %}Compra{% else %}Venta{% endif %}</td><td>{{ t.filled|floatformat:"-8" }}</td><td>{% if t.status == 'filled' %}{{ t.terminalfill.price|floatformat:"-8" }}{% else %}—{% endif %}</td><td>{{ t.status }}</td><td>{{ t.venue_id|default:"Pendiente" }}</td></tr>{% empty %}<tr><td colspan="7">Aún no hay órdenes del fondo.</td></tr>{% endfor %}</tbody></table></section>

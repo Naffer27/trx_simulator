@@ -598,6 +598,7 @@ class BrokerLedger(models.Model):
     """
 
     REV_COMMISSION   = 'COMMISSION'
+    REV_PAMM_SUCCESS_FEE = 'PAMM_SUCCESS_FEE'
     REV_SPREAD       = 'SPREAD'
     REV_CHALLENGE_FEE = 'CHALLENGE_FEE'
     REV_WITHDRAW_FEE = 'WITHDRAW_FEE'
@@ -622,6 +623,7 @@ class BrokerLedger(models.Model):
     REVENUE_CHOICES = [
         (REV_COMMISSION,    'Commission'),
         (REV_SPREAD,        'Spread'),
+        (REV_PAMM_SUCCESS_FEE, 'PAMM performance fee retained by broker'),
         (REV_CHALLENGE_FEE, 'Challenge Fee'),
         (REV_WITHDRAW_FEE,  'Withdrawal Fee'),
         (REV_ADJUSTMENT,    'Adjustment'),
@@ -5185,3 +5187,28 @@ from .luma_models import LumaQuote  # noqa: E402,F401
 from .ib_percentage_models import IBNetworkPercentagePlan  # noqa: E402,F401
 
 from .investor_review_models import InvestorReviewAccess, InvestorReviewEvent  # noqa: E402,F401
+
+
+class PammSuccessFee(models.Model):
+    """Published client success fee for new subscriptions to one strategy."""
+    strategy = models.SlugField(max_length=100, db_index=True)
+    percent = models.DecimalField(max_digits=5, decimal_places=2)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    published_at = models.DateTimeField(auto_now_add=True)
+    effective_at = models.DateTimeField(default=timezone.now)
+    withdrawn_at = models.DateTimeField(null=True, editable=False)
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(percent__gte=0, percent__lte=100),
+                                              name="pamm_success_fee_range")]
+
+    @classmethod
+    def current(cls, strategy, at=None):
+        return (cls.objects.filter(strategy=strategy, withdrawn_at__isnull=True, effective_at__lte=at or timezone.now())
+                .order_by("-effective_at", "-pk").first())
+
+    @staticmethod
+    def percent_for(version):
+        # All pre-versioning subscriptions agreed to the original 20% tariff.
+        return version.percent if version is not None else Decimal("20.00")

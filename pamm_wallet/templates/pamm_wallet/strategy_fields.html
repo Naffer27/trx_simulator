@@ -1,0 +1,31 @@
+{% load pamm_demo tz l10n %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="card module"><h2>Recepción de aportes</h2>
+<p>Estado actual · <strong>{% if accepting %}Abiertos{% else %}Pausados{% endif %}</strong>{% if gate %} · {{ gate.author.username }} · {{ gate.changed_at|utc|date:"Y-m-d H:i" }} UTC{% endif %}</p>
+<p>La pausa bloquea nuevas solicitudes de aporte. Los rescates y los aportes ya aceptados siguen su curso.</p>
+{% if editable %}<form method="post">{% csrf_token %}{{ gate_form.as_p }}<button class="button" name="action" value="aportes">Guardar estado de aportes</button></form>{% endif %}</section>
+<section class="card module"><h2>Comisión de éxito del cliente</h2>
+{% if not admin_site %}<form method="get"><label>Estrategia<select name="estrategia">{% for key,name in options.items %}<option value="{{ key }}" {% if key == strategy %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label><button>Ver tarifa</button></form>{% endif %}
+<p>{{ strategy_name }} · {{ public_percent|pamm_number }} % sobre la ganancia nueva. Cada aporte conserva la tarifa vigente cuando se acepta.</p>
+{% if editable %}<form method="post">{% csrf_token %}{{ rate_form.as_p }}<button class="button" name="action" value="tarifa">Publicar tarifa de {{ strategy_name }}</button></form>{% endif %}
+<h3>Próxima tarifa</h3>
+{% if upcoming %}<p><strong>{{ upcoming.percent|pamm_number }} %</strong> desde {{ upcoming.effective_at|utc|date:"Y-m-d H:i" }} UTC. Se aplica a los aportes aceptados a partir de ese momento.</p>
+{% if editable %}<form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ upcoming.pk|unlocalize }}"><button name="action" value="retirar_programacion">Cancelar programación</button></form>{% endif %}
+{% elif editable %}<form method="post">{% csrf_token %}{{ schedule_form.as_p }}<button class="button" name="action" value="programar">Programar tarifa para nuevos aportes</button></form>{% else %}<p>Sin tarifa programada.</p>{% endif %}
+<details><summary>Historial de tarifas</summary>
+{% for rate in public_history %}<p>{{ rate.effective_at|utc|date:"Y-m-d H:i" }} UTC · {{ rate.percent|pamm_number }} % · {{ rate.author.username }}{% if rate.withdrawn_at %} · Programación cancelada por {{ rate.withdrawn_by.username }}{% endif %}</p>{% empty %}<p>Se aplica la tarifa histórica del 20 %.</p>{% endfor %}</details></section>
+{% if watermark_form and strategy == pool.fee_strategy %}<section class="card module"><h2>Máximo de referencia</h2>
+<p>{{ pool.name }} · Período {{ pool.next_period }} · <strong>{{ watermark_label }}</strong></p>
+{% if editable %}<form method="post">{% csrf_token %}{{ watermark_form.as_p }}
+<p>Primer período aplicable: {{ first_watermark }}. Los cierres firmados conservan su cálculo.</p>
+<button class="button" name="action" value="maximo">Guardar método del máximo</button></form>{% endif %}</section>{% endif %}
+<section class="card module"><h2>Modalidad de rescate · {{ strategy_name }}</h2>
+<p>Modalidad vigente: <strong>{{ pricing_label }}</strong>. Cada solicitud conserva las condiciones aceptadas.</p>
+{% if editable %}<form method="post">{% csrf_token %}{{ pricing_form.as_p }}<button class="button" name="action" value="rescate">Guardar modalidad de rescate</button></form>{% endif %}
+</section>
+<section class="card module"><h2>Contrato interno · {{ pool.name }}</h2>
+<p>Master: {{ pool.master.user.username }}. Su porcentaje se calcula sobre la comisión de éxito cobrada. El resto corresponde al broker.</p>
+{% if latest %}<p>Última versión registrada: {{ latest.share_percent|pamm_number }} % para el master desde el período {{ latest.from_period }}.</p>{% else %}<p>El ensayo conserva su reparto histórico del 100 % al master hasta registrar un contrato.</p>{% endif %}
+{% if editable %}<form method="post">{% csrf_token %}{{ contract_form.as_p }}<p>Vigencia desde el período {{ first_period }}.</p><button class="button" name="action" value="contrato">Guardar contrato de {{ pool.name }}</button></form>{% endif %}
+{% for contract in contracts %}<p>Período {{ contract.from_period }} · {{ contract.reference }} · {{ contract.share_percent|pamm_number }} % · {{ contract.author.username }}</p>{% endfor %}
+</section>

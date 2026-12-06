@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.utils.module_loading import import_string
 
+from . import gold_valuation
 from simulator.pamm_execution import PammReportError, PoolValuation, reconcile_provider_cutoff
 
 
@@ -48,7 +49,14 @@ def read_cutoff(pool, number):
     venue = connect(pool)
     path = adapter_path(pool)
     try:
-        valuation, costs, executions = reconcile_provider_cutoff(venue, pool.execution_account, number, pool.equity)
+        prior = gold_valuation.prior_position(pool, number)
+        position = None
+        if callable(getattr(venue, "read_gold_position", None)):
+            valuation, costs, executions, position = gold_valuation.reconcile(venue, pool, number, prior)
+        elif prior and Decimal(prior["ounces"]):
+            raise PammReportError("Falta la valoración del oro pendiente del cierre anterior.")
+        else:
+            valuation, costs, executions = reconcile_provider_cutoff(venue, pool.execution_account, number, pool.equity)
     except PammReportError as exc:
         raise ValueError(str(exc)) from None
     except Exception:
@@ -68,6 +76,8 @@ def read_cutoff(pool, number):
         "cost_usd": decimal_text(costs), "free_cash": decimal_text(valuation.withdrawable_cash),
         "equity": decimal_text(valuation.equity), "opening": decimal_text(pool.equity),
     }
+    if position is not None:
+        receipt["gold_position"] = position
     check_instructions(pool, number, receipt)
     return CertifiedCutoff(valuation, receipt)
 

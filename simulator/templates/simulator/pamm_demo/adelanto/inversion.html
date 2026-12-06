@@ -2,14 +2,14 @@
 {% load pamm_demo %}
 {% block panel_title %}Mi inversión{% endblock %}
 {% block panel %}
-<div class="pm-heading"><div><h1>Mis inversiones PAMM</h1><p>{{ name }} · Participación de ejemplo del Inversor A</p></div></div>
-<div class="pm-stats"><div class="pm-stat"><small>Total invertido</small><strong>{{ opening_investment|usd }}</strong></div><div class="pm-stat"><small>Valor actual</small><strong>{{ investor.net|usd }}</strong></div><div class="pm-stat"><small>Resultado neto</small><strong>{{ net_gain|usd }}</strong></div><div class="pm-stat"><small>Comisión del período</small><strong>{{ investor.fee|usd }}</strong></div></div>
-<div class="pm-columns"><section class="pm-card"><h2>Mis participaciones</h2>
-<div class="table-wrap"><table><thead><tr><th>Estrategia</th><th>Invertido</th><th>Participación al cierre</th><th>Valor actual</th><th>Estado</th></tr></thead><tbody><tr><th>{{ name }}</th><td>{{ opening_investment|usd }}</td><td>{{ share_pct|pamm_number }} %</td><td>{{ investor.net|usd }}</td><td>Activa</td></tr></tbody></table></div>
-<h3>Historial de períodos</h3><details open><summary>Cierre del ejemplo</summary><dl class="pm-lines"><dt>Valor bruto de la participación</dt><dd>{{ investor.gross|usd }}</dd><dt>Comisión del master</dt><dd>{{ investor.fee|usd }}</dd><dt>Resultado neto del período</dt><dd>{{ net_gain|usd }}</dd><dt>Unidades finales</dt><dd>{{ investor.next_stake.units|pamm_number:6 }}</dd></dl></details></section>
-<section class="pm-card" id="cotizacion"><h2>Simular aporte o retiro</h2><p>Calcula las unidades a {{ close.nav|usd }} cada una. La consulta es solo de ejemplo.</p>
+<div class="pm-heading"><h1>Mis inversiones PAMM</h1></div>
+<section class="pm-card" aria-labelledby="mis-aportes">
+<h2 id="mis-aportes">Mis aportes al PAMM</h2>
+<p>La operativa PAMM está cerrada. Cuando esté disponible, podrás aportar desde tu billetera y consultar aquí el valor de tu participación después de cada cierre.</p>
+</section>
+<section class="pm-card" id="cotizacion"><h2>Calculadora de ejemplo</h2><p>{{ name }} · Calcula cuántas unidades equivalen a un importe hipotético si la unidad vale {{ close.nav|usd }}.</p>
 <form class="pm-quote" action="{% url 'simulator:pamm_adelanto_inversion' %}#cotizacion" method="get"><input type="hidden" name="estrategia" value="{{ key }}">
 <label>Movimiento {{ form.movimiento }}</label>{{ form.movimiento.errors }}<label>Importe en USD {{ form.importe }}</label>{{ form.importe.errors }}
 <button class="pm-btn gold">Calcular unidades</button></form>
-{% if quote_units %}<p class="pm-result" role="status">{{ quote_side|capfirst }} simulado de {{ quote_amount|usd }} · {{ quote_units|pamm_number:6 }} unidades.</p>{% endif %}</section></div>
+{% if quote_units %}<p class="pm-result" role="status">{{ quote_side|capfirst }} simulado de {{ quote_amount|usd }} · {{ quote_units|pamm_number:6 }} unidades.</p>{% endif %}</section>
 {% endblock %}

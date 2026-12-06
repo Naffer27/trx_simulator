@@ -143,9 +143,35 @@ class InvestorPreviewTests(TestCase):
         ops_url = reverse("simulator:pamm_adelanto_ops")
         quote = self.client.get(investor_url, {"estrategia": "oro", "movimiento": "aporte", "importe": "106"})
         self.assertContains(quote, "1,000000 unidades")
-        self.assertContains(self.client.get(investor_url, {"movimiento": "retiro", "importe": "10800.01"}), "supera")
+        self.assertContains(self.client.get(investor_url, {"movimiento": "retiro", "importe": "10800.01"}), "Retiro simulado")
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
         OwnerRoot.objects.create(user=self.user, established_by="test")
         self.assertContains(self.client.get(ops_url), "Fondo $17.300,00 + billetera del master $300,00 = $17.600,00.")
         self.assertContains(self.client.get(ops_url, {"estrategia": "cripto"}), "Fondo $15.680,00 + billetera del master $0,00")
+
+    def test_owner_gold_example_is_private_and_personal_view_has_no_example_balance(self):
+        users = get_user_model().objects
+        owner = users.create_user(username="titular-oro", is_staff=True)
+        OwnerRoot.objects.create(user=owner, established_by="test")
+        operator = users.create_user(username="operador-oro", is_staff=True)
+        OpsAdminProfile.objects.create(user=operator, assigned_by=owner)
+        reader = users.create_user(username="lector-oro", is_staff=True)
+        reader.groups.add(Group.objects.create(name=OPS_PREVIEW_GROUP))
+        ops = reverse("simulator:pamm_adelanto_ops")
+        marker = 'id="ensayo-oro-titular"'
+        self.client.force_login(owner)
+        report = self.client.get(ops)
+        self.assertContains(report, marker)
+        self.assertContains(report, "4.147,70")
+        self.assertContains(report, "21.515,38")
+        for actor in [operator, reader]:
+            self.client.force_login(actor)
+            self.assertNotContains(self.client.get(ops, {"titular": "1"}), marker)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(ops).status_code, 403)
+        self.assertNotContains(self.client.get(self.url), marker)
+        personal = self.client.get(reverse("simulator:pamm_adelanto_inversion"), {"inversor": "A"})
+        self.assertContains(personal, "Mis aportes al PAMM")
+        for other in (marker, "Participación de ejemplo del Inversor A", "Total invertido", "4.147,70"):
+            self.assertNotContains(personal, other)
