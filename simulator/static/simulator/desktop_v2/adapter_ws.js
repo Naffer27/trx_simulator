@@ -623,6 +623,16 @@ function createDesktopWatchQuotes(options) {
     return v;
   }
 
+  /* P&L vivo de una posición real: misma regla del motor (compra cierra al bid, venta al ask,
+     por tamaño de contrato) con la cotización actual. Solo para instrumentos que cotizan en USD;
+     JPY y USD/xxx necesitan conversión de moneda y ahí la única autoridad es el motor -> null. */
+  function pnlVivo(p, q) {
+    if (!q || q.kind === 'jpy' || q.bid === null || q.bid === undefined || q.ask === null || q.ask === undefined) return null;
+    if (/^USD\//.test(real[q.sym] || '')) return null;
+    var v = estimar(p, q);
+    return v !== null && isFinite(v) ? v : null;
+  }
+
   conectar();
   var watchQuotes = createDesktopWatchQuotes({
     symbols: simbolos,
@@ -667,9 +677,17 @@ function createDesktopWatchQuotes(options) {
     loadOlder: loadOlder,
     olderState: function (sym, tf) { var st = viejasEstado[sym + '|' + tf]; return st ? { loading: !!st.pidiendo, done: !!st.fin } : { loading: false, done: false }; },
     /* P&L: el de la posición lo da el MOTOR (p.pnl). Para posiciones sin ese dato
-       (o estimaciones del ticket) se devuelve null: no se inventa un número. */
+       (o estimaciones del ticket) se devuelve null: no se inventa un número.
+       El p.pnl del motor solo llega cuando cambia el libro (abrir/cerrar/modificar), así que
+       entre eventos se quedaba congelado mientras el precio se movía. Si el motor dio un P&L
+       válido, se recalcula con el precio vivo usando su misma regla (ver pnlVivo); si no se
+       puede (JPY, USD/xxx, sin cotización), se muestra el del motor como antes. */
     pnl: function (p, q) {
-      if (p && p.id !== undefined) return typeof p.pnl === 'number' ? p.pnl : null;   // posición real: P&L del motor
+      if (p && p.id !== undefined) {                                                  // posición real
+        if (typeof p.pnl !== 'number') return null;                                   // motor sin precio fresco: no se inventa
+        var viva = pnlVivo(p, q);
+        return viva !== null ? viva : p.pnl;
+      }
       return estimar(p, q);                                                           // ticket: estimación informativa
     }
   };
