@@ -70,7 +70,9 @@ class StrategyBookTests(TestCase):
         self.assertEqual(self.policy("revisor", action="approve", id=back.pk).status_code, 302)
         self.trade(action="close", id=remaining["id"])
         receipt = certification.read_cutoff(self.pool, 2).receipt
-        self.assertEqual([event.get("book", "A") for event in receipt["events"]], ["A", "A", "B", "B"])
+        expected = {ticket.key.hex: ticket.book for ticket in self.pool.instructions.all()}
+        self.assertEqual(len(expected), 4)
+        self.assertEqual({e["id"]: e.get("book", "A") for e in receipt["events"]}, expected)
         self.assertEqual(sum(ExecutionPosting.objects.values_list("units", flat=True)), 0)
         self.client.force_login(self.users["revisor"])
         self.assertContains(self.client.get(reverse("local_risk:books", args=[self.pool.pk])), "Mesa interna")
