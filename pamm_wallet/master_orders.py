@@ -28,9 +28,12 @@ def reserve(pool_id, actor, number, key, symbol, side, amount, retry):
         raise ValueError("El período ya no admite el envío de órdenes.")
     ticket = MasterInstruction.objects.filter(key=key).first()
     if ticket:
-        if (ticket.pool_id, ticket.period, ticket.actor_id, ticket.symbol, ticket.side, ticket.quantity) != (
-                pool.pk, number, actor.pk, symbol, side, amount):
+        if (ticket.pool_id, ticket.period, ticket.symbol, ticket.side, ticket.quantity) != (
+                pool.pk, number, symbol, side, amount):
             raise ValueError("Esta referencia ya identifica otra instrucción.")
+        if ticket.actor_id != actor.pk and not (ticket.actor_id is None and ticket.status == "filled" and
+                pool.instructions.filter(pk=ticket.pk, terminalfill__stopoutexecution__isnull=False).exists()):
+            raise ValueError("Esta referencia pertenece a otra instrucción.")
         return ticket, False
     if retry:
         raise ValueError("Solo se puede reintentar una instrucción existente.")

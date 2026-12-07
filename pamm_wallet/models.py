@@ -182,7 +182,7 @@ class MasterInstruction(models.Model):
     key = models.UUIDField(primary_key=True)
     pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="instructions")
     period = models.PositiveIntegerField()
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     adapter = models.TextField()
     symbol = models.CharField(max_length=80)
     side = models.CharField(max_length=4)
@@ -299,3 +299,25 @@ class PracticeOpening(models.Model):
 
     class Meta:
         unique_together = (("pool", "number"),)
+
+
+class StopOutPolicy(models.Model):
+    class Priority(models.TextChoices):
+        LOSS = "loss", "Mayor pérdida flotante primero"
+        MARGIN = "margin", "Mayor margen utilizado primero"
+
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="stopout_policies")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    saved_at = models.DateTimeField(auto_now_add=True)
+    enabled = models.BooleanField()
+    threshold = models.DecimalField(max_digits=7, decimal_places=2)
+    priority = models.CharField(max_length=8, choices=Priority.choices)
+
+
+class StopOutExecution(models.Model):
+    policy = models.ForeignKey(StopOutPolicy, on_delete=models.PROTECT)
+    fill = models.OneToOneField(TerminalFill, on_delete=models.PROTECT)
+    equity_before = models.DecimalField(max_digits=26, decimal_places=2)
+    equity_after = models.DecimalField(max_digits=26, decimal_places=2)
+    margin_before = models.DecimalField(max_digits=32, decimal_places=18)
+    margin_after = models.DecimalField(max_digits=32, decimal_places=18)
