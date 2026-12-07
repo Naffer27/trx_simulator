@@ -33,3 +33,8 @@ media/
 !.env.example
 *.sqlite3.backup*
 /test_*.txt
+
+# Private PAMM rehearsal state
+oanda-practice/
+instancia-pamm.json
+pamm-certificacion.json

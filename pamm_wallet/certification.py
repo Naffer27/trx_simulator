@@ -5,7 +5,8 @@ from decimal import Decimal
 from django.conf import settings
 from django.utils.module_loading import import_string
 
-from . import gold_valuation
+from . import gold_valuation, precision, allocation
+from .oanda_practice import ADAPTER as OANDA_PRACTICE
 from simulator.pamm_execution import PammReportError, PoolValuation, reconcile_provider_cutoff
 
 
@@ -48,6 +49,15 @@ def connect(pool):
 def read_cutoff(pool, number):
     venue = connect(pool)
     path = adapter_path(pool)
+    practice = path == OANDA_PRACTICE
+    mixed = practice and pool.practiceopening_set.filter(number=number).exists()
+    opening = pool.equity
+    if practice:
+        opening = venue.opening(number)
+        if mixed:
+            allocation.verified(pool, number, opening)
+        else:
+            precision.opening_for(pool, number, opening)
     try:
         prior = gold_valuation.prior_position(pool, number)
         position = None
@@ -56,7 +66,7 @@ def read_cutoff(pool, number):
         elif prior and Decimal(prior["ounces"]):
             raise PammReportError("Falta la valoración del oro pendiente del cierre anterior.")
         else:
-            valuation, costs, executions = reconcile_provider_cutoff(venue, pool.execution_account, number, pool.equity)
+            valuation, costs, executions = reconcile_provider_cutoff(venue, pool.execution_account, number, opening)
     except PammReportError as exc:
         raise ValueError(str(exc)) from None
     except Exception:
@@ -76,6 +86,13 @@ def read_cutoff(pool, number):
         "cost_usd": decimal_text(costs), "free_cash": decimal_text(valuation.withdrawable_cash),
         "equity": decimal_text(valuation.equity), "opening": decimal_text(pool.equity),
     }
+    if mixed:
+        first = venue.first_fill_time(number)
+        receipt["allocation"] = allocation.distribute(pool, number, valuation, opening, first)
+        receipt["label"] = "Extracto OANDA Practice · reparto según participación inicial"
+    elif practice:
+        receipt["treasury"] = precision.bridge(opening, valuation)
+        receipt["label"] = "Extracto OANDA Practice · Tesorería de pruebas"
     if position is not None:
         receipt["gold_position"] = position
     check_instructions(pool, number, receipt)
@@ -84,7 +101,11 @@ def read_cutoff(pool, number):
 
 def check_instructions(pool, number, receipt):
     reports = {event["id"]: event for event in receipt["events"]}
-    for ticket in pool.instructions.filter(period=number):
+    tickets = list(pool.instructions.filter(period=number))
+    if receipt["adapter"] == OANDA_PRACTICE and (
+            set(reports) != {t.key.hex for t in tickets} or any(t.status != "filled" for t in tickets)):
+        raise ValueError("El extracto y las ejecuciones del master deben coincidir.")
+    for ticket in tickets:
         event = reports.get(ticket.key.hex)
         if (ticket.adapter != receipt["adapter"] or not event or event["side"] != ticket.side
                 or event["symbol"] != ticket.symbol or event["requested"] != decimal_text(ticket.quantity)
