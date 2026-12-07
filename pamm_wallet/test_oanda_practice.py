@@ -353,6 +353,16 @@ class PracticeCloseTests(TestCase):
         self.assertEqual(F(fourth["holders"][0]["opening_exact"]), F(prior["client_end"]) - 500)
         self.assertEqual(D(fourth["reserve"]), 500)
 
+    def test_fee_only_cutoff_cannot_spend_unfunded_provider_profit(self):
+        self.replay("solo-inversor")
+        self.post("operador", "ops", action="practice_policy", period=3, policy="solo-inversor")
+        self.api.loss = D("10000")
+        self.execute(3)
+        self.post("operador", "venue_rehearsal", 400, action="prepare", period=3, revision=1)
+        self.assertFalse(self.pool.periods.filter(number=3).exists())
+        self.pool.refresh_from_db()
+        self.assertEqual(self.pool.next_period, 3)
+
     def test_practice_partial_redemption_and_local_reserve_limit(self):
         self.replay("solo-inversor")
         a = self.users["inversor-a"]

@@ -205,7 +205,9 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
         raise ValueError("El cierre requiere el extracto de las órdenes registradas por el proveedor ficticio.")
     gross, free_cash = valuation.equity, valuation.withdrawable_cash
     if certified and "allocation" in certified.receipt:
-        gross = free_cash = Decimal(certified.receipt["allocation"]["client_posted"])
+        allocation_receipt = certified.receipt["allocation"]
+        gross = Decimal(allocation_receipt["client_posted"])
+        free_cash = min(gross, Decimal(allocation_receipt["reserve"]))
     if certified and "treasury" in certified.receipt:
         require_empty_pool(pool, number)
         # The Practice balance belongs to treasury. No customer capital backs this statement.
