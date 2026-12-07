@@ -99,3 +99,21 @@ bash run_interrupt_trial.sh --reviewer revisor
 Si hay varios borradores, añade `--fund "Atlas FX"`. Para repetir una ejecución concreta, conserva `--period N --revision R` con los valores del borrador. Una ejecución que apunta a una versión ya firmada muestra su estado y termina.
 
 La herramienta respalda la base y el perfil antes del corte. Abre un proceso independiente con el usuario de pruebas, lo detiene entre la escritura de la segunda firma y el commit, y compara el estado contable desde una conexión nueva. Después aprueba el mismo borrador, reenvía la aprobación y comprueba abonos, firmas, unidades, billeteras y registros de pagos. El informe y el respaldo quedan juntos en un subdirectorio privado de la instancia.
+
+### OANDA Practice y los dos primeros cierres
+
+La reproducción usa una cuenta ficticia, una base temporal y el flujo de firmas de Ops. Ejecuta desde la raíz del repositorio:
+
+```bash
+python -m django test pamm_wallet.test_oanda_practice --settings=pamm_wallet.settings
+```
+
+El primer cierre conserva en Tesorería el saldo de 100.000 USD menos 0,0003 USD de pérdida. En el segundo, un miembro aporta 1.000 USD desde su billetera antes de la compra mínima de EUR/USD. El aporte permanece en la reserva del PAMM. Ops elige **a prorrata** o **solo inversor** antes del aporte y la regla se fija al emitir las unidades. El recibo de cada titular conserva su fracción de centavo. La prueba reproduce ambas opciones, la pérdida de confirmación de las órdenes, la revisión de un extracto cambiado y el reenvío de la segunda firma.
+
+Para una cuenta demo reservada, asigna su identificador a `pamm_wallet.oanda_practice.venue.PracticeVenue` en el `pamm-certificacion.json` del portal privado. El fondo debe usar ese identificador como cuenta de ejecución. Para el segundo cierre, vincula la billetera de pruebas al fondo, selecciona la modalidad en Ops y confirma el aporte desde Mi inversión. Con el número del fondo y el período abierto, el siguiente comando **envía una compra demo y cierra ese mismo trade**. Solicita el token con entrada oculta.
+
+```bash
+python -m pamm_wallet.oanda_practice --portal "$PORTAL_PRIVADO" --pool "$FONDO" --period "$PERIODO"
+```
+
+El diario y los extractos quedan dentro del directorio privado del portal. Reanuda con el mismo fondo y período si se pierde un acuse. Una vez conciliado el extracto, el operador prepara el cierre y otro usuario autorizado lo confirma en Ops. Este recorrido cubre una cuenta plana de Tesorería y el primer aporte individual. Los períodos posteriores con varios inversores o posiciones abiertas requieren su propia conciliación.

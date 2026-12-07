@@ -237,3 +237,37 @@ class TerminalFill(models.Model):
     price = models.DecimalField(max_digits=20, decimal_places=8)
     realized = models.DecimalField(max_digits=20, decimal_places=2)
     executed_at = models.DateTimeField(auto_now_add=True)
+
+
+class TreasuryStatement(models.Model):
+    """One exact external result posted atomically with the second signature."""
+    period = models.OneToOneField(Period, on_delete=models.PROTECT, related_name="treasury_entry")
+    source = models.CharField(max_length=180, unique=True)
+    opening = models.DecimalField(max_digits=24, decimal_places=8)
+    closing = models.DecimalField(max_digits=24, decimal_places=8)
+    pnl = models.DecimalField(max_digits=24, decimal_places=8)
+    posted = models.DecimalField(max_digits=18, decimal_places=2)
+    residual = models.DecimalField(max_digits=12, decimal_places=8)
+
+
+class PracticeRule(models.Model):
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    policy = models.CharField(max_length=20)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    selected_at = models.DateTimeField()
+
+    class Meta:
+        unique_together = (("pool", "number"),)
+
+
+class PracticeOpening(models.Model):
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    movement = models.OneToOneField(Movement, on_delete=models.PROTECT)
+    prior = models.ForeignKey(TreasuryStatement, on_delete=models.PROTECT)
+    policy = models.CharField(max_length=20)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = (("pool", "number"),)

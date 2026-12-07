@@ -1,0 +1,5 @@
+{% load pamm_demo %}<dl class="details">
+<dt>Resultado del extracto OANDA</dt><dd>{{ prec.exact_result|pamm_number:4 }} USD</dd>
+<dt>Patrimonio exacto del proveedor</dt><dd>{{ prec.provider_equity|pamm_number:4 }} USD</dd>
+<dt>Resultado contabilizado en centavos</dt><dd>{{ prec.cent_result|usd }}</dd>
+<dt>Diferencia de redondeo acumulada</dt><dd>{{ prec.residual|pamm_number:4 }} USD</dd></dl>

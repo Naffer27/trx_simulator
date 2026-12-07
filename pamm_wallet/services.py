@@ -14,9 +14,11 @@ from simulator.models import BrokerLedger, PammSuccessFee, Wallet, WalletTransac
 from simulator.pamm_execution import PoolValuation
 from simulator.permission_levels import is_ops_admin
 from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet
-from . import certification, gold_valuation, redemption_pricing, watermarks
+from . import allocation, certification, gold_valuation, redemption_pricing, watermarks
 from .gold_settlement import open_statement
-from .models import Lot, Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
+from .precision import require_empty_pool
+from .models import TreasuryStatement, Lot, Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
+from .oanda_practice import ADAPTER as OANDA_PRACTICE
 from .settlement import split_commission, statement
 
 
@@ -78,6 +80,8 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
             raise ValueError("Esta referencia ya identifica un aporte con otras condiciones.")
         return existing
     require_open(pool, number)
+    opening = (allocation.first_subscription(pool, number, kind)
+               if certification.adapter_path(pool) == OANDA_PRACTICE else None)
     quote = None
     if kind == "rescate":
         if amount > 100 or not pool.lots.filter(wallet=wallet).exists():
@@ -105,6 +109,8 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
         m.entry = debit_wallet(wallet.pk, amount, WalletTransaction.TX_TRANSFER_OUT,
                                note=f"Reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
         m.save(update_fields=["entry"])
+        if opening:
+            allocation.issue(pool, m, *opening)
     return m
 
 
@@ -116,6 +122,8 @@ def cancel_movement(pool_id, actor, movement_id):
         return m
     if m.redemption_quote:
         raise ValueError("El rescate ya tiene un precio fijado y es definitivo.")
+    if m.settled:
+        raise ValueError("Este movimiento ya se liquidó.")
     require_open(pool, m.period)
     if m.kind == "aporte":
         m.reversal = credit_wallet(m.wallet_id, m.value, WalletTransaction.TX_TRANSFER_IN,
@@ -187,6 +195,12 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
                      or book.filter(completed_at__isnull=False).count() != 2):
         raise ValueError("El cierre requiere el extracto de las órdenes registradas por el proveedor ficticio.")
     gross, free_cash = valuation.equity, valuation.withdrawable_cash
+    if certified and "allocation" in certified.receipt:
+        gross = free_cash = Decimal(certified.receipt["allocation"]["client_posted"])
+    if certified and "treasury" in certified.receipt:
+        require_empty_pool(pool, number)
+        # The Practice balance belongs to treasury. No customer capital backs this statement.
+        gross, free_cash = pool.equity, Decimal(0)
     gross, free_cash = money(gross, zero=True), money(free_cash, zero=True)
     if free_cash > gross:
         raise ValueError("El efectivo libre del ensayo supera el patrimonio.")
@@ -207,7 +221,7 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
     stale = pool.periods.filter(approved_at__isnull=False, valued_at__gt=valuation.as_of).exists()
     if reused or stale:
         raise ValueError("La valoración ya fue usada o es anterior al último cierre.")
-    if not pool.movements.filter(period=number, cancelled=False).exists() and not pool.lots.exists():
+    if not (certified and "treasury" in certified.receipt) and not pool.movements.filter(period=number, cancelled=False).exists() and not pool.lots.exists():
         raise ValueError("Primero registra un aporte.")
     report = cutoff_statement(pool, number, gross, free_cash, pending(pool, number), certified.receipt if certified else {})
     return Period.objects.create(pool=pool, number=number, revision=revision, gross=gross, free_cash=free_cash,
@@ -316,6 +330,11 @@ def _post_approval(pool_id, actor, number, revision, checked):
             raise ValueError("El libro y el saldo de una billetera no cuadran. Se ha detenido el cierre.")
     pool.next_period += 1
     pool.save(update_fields=["equity", "next_period"])
+    if checked and "treasury" in checked:
+        require_empty_pool(pool, number)
+        t = checked["treasury"]
+        TreasuryStatement.objects.create(period=period, opening=t["opening_exact"], closing=t["provider_equity"],
+            pnl=t["exact_result"], posted=t["cent_result"], residual=t["residual"], source=checked["source_reference"])
     period.approved_by, period.approved_at = actor, timezone.now()
     period.save(update_fields=["approved_by", "approved_at", "fee_entry", "broker_fee_entry"])
     return period

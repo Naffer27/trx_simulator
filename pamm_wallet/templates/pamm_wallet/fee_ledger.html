@@ -6,4 +6,9 @@
 <td>{{ e.master|usd }}{% if e.period.fee_entry_id %} · Movimiento #{{ e.period.fee_entry_id }}{% endif %}</td>
 <td>{{ e.broker|usd }}{% if e.period.broker_fee_entry_id %} · Asiento #{{ e.period.broker_fee_entry_id }}{% endif %}</td>
 <td>{{ e.difference|usd }}</td></tr>{% empty %}<tr><td colspan="5">Todavía no hay cierres firmados.</td></tr>{% endfor %}</tbody></table></div></section>
+{% for e in entries %}{% if e.period.fictitious_execution.allocation %}<section class="card"><h2>Asiento de reparto · período {{ e.period.number }}</h2>{% include "pamm_wallet/practice_split.html" with a=e.period.fictitious_execution.allocation %}</section>{% endif %}{% if e.period.treasury_entry %}<section class="card"><h2>Libro de tesorería · período {{ e.period.number }}</h2><dl class="details">
+<dt>Resultado exacto de OANDA</dt><dd>{{ e.period.treasury_entry.pnl|pamm_number:4 }} USD</dd>
+<dt>Patrimonio exacto de tesorería</dt><dd>{{ e.period.treasury_entry.closing|pamm_number:4 }} USD</dd>
+<dt>Resultado a centavos</dt><dd>{{ e.period.treasury_entry.posted|usd }}</dd>
+<dt>Residuo acumulado</dt><dd>{{ e.period.treasury_entry.residual|pamm_number:4 }} USD</dd></dl></section>{% endif %}{% endfor %}
 <a href="{% url 'ops' pool.pk %}">Volver al historial de Ops</a>{% endblock %}

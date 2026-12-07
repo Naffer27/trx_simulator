@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from simulator.models import PammSuccessFee, Wallet
 from simulator.pamm_demo import OPENING_NAV
 from simulator.wallet_ledger import InsufficientFunds
+from .oanda_practice import ADAPTER as OANDA_PRACTICE
 from . import certification, master_orders, outage_venue, services, watermarks
 from .fictitious_venue import SCENARIOS
 from .venue_rehearsal import rehearse
@@ -63,6 +64,9 @@ def dashboard(request, page="explorar", pool_id=None):
                 else:
                     master_orders.instruct(pool, actor, int(request.POST["period"]), request.POST["key"],
                                            request.POST["symbol"].strip(), request.POST["side"], request.POST["quantity"])
+            elif page == "ops" and action == "practice_policy":
+                from .allocation import select_rule
+                select_rule(pool, actor, int(request.POST["period"]), request.POST["policy"])
             elif page == "ops" and action == "prepare":
                 services.prepare(pool.pk, actor, int(request.POST["period"]), request.POST["gross"],
                                  request.POST["free_cash"], revision=int(request.POST.get("revision", 1)))
@@ -108,6 +112,11 @@ def dashboard(request, page="explorar", pool_id=None):
                     if str(wallet.pk) in book.get("investors", {})]
         context.update(investor_hwm=watermarks.investor_method(pool), investor_receipts=receipts,
                        investor_peak=peak, recovery=max(0, peak - units * nav))
+        context["practice_receipts"] = []
+        for n, cut in pool.periods.filter(approved_at__isnull=False).order_by("-number").values_list("number", "fictitious_execution"):
+            part = cut.get("allocation", {})
+            if part.get("wallet_id") == wallet.pk:
+                context["practice_receipts"].append((n, part["client_display"], part["ownership_pct"], part["client_posted"]))
         context.update(wallet=wallet, value=value, units=units, key=uuid4(),
                        movements=pool.movements.filter(wallet=wallet).select_related("fee_version").order_by("-pk"),
                        entries=wallet.transactions.order_by("-pk"))
@@ -122,6 +131,11 @@ def dashboard(request, page="explorar", pool_id=None):
                               .select_related("prepared_by", "approved_by").order_by("-number"))
         context["fee"] = sum((Decimal(p.statement.get("master_fee", p.statement["fee"])) for p in context["periods"]), Decimal("0.00"))
     if page == "ops":
+        if certification.adapter_path(pool) == OANDA_PRACTICE:
+            from .models import PracticeOpening, PracticeRule
+            context["practice_config"] = True
+            context["practice_fixed"] = PracticeOpening.objects.filter(pool=pool, number=pool.next_period).exists()
+            context["practice_rule"] = PracticeRule.objects.filter(pool=pool, number=pool.next_period).first()
         displayed = list(context["periods"])
         if draft:
             displayed.append(draft)

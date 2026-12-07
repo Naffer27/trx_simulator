@@ -1,5 +1,11 @@
 {% extends "pamm_wallet/base.html" %}{% load pamm_portal pamm_demo l10n %}{% block content %}
-{% if is_ops and page == "ops" %}{% include "pamm_wallet/ops_nav.html" %}{% endif %}
+{% if is_ops and page == "ops" %}{% include "pamm_wallet/ops_nav.html" %}{% if practice_config %}<section class="card"><h2>Participación de Tesorería</h2>
+<p>Período {{ pool.next_period }}{% if practice_rule %} · {{ practice_rule.policy }}{% endif %}</p>
+{% if practice_fixed %}<p>Participación fijada para este período.</p>{% else %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="practice_policy">
+<input type="hidden" name="period" value="{{ pool.next_period }}"><label>Reparto de la operación
+<select name="policy" required><option value="">Elige la modalidad</option><option value="prorrata" {% if practice_rule.policy == "prorrata" %}selected{% endif %}>Tesorería e inversor a prorrata</option>
+<option value="solo-inversor" {% if practice_rule.policy == "solo-inversor" %}selected{% endif %}>Solo inversor · Tesorería facilita margen</option></select></label><button>Guardar modalidad</button></form>{% endif %}</section>{% endif %}{% endif %}
 <div class="heading"><p class="over">Período {{ pool.next_period }} · Liquidez A-Book pendiente</p><h1>{{ pool.name }}</h1></div>
 {% if error %}<p class="result" role="alert">{{ error }}</p>{% endif %}
 {% if page == 'explorar' %}
@@ -9,6 +15,7 @@
 {% if investor_hwm %}<section class="card"><h2>Mi máximo en {{ pool.name }}</h2><dl class="details">
 <dt>Máximo único por inversor</dt><dd>{{ investor_peak|usd }}</dd>
 <dt>Falta por recuperar al último cierre</dt><dd>{{ recovery|usd }}</dd></dl></section>{% endif %}
+{% for n,delta,share,capital in practice_receipts %}<section class="card"><h2>Mi resultado de OANDA · período {{ n }}</h2><p>Participación {{ share }} %</p><p>Resultado del período {{ delta }} USD</p><p>Capital bruto a centavos {{ capital|usd }}</p></section>{% endfor %}
 {% if investor_receipts %}<section class="card"><h2>Mis comisiones por cierre</h2>
 {% for number,receipt in investor_receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ number }} · Comisión {{ receipt.fee|usd }}</summary>
 {% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}</details>{% endfor %}</section>{% endif %}
@@ -45,6 +52,7 @@
       <dt>Rescates</dt><dd>{{ draft.statement.withdrawals|usd }}</dd>
       <dt>Fondo final</dt><dd>{{ draft.statement.equity|usd }}</dd>
     </dl>
+    {% if draft.fictitious_execution.allocation %}{% include "pamm_wallet/practice_split.html" with a=draft.fictitious_execution.allocation %}{% endif %}{% if draft.fictitious_execution.treasury %}{% include "pamm_wallet/source_precision.html" with prec=draft.fictitious_execution.treasury %}{% endif %}
     {% if draft.statement.investors %}<details><summary>Revisar el máximo y las comisiones por inversor</summary>
     {% for name,wallet,receipt in draft.investor_receipts %}<p>{{ name }} · Billetera #{{ wallet }}</p>{% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}{% endfor %}</details>{% endif %}
     {% include "pamm_wallet/gold_details.html" with position=draft.fictitious_execution.gold_position report=draft.statement %}
@@ -96,6 +104,6 @@
 {% endif %}
 <section class="card"><h2>Historial de cierres</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Versión</th>{% if is_ops %}<th>Preparó</th><th>Segunda firma</th>{% endif %}<th>Patrimonio bruto</th><th>Aportes</th><th>Rescates</th><th>Comisión</th><th>Fondo final</th></tr></thead>
 <tbody>{% for p in periods %}<tr><td>{{ p.number }}</td><td>{{ p.revision }}</td>{% if is_ops %}<td>{{ p.prepared_by.username }}</td><td>{{ p.approved_by.username }}</td>{% endif %}<td>{{ p.gross|usd }}</td><td>{{ p.statement.deposits|usd }}</td><td>{{ p.statement.withdrawals|usd }}</td><td>{{ p.statement.fee|usd }}{% if is_ops and p.statement.investors %}<details><summary>Comisiones por inversor</summary>
-{% for name,wallet,receipt in p.investor_receipts %}<p><strong>{{ name }} · Billetera #{{ wallet }}</strong></p>{% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}{% endfor %}</details>{% endif %}{% if p.statement.contract and is_ops %}<details><summary>Reparto</summary>Master {{ p.statement.master_fee|usd }} · Broker {{ p.statement.broker_fee|usd }} · Contrato #{{ p.statement.contract }}</details>{% endif %}</td><td>{{ p.statement.equity|usd }}</td></tr>{% if p.fictitious_execution.gold_position %}<tr><td colspan="{% if is_ops %}9{% else %}7{% endif %}"><details><summary>Ver valoración de oro del período {{ p.number }}</summary>
+{% for name,wallet,receipt in p.investor_receipts %}<p><strong>{{ name }} · Billetera #{{ wallet }}</strong></p>{% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}{% endfor %}</details>{% endif %}{% if p.statement.contract and is_ops %}<details><summary>Reparto</summary>Master {{ p.statement.master_fee|usd }} · Broker {{ p.statement.broker_fee|usd }} · Contrato #{{ p.statement.contract }}</details>{% endif %}</td><td>{{ p.statement.equity|usd }}</td></tr>{% if is_ops and p.fictitious_execution.allocation %}<tr><td colspan="9">{% include "pamm_wallet/practice_split.html" with a=p.fictitious_execution.allocation %}</td></tr>{% endif %}{% if is_ops and p.fictitious_execution.treasury %}<tr><td colspan="9">{% include "pamm_wallet/source_precision.html" with prec=p.fictitious_execution.treasury %}</td></tr>{% endif %}{% if p.fictitious_execution.gold_position %}<tr><td colspan="{% if is_ops %}9{% else %}7{% endif %}"><details><summary>Ver valoración de oro del período {{ p.number }}</summary>
 {% include "pamm_wallet/gold_details.html" with position=p.fictitious_execution.gold_position report=p.statement %}
 </details></td></tr>{% endif %}{% endfor %}</tbody></table></div></section>{% endif %}{% endblock %}
