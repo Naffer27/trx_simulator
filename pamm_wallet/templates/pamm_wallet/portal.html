@@ -33,6 +33,11 @@
 <button>{% if page == "deposit" %}Confirmar depósito ficticio{% else %}Solicitar retiro ficticio{% endif %}</button></form></section>
 <section class="card"><h2>{% if page == "deposit" %}Mis depósitos{% else %}Mis retiros{% endif %}</h2>
 {% for item in receipts %}{% if item.deposit_id %}<p>#{{ item.deposit_id }} · {{ item.deposit.amount_usd|usd }} · Acreditado</p>
-{% else %}<p>#{{ item.withdrawal_id }} · {{ item.withdrawal.amount_usd|usd }} · Comisión {{ item.withdrawal.fee_amount|usd }} · Neto {{ item.withdrawal.net_amount|usd }} · {% if item.withdrawal.status == 'completed' %}Completado{% elif item.withdrawal.first_approved_by_id %}Pendiente de segunda firma{% else %}Pendiente de primera firma{% endif %}</p>{% endif %}
+{% else %}{% with wr=item.withdrawal %}
+{% if wr.status == 'rejected' or wr.status == 'failed' %}
+<p>#{{ wr.pk }} · {% if wr.status == 'rejected' or wr.np_payout_status|lower == 'rejected' %}Rechazado{% else %}Fallido{% endif %} · Reintegro a tu billetera de {{ wr.amount_usd|usd }}</p>
+{% else %}
+<p>#{{ wr.pk }} · {{ wr.amount_usd|usd }} · Comisión {{ wr.fee_amount|usd }} · Neto {{ wr.net_amount|usd }} · {% if wr.status == 'completed' %}Completado{% elif wr.status == 'processing' %}En proceso de pago{% elif wr.status == 'approved' %}Aprobado{% elif wr.first_approved_by_id %}Pendiente de segunda firma{% else %}Pendiente de primera firma{% endif %}</p>
+{% endif %}{% endwith %}{% endif %}
 {% empty %}<p>Sin solicitudes.</p>{% endfor %}<a href="{% url 'home' %}#fondos">Volver a mis fondos</a></section>
 {% endif %}{% endblock %}

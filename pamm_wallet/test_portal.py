@@ -130,6 +130,21 @@ class PortalFlowTests(TestCase):
             self.assertEqual(wallet.transactions.filter(tx_type=WalletTransaction.TX_WITHDRAW).count(), 1)
             outbound.assert_not_called()
 
+    def test_history_displays_the_gross_refund_for_a_signed_rejection(self):
+        investor = self.people["inversor-a"]
+        withdrawal = WithdrawalRequest.objects.create(
+            user=investor, amount_usd=100, fee_amount=Decimal("1.50"), net_amount=Decimal("98.50"),
+            status=WithdrawalRequest.STATUS_FAILED, np_payout_status="rejected",
+            first_approved_by=self.people["operador"], second_approved_by=self.people["revisor"],
+        )
+        TrialPayment.objects.create(key=uuid4(), withdrawal=withdrawal)
+        receipt = f"#{withdrawal.pk} · Rechazado · Reintegro a tu billetera de $100,00"
+        response = self.browser("inversor-a").get(reverse("withdraw"))
+        self.assertContains(response, receipt, count=1)
+        self.assertNotContains(response, "Pendiente de segunda firma")
+        self.assertNotContains(response, "Neto $98,50")
+        self.assertNotContains(self.browser("inversor-b").get(reverse("withdraw")), receipt)
+
     def test_staff_navigation_and_fictitious_close_from_ops(self):
         maker = self.browser("operador")
         checker = self.browser("revisor")
