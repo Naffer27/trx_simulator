@@ -89,6 +89,9 @@ def read_cutoff(pool, number):
         "cost_usd": decimal_text(costs), "free_cash": decimal_text(valuation.withdrawable_cash),
         "equity": decimal_text(valuation.equity), "opening": decimal_text(pool.equity),
     }
+    if practice and pool.movements.filter(period=number, kind="rescate", cancelled=False,
+                                         accepted_at__gt=valuation.as_of).exists():
+        raise ValueError("El extracto es anterior a la solicitud de rescate.")
     if continued:
         receipt["allocation"] = practice_carry.split(pool, number, valuation, opening, venue.first_fill_time(number))
         receipt["label"] = "Extracto OANDA Practice · reparto por titular"

@@ -81,7 +81,7 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
         return existing
     require_open(pool, number)
     opening = (allocation.first_subscription(pool, number, kind)
-               if certification.adapter_path(pool) == OANDA_PRACTICE else None)
+               if kind == "aporte" and certification.adapter_path(pool) == OANDA_PRACTICE else None)
     quote = None
     if kind == "rescate":
         if amount > 100 or not pool.lots.filter(wallet=wallet).exists():
@@ -92,6 +92,12 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
         mode = policy.mode if policy else RedemptionPolicy.Mode.CLOSE
         if mode != redemption_mode:
             raise ValueError("Cambió la modalidad de rescate. Actualiza la página y revisa las condiciones.")
+        if certification.adapter_path(pool) == OANDA_PRACTICE:
+            from .oanda_practice.venue import statement_path
+            if mode != RedemptionPolicy.Mode.CLOSE:
+                raise ValueError("OANDA Practice admite rescates al cierre. Falta una cotización certificada al solicitar.")
+            if statement_path(pool.execution_account, number).exists():
+                raise ValueError("El extracto de este período ya está emitido. Solicita el rescate en el siguiente.")
         if mode == RedemptionPolicy.Mode.REQUEST:
             quote = redemption_pricing.capture(pool, number, wallet.pk, amount, policy)
     elif kind != "aporte":
@@ -104,7 +110,7 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
         raise ValueError("La comisión de éxito cambió. Revisa la tarifa antes de confirmar el aporte.")
     m = Movement.objects.create(pool=pool, wallet=wallet, period=number, key=key, kind=kind, value=amount,
                                 fee_version=version, redemption_quote=quote,
-                                accepted_at=accepted_at if kind == "aporte" or quote else None)
+                                accepted_at=accepted_at if kind == "aporte" or quote or certification.adapter_path(pool) == OANDA_PRACTICE else None)
     if kind == "aporte":
         m.entry = debit_wallet(wallet.pk, amount, WalletTransaction.TX_TRANSFER_OUT,
                                note=f"Reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
@@ -150,6 +156,9 @@ def cutoff_statement(pool, number, gross, free_cash, movements, receipt):
         report = calculate(pool, gross, free_cash, movements)
     if report.get("hwm_method") == "investor":
         watermarks.investor_receipts(pool, report)
+    if receipt.get("adapter") == OANDA_PRACTICE and "allocation" in receipt and report["payouts"]:
+        from . import practice_carry
+        report["practice_settlement"] = practice_carry.redemption_receipt(receipt["allocation"], report)
     return split_commission(report, pool, number)
 
 

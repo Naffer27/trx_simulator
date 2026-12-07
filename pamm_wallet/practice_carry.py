@@ -31,6 +31,35 @@ def issue(pool, movement, previous):
     check(reconcile_wallet(movement.wallet_id)["ok"], "El aporte no concilia con la billetera.")
 
 
+def closing_balances(receipt, book):
+    """Subtract cash actually posted. Keep a fully exited holder's sub-cent residual off risk."""
+    capital = {row["wallet_id"]: Fraction(row["client_end"]) for row in holders(receipt)}
+    inactive = {int(wallet): Fraction(value) for wallet, value in receipt.get("inactive_residuals", {}).items()}
+    quantities = defaultdict(Fraction)
+    for lot in book["lots"]:
+        wallet = lot["wallet"]
+        capital[wallet] -= Fraction(lot["fee"]) + Fraction(lot["redeemed"])
+        quantities[wallet] += Fraction(lot["units"])
+    for wallet in list(quantities):
+        if not quantities[wallet]:
+            residual = capital.pop(wallet)
+            check(abs(residual) < Fraction(1, 100), "La liquidación a centavos requiere conciliación por titular.")
+            if residual:
+                inactive[wallet] = inactive.get(wallet, Fraction()) + residual
+            del quantities[wallet]
+    reserve = Fraction(receipt["reserve"]) - Fraction(book["fee"]) - Fraction(book["withdrawals"])
+    check(sum(capital.values()) + sum(inactive.values()) + Fraction(receipt["treasury_end"])
+          == Fraction(receipt["provider_closing"]) + reserve, "No cuadra la salida con la reserva del portal.")
+    return capital, quantities, reserve, inactive
+
+
+def redemption_receipt(receipt, book):
+    _, _, reserve, inactive = closing_balances(receipt, book)
+    check(reserve >= 0, "La reserva disponible en el portal no cubre los rescates y la comisión.")
+    return dict(reserve_after=format(cents(reserve), ".2f"),
+                inactive_residuals={str(w): str(v) for w, v in inactive.items() if v})
+
+
 def opening(pool, number, external):
     previous = prior_statement(pool, number)
     check(previous is not None, "Falta el reparto firmado anterior.")
@@ -41,19 +70,16 @@ def opening(pool, number, external):
     book = previous.statement
     check(cut["account"] == pool.execution_account and Decimal(rec["provider_closing"]) == external,
           "La apertura de OANDA no coincide con el último extracto firmado.")
-    fees = defaultdict(Fraction)
-    quantities = defaultdict(Fraction)
-    for lot in book["lots"]:
-        fees[lot["wallet"]] += Fraction(lot["fee"])
-        quantities[lot["wallet"]] += Fraction(lot["units"])
-    clients = {row["wallet_id"]: Fraction(row["client_end"]) - fees[row["wallet_id"]] for row in holders(rec)}
+    clients, quantities, reserve, inactive = closing_balances(rec, book)
     treasury = Fraction(rec["treasury_end"])
-    reserve = Fraction(rec["reserve"]) - sum(fees.values())
-    check(sum(clients.values()) + treasury == Fraction(external) + reserve, "No cuadra el reparto inicial.")
     entries = []
     funded = Decimal(0)
     nav = Fraction(book["nav"])
     for m in pool.movements.filter(period=number, cancelled=False).select_related("entry").order_by("pk"):
+        if m.kind == "rescate":
+            check(not m.settled and not m.redemption_quote and not m.entry_id and m.accepted_at,
+                  "El rescate de OANDA debe estar pendiente de valoración al cierre.")
+            continue
         check(m.kind == "aporte" and m.settled and m.accepted_at and m.entry_id and not m.reversal_id and
               m.entry.wallet_id == m.wallet_id and m.entry.amount == -m.value and reconcile_wallet(m.wallet_id)["ok"],
               "Hay un movimiento sin conciliar en la apertura de OANDA.")
@@ -68,11 +94,11 @@ def opening(pool, number, external):
         names[lot.wallet_id] = lot.wallet.user.username
     check(actual == quantities and set(actual) == set(clients) and all(v > 0 for v in clients.values()) and
           pool.equity == Decimal(book["equity"]) + funded, "Las unidades o el capital de apertura cambiaron.")
-    return clients, names, treasury, reserve + Fraction(funded), entries, rule
+    return clients, names, treasury, reserve + Fraction(funded), entries, rule, inactive
 
 
 def split(pool, number, raw, external, first_fill):
-    clients, names, treasury, reserve, entries, rule = opening(pool, number, external)
+    clients, names, treasury, reserve, entries, rule, inactive = opening(pool, number, external)
     check(all(when <= first_fill for _, when in entries) and rule.selected_at <= first_fill <= raw.as_of and
           raw.equity == raw.withdrawable_cash and raw.cash_on_hold == 0,
           "El aporte y la modalidad deben preceder a la ejecución y la cuenta debe estar plana.")
@@ -93,10 +119,13 @@ def split(pool, number, raw, external, first_fill):
     treasury_pnl = change - investor_result
     treasury_end = treasury + treasury_pnl
     gross = total + investor_result
-    check(treasury_end >= 0 and gross + treasury_end == Fraction(raw.equity) + reserve,
+    check(treasury_end >= 0 and gross + sum(inactive.values()) + treasury_end == Fraction(raw.equity) + reserve,
           "El cierre no concilia con OANDA y las reservas.")
-    return dict(mode=rule.policy, holders=rows, opening_entries=[pk for pk, _ in entries],
+    receipt = dict(mode=rule.policy, holders=rows, opening_entries=[pk for pk, _ in entries],
                 reserve=format(cents(reserve), ".2f"), provider_closing=str(raw.equity), provider_result=str(raw.equity-external),
                 client_posted=format(cents(gross), ".2f"), treasury_opening=str(treasury),
                 prior_residual=exact_display(treasury - Fraction(cents(treasury))),
                 treasury_pnl=str(treasury_pnl), treasury_display=exact_display(treasury_pnl), treasury_end=str(treasury_end))
+    if inactive:
+        receipt["inactive_residuals"] = {str(w): str(v) for w, v in inactive.items() if v}
+    return receipt

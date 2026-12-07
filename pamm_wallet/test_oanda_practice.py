@@ -281,6 +281,90 @@ class PracticeCloseTests(TestCase):
         self.assertEqual(F(continued["treasury_pnl"]), 0)
         self.assertEqual(sum(F(r["client_pnl"]) for r in continued["holders"]), F("0.12"))
 
+    def test_redeem_in_practice_and_withdraw_once(self):
+        from .payments import sign_withdrawal
+        from simulator.models import PayoutAttempt
+        from simulator.wallet_ledger import reconcile_wallet
+        self.replay("prorrata")
+        b = self.users["inversor-b"]
+        self.pool.members.add(b.wallet)
+        deposit = uuid4()
+        for _ in range(2):
+            submit(b, "deposit", 500, deposit)
+        self.post("operador", "ops", action="practice_policy", period=3, policy="prorrata")
+        self.post("inversor-b", "inversion", action="request", period=3, kind="aporte",
+                  value="500", key=str(uuid4()), fee_version=0)
+        redeem = dict(action="request", period=3, kind="rescate", value="100", key=str(uuid4()))
+        for _ in range(2):
+            self.post("inversor-b", "inversion", **redeem)
+        self.execute(3)
+        self.post("inversor-a", "inversion", 400, **dict(redeem, key=str(uuid4())))
+        self.post("operador", "venue_rehearsal", action="prepare", period=3, revision=1)
+        self.approval("operador", 3, 403)
+        self.approval("revisor", 3)
+        self.approval("revisor", 3)
+        p = self.pool.periods.get(number=3)
+        exit_row = self.pool.movements.get(period=3, kind="rescate")
+        self.assertEqual(exit_row.entry.amount, 500)
+        self.assertFalse(self.pool.lots.filter(wallet=b.wallet).exists())
+        details = p.statement["practice_settlement"]
+        self.assertEqual(D(details["reserve_after"]), 1000)
+        residual = F(details["inactive_residuals"][str(b.wallet.pk)])
+        holder = next(r for r in p.fictitious_execution["allocation"]["holders"] if r["holder"] == b.username)
+        self.assertEqual(residual, F(holder["client_end"]) - 500)
+        attempt_key = uuid4()
+        for _ in range(2):
+            withdrawal = submit(b, "withdraw", 500, attempt_key).withdrawal
+        sign_withdrawal(self.users["operador"], withdrawal.pk, "first")
+        for _ in range(2):
+            sign_withdrawal(self.users["revisor"], withdrawal.pk, "second")
+        withdrawal.refresh_from_db()
+        self.assertEqual(withdrawal.status, withdrawal.STATUS_COMPLETED)
+        self.assertEqual(PayoutAttempt.objects.get(withdrawal_request=withdrawal).confirmed_amount, withdrawal.net_amount)
+        self.assertEqual(withdrawal.fee_amount + withdrawal.net_amount, 500)
+        b.wallet.refresh_from_db()
+        self.assertEqual(b.wallet.available_balance, 0)
+        self.assertTrue(reconcile_wallet(b.wallet.pk)["ok"])
+        self.post("operador", "ops", action="practice_policy", period=4, policy="prorrata")
+        self.execute(4)
+        self.post("operador", "venue_rehearsal", action="prepare", period=4, revision=1)
+        self.approval("revisor", 4)
+        split = self.pool.periods.get(number=4).fictitious_execution["allocation"]
+        self.assertEqual([r["holder"] for r in split["holders"]], ["inversor-a"])
+        self.assertEqual(F(split["inactive_residuals"][str(b.wallet.pk)]), residual)
+        self.assertEqual(F(split["holders"][0]["client_pnl"]) + F(split["treasury_pnl"]), F(self.api.loss))
+
+    def test_partial_redemption_carries_only_the_remaining_exact_capital(self):
+        self.replay("prorrata")
+        self.post("operador", "ops", action="practice_policy", period=3, policy="prorrata")
+        self.post("inversor-a", "inversion", action="request", period=3, kind="rescate", value="50", key=str(uuid4()))
+        self.execute(3)
+        self.post("operador", "venue_rehearsal", action="prepare", period=3, revision=1)
+        self.approval("revisor", 3)
+        third = self.pool.periods.get(number=3)
+        self.assertEqual(third.statement["practice_settlement"], {"reserve_after": "500.00", "inactive_residuals": {}})
+        self.assertEqual(self.pool.movements.get(period=3).entry.amount, 500)
+        prior = third.fictitious_execution["allocation"]["holders"][0]
+        self.post("operador", "ops", action="practice_policy", period=4, policy="prorrata")
+        self.execute(4)
+        self.post("operador", "venue_rehearsal", action="prepare", period=4, revision=1)
+        self.approval("revisor", 4)
+        fourth = self.pool.periods.get(number=4).fictitious_execution["allocation"]
+        self.assertEqual(F(fourth["holders"][0]["opening_exact"]), F(prior["client_end"]) - 500)
+        self.assertEqual(D(fourth["reserve"]), 500)
+
+    def test_practice_partial_redemption_and_local_reserve_limit(self):
+        self.replay("solo-inversor")
+        a = self.users["inversor-a"]
+        self.post("operador", "ops", action="practice_policy", period=3, policy="solo-inversor")
+        self.post("inversor-a", "inversion", action="request", period=3, kind="rescate", value="50", key=str(uuid4()))
+        self.api.loss = D("2000")
+        self.execute(3)
+        self.post("operador", "venue_rehearsal", 400, action="prepare", period=3, revision=1)
+        self.assertFalse(self.pool.periods.filter(number=3).exists())
+        self.assertFalse(self.pool.movements.get(period=3).settled)
+        self.assertEqual(a.wallet.available_balance, 0)
+
     def test_unconfigured_account_cannot_trade(self):
         with override_settings(PAMM_CERTIFICATION_ADAPTERS={}):
             with self.assertRaises(ValueError):
