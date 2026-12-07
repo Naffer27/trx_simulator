@@ -1,7 +1,8 @@
 <dl>
   <dt>Modalidad</dt><dd>{{ a.mode }}</dd>
   <dt>Resultado de OANDA</dt><dd>{{ a.provider_result }} USD</dd>
-  <dt>{{ a.holder }} · {{ a.ownership_pct }} %</dt><dd>{{ a.client_display }} USD</dd>
+  {% for r in a.holders %}<dt>{{ r.holder }} · {{ r.ownership_pct }} %</dt><dd>{{ r.client_display }} USD</dd>{% empty %}
+  <dt>{{ a.holder }} · {{ a.ownership_pct }} %</dt><dd>{{ a.client_display }} USD</dd>{% endfor %}
   <dt>Resultado nuevo de Tesorería</dt><dd>{{ a.treasury_display }} USD</dd>
   <dt>Residuo anterior de Tesorería</dt><dd>{{ a.prior_residual }} USD</dd>
   <dt>Reserva del aporte en el PAMM</dt><dd>{{ a.reserve }} USD</dd>

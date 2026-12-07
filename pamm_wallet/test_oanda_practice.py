@@ -228,6 +228,59 @@ class PracticeCloseTests(TestCase):
         self.assertEqual(len(self.api.writes), 2)
         self.assertEqual(self.pool.instructions.count(), 2)
 
+    def test_second_investor_joins_after_first_signed_allocation(self):
+        self.replay("prorrata")
+        previous = self.pool.periods.get(number=2).fictitious_execution["allocation"]
+        a, b = self.users["inversor-a"], self.users["inversor-b"]
+        self.pool.members.add(b.wallet)
+        submit(b, "deposit", 500, uuid4())
+        self.post("operador", "ops", action="practice_policy", period=3, policy="prorrata")
+        entry = dict(action="request", period=3, kind="aporte", value="500", key=str(uuid4()), fee_version=0)
+        self.post("inversor-b", "inversion", **entry)
+        self.post("inversor-b", "inversion", **entry)
+        self.post("operador", "ops", 400, action="practice_policy", period=3, policy="solo-inversor")
+        self.execute(3)
+        self.post("inversor-b", "inversion", 400, **dict(entry, key=str(uuid4())))
+        self.post("operador", "venue_rehearsal", action="prepare", period=3, revision=1)
+        self.approval("operador", 3, 403)
+        self.approval("revisor", 3)
+        count = WalletTransaction.objects.count()
+        self.approval("revisor", 3)
+        self.execute(3)
+        self.assertEqual((WalletTransaction.objects.count(), len(self.api.writes)), (count, 6))
+        period = self.pool.periods.get(number=3)
+        part = period.fictitious_execution["allocation"]
+        expected = {a.wallet.pk: F(previous["client_end"]), b.wallet.pk: F(500)}
+        total = sum(expected.values()) + F(previous["treasury_end"])
+        self.assertEqual(F(part["treasury_opening"]), F(previous["treasury_end"]))
+        self.assertEqual(len(part["holders"]), 2)
+        values = {}
+        for row in part["holders"]:
+            capital = expected[row["wallet_id"]]
+            self.assertEqual(F(row["opening_exact"]), capital)
+            self.assertEqual(F(row["client_pnl"]), capital / total * F(self.api.loss))
+            values[row["holder"]] = row["client_display"] + " USD"
+        self.assertEqual(sum(F(r["client_pnl"]) for r in part["holders"]) + F(part["treasury_pnl"]), F(self.api.loss))
+        self.assertEqual(D(period.statement["equity"]), D("1500.00"))
+        for user, other in ((a, b), (b, a)):
+            self.client.force_login(user)
+            page = self.client.get(reverse("inversion", args=[self.pool.pk]))
+            self.assertContains(page, values[user.username])
+            self.assertNotContains(page, values[other.username])
+        self.client.force_login(self.users["operador"])
+        for name in ("ops", "pamm_fee_ledger"):
+            page = self.client.get(reverse(name, args=[self.pool.pk]))
+            for text in values.values():
+                self.assertContains(page, text)
+        self.post("operador", "ops", action="practice_policy", period=4, policy="solo-inversor")
+        self.api.loss = D("0.12")
+        self.execute(4)
+        self.post("operador", "venue_rehearsal", action="prepare", period=4, revision=1)
+        self.approval("revisor", 4)
+        continued = self.pool.periods.get(number=4).fictitious_execution["allocation"]
+        self.assertEqual(F(continued["treasury_pnl"]), 0)
+        self.assertEqual(sum(F(r["client_pnl"]) for r in continued["holders"]), F("0.12"))
+
     def test_unconfigured_account_cannot_trade(self):
         with override_settings(PAMM_CERTIFICATION_ADAPTERS={}):
             with self.assertRaises(ValueError):
