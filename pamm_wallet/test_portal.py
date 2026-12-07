@@ -13,8 +13,10 @@ from django.urls import reverse
 if not apps.is_installed("pamm_wallet"):
     raise SkipTest("Solo para el portal aislado.")
 
-from simulator.models import BrokerLedger, Deposit, PayoutAttempt, PayoutWebhookEvent, WalletTransaction, WithdrawalRequest
+from simulator.audit import EV_WITHDRAW_WEBHOOK_MANUAL_REVIEW
+from simulator.models import AuditLog, BrokerLedger, Deposit, PayoutAttempt, PayoutWebhookEvent, WalletTransaction, WithdrawalRequest
 from simulator.wallet_ledger import get_or_create_wallet, reconcile_wallet
+from . import payments
 from .models import Pool, TrialPayment
 from .persistent import ROLES
 from .rehearsal import seed
@@ -144,6 +146,67 @@ class PortalFlowTests(TestCase):
         self.assertNotContains(response, "Pendiente de segunda firma")
         self.assertNotContains(response, "Neto $98,50")
         self.assertNotContains(self.browser("inversor-b").get(reverse("withdraw")), receipt)
+
+    def check_contradiction(self, first, later, *, historical=False):
+        owner = self.people["inversor-c"]
+        wr = payments.submit(owner, "withdraw", "100.00", uuid4()).withdrawal
+        payments.sign_withdrawal(self.people["operador"], wr.pk, "first")
+        # Send exactly the chosen provider outcome after the second signature.
+        def settle(withdrawal, actor):
+            from simulator.payout_state_machine import create_and_submit_payout_attempt
+            attempt = create_and_submit_payout_attempt(
+                withdrawal, provider="pamm_trial", requested_asset="USDT", requested_network="TRC20",
+                destination_address=withdrawal.wallet_address, requested_amount_usd=withdrawal.net_amount, actor=actor)
+            attempt.provider_reference = f"local-pamm-{attempt.pk}"
+            attempt.save(update_fields=["provider_reference"])
+            payments.deliver_notice(attempt, {"id": attempt.provider_reference, "status": "processing"})
+            payments.deliver_notice(attempt, {"id": attempt.provider_reference, "status": first,
+                                             "amount": "98.50"})
+        with patch.object(payments, "complete_trial_payout", settle):
+            payments.sign_withdrawal(self.people["revisor"], wr.pk, "second")
+        attempt = PayoutAttempt.objects.get(withdrawal_request=wr)
+        payload = {"id": attempt.provider_reference, "status": later, "amount": "98.50"}
+        if historical:
+            # The previous version treated a conflicting receipt as resolved.
+            from simulator.payout_orchestrator import get_or_create_webhook_event
+            from simulator.payout_providers import ProviderPayoutEvent
+            from django.utils import timezone
+            notice = ProviderPayoutEvent(provider=attempt.provider, provider_reference=attempt.provider_reference,
+                                         provider_batch_id="", normalized_status="completed", raw_status=later,
+                                         provider_amount=wr.net_amount, occurred_at=timezone.now(), raw_event_payload=payload)
+            receipt, _ = get_or_create_webhook_event(notice)
+            PayoutWebhookEvent.objects.filter(pk=receipt.pk).update(correlation_status="resolved",
+                                                               correlated_attempt=attempt, resolved_at=timezone.now())
+        wallet = owner.wallet
+        def financial_state():
+            wallet.refresh_from_db()
+            wr.refresh_from_db()
+            return wallet.available_balance, wallet.transactions.count(), BrokerLedger.objects.count(), wr.status
+        before = financial_state()
+        ops = self.browser("operador")
+        self.assertNotContains(ops.get("/staff/ops/"), "Retiros en revisión manual")
+        event_id = payments.deliver_notice(attempt, payload)
+        self.assertEqual(payments.deliver_notice(attempt, payload), event_id)
+        receipt = attempt.webhook_events.get(correlation_status="manual_review")
+        self.assertIsNone(receipt.resolved_at)
+        # A different notification for the same contradiction joins the same case.
+        payments.deliver_notice(attempt, dict(payload, notification_id="segundo"))
+        self.assertEqual(AuditLog.objects.filter(event_type=EV_WITHDRAW_WEBHOOK_MANUAL_REVIEW).count(), 1)
+        for staff in (ops, self.browser("revisor")):
+            panel = staff.get("/staff/ops/")
+            self.assertContains(panel, f'data-review-withdrawal="{wr.pk}"', count=1)
+            self.assertContains(panel, "Rechazo · #")
+            self.assertContains(panel, "Confirmación de pago · #")
+        client = self.browser("inversor-c")
+        self.assertEqual(client.get("/staff/ops/").status_code, 403)
+        self.assertNotContains(client.get("/withdraw/"), "Avisos contradictorios")
+        self.assertEqual(financial_state(), before)
+
+    def test_historical_confirmation_after_rejection_opens_one_case(self):
+        self.check_contradiction("rejected", "completed", historical=True)
+
+    def test_new_rejection_after_confirmation_opens_one_case(self):
+        self.check_contradiction("completed", "rejected")
 
     def test_staff_navigation_and_fictitious_close_from_ops(self):
         maker = self.browser("operador")

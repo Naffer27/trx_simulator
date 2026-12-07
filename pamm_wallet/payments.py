@@ -1,4 +1,5 @@
 """External cash legs for the local portal. The counterparty is simulated in SQLite."""
+from decimal import Decimal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
@@ -100,13 +101,27 @@ def complete_trial_payout(wr, actor):
     attempt.provider_reference = reference
     attempt.save(update_fields=["provider_reference"])
     for status in (PayoutAttempt.STATUS_PROCESSING, PayoutAttempt.STATUS_COMPLETED):
-        event = ProviderPayoutEvent(
-            provider=attempt.provider, provider_reference=reference, provider_batch_id="",
-            normalized_status=status, raw_status=status, provider_amount=wr.net_amount,
-            occurred_at=timezone.now(), raw_event_payload={"id": reference, "status": status, "amount": str(wr.net_amount)},
-        )
-        receipt, _ = get_or_create_webhook_event(event)
-        process_webhook_event(receipt.pk)
+        deliver_notice(attempt, {"id": reference, "status": status, "amount": str(wr.net_amount)})
     wr.refresh_from_db()
     if wr.status != wr.STATUS_COMPLETED:
         raise ValueError("El proveedor ficticio no confirmó el retiro.")
+
+def deliver_notice(attempt, payload):
+    """Deliver or redeliver a receipt to the private trial provider's regular pipeline."""
+    local_only()
+    if (attempt.provider != "pamm_trial" or not attempt.provider_reference
+            or payload.get("id") != attempt.provider_reference):
+        raise ValueError("El aviso no corresponde al intento de pago ficticio.")
+    raw = payload["status"]
+    normalized = {"processing": "processing", "rejected": "failed", "failed": "failed",
+                  "completed": "completed"}.get(raw)
+    amount = payload.get("amount")
+    notice = ProviderPayoutEvent(
+        provider=attempt.provider, provider_reference=attempt.provider_reference, provider_batch_id="",
+        normalized_status=normalized, raw_status=raw,
+        provider_amount=Decimal(str(amount)) if amount is not None else None,
+        occurred_at=timezone.now(), raw_event_payload=payload,
+    )
+    receipt, _ = get_or_create_webhook_event(notice)
+    process_webhook_event(receipt.pk)
+    return receipt.pk

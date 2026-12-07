@@ -1,4 +1,4 @@
-{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo tz %}
 {% block content %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if page == "home" %}
@@ -16,6 +16,16 @@
 {% for fund in ops_funds %}<p><a href="{% url 'ops' fund.pk %}">{{ fund.name }}</a> · Período {{ fund.next_period }}</p>{% empty %}<p>Sin fondos de prueba.</p>{% endfor %}</section>
 {% elif page == "payments_ops" %}
 {% include "pamm_wallet/ops_nav.html" %}
+{% if manual_reviews %}<section aria-labelledby="manual-review-title">
+<h2 id="manual-review-title">Retiros en revisión manual</h2>
+{% for attempt in manual_reviews %}<article class="card" data-review-withdrawal="{{ attempt.withdrawal_request_id }}">
+<h3>Retiro #{{ attempt.withdrawal_request_id }} · {{ attempt.withdrawal_request.user.username }}</h3>
+<p>Avisos contradictorios del proveedor · Referencia <strong>{{ attempt.provider_reference }}</strong></p>
+<p>Estado contable del retiro: {% if attempt.status == "failed" %}rechazado{% else %}completado{% endif %}.</p>
+<table><thead><tr><th>Aviso</th><th>Recibido (UTC)</th><th>Importe indicado</th></tr></thead><tbody>
+{% for notice in attempt.terminal_notices %}<tr><td>{% if notice.normalized_status == "failed" %}Rechazo{% else %}Confirmación de pago{% endif %} · #{{ notice.pk }}</td>
+<td>{{ notice.received_at|utc|date:"Y-m-d H:i:s" }}</td><td>{% if notice.raw_payload.amount != None %}{{ notice.raw_payload.amount|usd }}{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></article>{% endfor %}</section>{% endif %}
 <h2>Retiros pendientes de firma</h2>
 {% for wr in pending %}<section class="card"><h2>Retiro #{{ wr.pk }} · {{ wr.user.username }}</h2>
 <p>Importe {{ wr.amount_usd|usd }} · Comisión {{ wr.fee_amount|usd }} · Neto {{ wr.net_amount|usd }}</p>
