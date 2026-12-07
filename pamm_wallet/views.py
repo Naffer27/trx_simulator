@@ -3,9 +3,11 @@ from decimal import Decimal
 from fractions import Fraction
 from uuid import UUID, uuid4
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Sum
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
@@ -53,10 +55,19 @@ def dashboard(request, page="explorar", pool_id=None):
         try:
             if page == "inversion" and action == "cancel":
                 services.cancel_movement(pool.pk, actor, int(request.POST["movement"]))
-            elif page == "inversion" and action == "request":
-                services.request_movement(pool.pk, actor, int(request.POST["period"]), request.POST["kind"],
-                                          request.POST["value"], request.POST["key"], accepted_version=request.POST.get("fee_version", 0),
-                                          redemption_mode=request.POST.get("redemption_mode", RedemptionPolicy.Mode.CLOSE))
+            elif page in ("inversion", "aporte") and action == "request":
+                kind = "aporte" if page == "aporte" else request.POST["kind"]
+                movement = services.request_movement(
+                    pool.pk, actor, int(request.POST["period"]), kind, request.POST["value"], request.POST["key"],
+                    accepted_version=request.POST.get("fee_version", 0),
+                    redemption_mode=request.POST.get("redemption_mode", RedemptionPolicy.Mode.CLOSE),
+                )
+                if page == "aporte":
+                    if movement.settled:
+                        messages.success(request, "Aporte confirmado e incorporado a tu inversión.")
+                    else:
+                        messages.success(request, "Solicitud registrada. El importe está reservado en tu billetera.")
+                    return redirect("inversion", pool_id=pool.pk)
             elif page == "master" and action in ("send_order", "retry_order"):
                 if action == "retry_order":
                     ticket = get_object_or_404(pool.instructions, pk=UUID(request.POST["key"]), actor=actor)
@@ -95,23 +106,34 @@ def dashboard(request, page="explorar", pool_id=None):
     context = dict(pool=pool, scoped_pool_id=pool.pk, nav=nav, page=page, last=last, draft=draft, is_ops=is_ops,
                    is_master=is_master, can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
                    certification_mode=bool(certification.adapter_path(pool)), error=error)
-    if page in ("explorar", "inversion"):
+    if page in ("explorar", "inversion", "aporte"):
         public = PammSuccessFee.current(pool.fee_strategy)
         context.update(fee_percent=PammSuccessFee.percent_for(public), fee_version=public.pk if public else 0)
+        context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
+    if page in ("inversion", "aporte"):
+        wallet = get_object_or_404(Wallet, user=actor, currency="USD")
+        context.update(wallet=wallet, key=uuid4(), investor_hwm=watermarks.investor_method(pool))
     if page == "inversion":
         policy = RedemptionPolicy.current(pool.fee_strategy)
-        context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
         context["redemption_mode"] = policy.mode if policy else RedemptionPolicy.Mode.CLOSE
-        wallet = get_object_or_404(Wallet, user=actor, currency="USD")
         units = sum((Fraction(lot.units) for lot in lots if lot.wallet_id == wallet.pk), Fraction(0))
         estimates = last.statement.get("net_by_wallet", {}) if last else {}
         value = Decimal(estimates[str(wallet.pk)]) if str(wallet.pk) in estimates else units * nav
+        if certification.adapter_path(pool) == OANDA_PRACTICE:
+            posted = pool.movements.filter(wallet=wallet, period=pool.next_period, kind="aporte",
+                                           settled=True, cancelled=False).aggregate(total=Sum("value"))["total"]
+            if posted:
+                # Practice issues new units before trading. Keep the last signed capital and add only settled entries.
+                closing = sum((Decimal(row["net"]) - Decimal(row["redeemed"])
+                               for row in last.statement.get("lots", []) if row["wallet"] == wallet.pk), Decimal(0))
+                value = closing + posted
+                context["posted_contributions"] = posted
         owned = [lot for lot in lots if lot.wallet_id == wallet.pk]
         peak = sum((Fraction(lot.units) * Fraction(lot.high_water) for lot in owned), Fraction())
         closes = pool.periods.filter(approved_at__isnull=False).order_by("-number").values_list("number", "statement")
         receipts = [(n, book["investors"][str(wallet.pk)]) for n, book in closes
                     if str(wallet.pk) in book.get("investors", {})]
-        context.update(investor_hwm=watermarks.investor_method(pool), investor_receipts=receipts,
+        context.update(investor_receipts=receipts,
                        investor_peak=peak, recovery=max(0, peak - units * nav))
         context["practice_receipts"] = []
         for n, cut, signed in pool.periods.filter(approved_at__isnull=False).order_by("-number").values_list("number", "fictitious_execution", "statement"):
@@ -123,7 +145,7 @@ def dashboard(request, page="explorar", pool_id=None):
                         posted = sum((Decimal(lot["net"]) + Decimal(lot["fee"]) for lot in signed["lots"]
                                       if lot["wallet"] == wallet.pk), Decimal(0))
                     context["practice_receipts"].append((n, row["client_display"], row["ownership_pct"], posted))
-        context.update(wallet=wallet, value=value, units=units, key=uuid4(),
+        context.update(value=value, units=units,
                        movements=pool.movements.filter(wallet=wallet).select_related("fee_version").order_by("-pk"),
                        entries=wallet.transactions.order_by("-pk"))
     from .terminal_venue import ADAPTER

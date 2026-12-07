@@ -11,6 +11,7 @@ urlpatterns = [
     path("dashboard/v2/", terminal.charts, name="terminal"),
     path("dashboard/v2/chart-library/", terminal.library, name="terminal_library"),
     path("dashboard/v2/pamm/<int:pool_id>/", terminal.data, name="terminal_data"),
+    path("pamm/inversion/<int:pool_id>/aportar/", views.dashboard, {"page": "aporte"}, name="aporte"),
     path("staff/ops/pamm/<int:pool_id>/libro/", views.fee_ledger, name="pamm_fee_ledger"),
     path("staff/ops/pamm/<int:pool_id>/tarifas/", fee_settings, name="fee_settings"),
     path("staff/ops/pamm/<int:pool_id>/comisiones-ib/", ib_settings, name="ib_settings"),

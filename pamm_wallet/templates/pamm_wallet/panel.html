@@ -9,9 +9,29 @@
 <div class="heading"><p class="over">Período {{ pool.next_period }} · Liquidez A-Book pendiente</p><h1>{{ pool.name }}</h1></div>
 {% if error %}<p class="result" role="alert">{{ error }}</p>{% endif %}
 {% if page == 'explorar' %}
-<section class="card"><h2>Cuenta común</h2><dl class="details"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl><a class="button" href="{% fund_url 'inversion' %}">Ver mi inversión</a></section>
+<section class="card"><h2>Cuenta común</h2><dl class="details"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl>{% if subscriptions_open and not cutoff %}<a class="button" href="{% fund_url 'aporte' %}">Invertir desde mi billetera</a>{% endif %} <a href="{% fund_url 'inversion' %}">Ver mi inversión</a></section>
+{% elif page == 'aporte' %}
+<section class="card">
+  <h2>Invertir desde mi billetera</h2>
+  <dl class="details"><dt>Billetera disponible</dt><dd>{{ wallet.available_balance|usd }}</dd>
+    <dt>Comisión de éxito del aporte</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl>
+  <p>La comisión se aplica a las ganancias que superen {% if investor_hwm %}el máximo de tu inversión en {{ pool.name }}{% else %}el máximo de este aporte{% endif %}.</p>
+  {% if cutoff %}<p>El cierre está en revisión.</p>
+  {% elif not subscriptions_open %}<p>Aportes pausados.</p>
+  {% elif wallet.available_balance <= 0 %}<p>Necesitas saldo disponible para aportar.</p><a href="{% url 'deposit' %}">Depositar en mi billetera</a>
+  {% else %}
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="request"><input type="hidden" name="period" value="{{ pool.next_period|unlocalize }}">
+    <input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="fee_version" value="{{ fee_version|unlocalize }}">
+    <label>Importe a invertir en USD<input name="value" type="number" min="0.01" max="{{ wallet.available_balance|unlocalize }}" step="0.01" required></label>
+    <button class="button">Confirmar aporte</button>
+  </form>{% endif %}
+  <a href="{% fund_url 'inversion' %}">Volver a Mi inversión</a>
+</section>
 {% elif page == 'inversion' %}
-<div class="metrics"><div><span>Billetera disponible</span><strong>{{ wallet.available_balance|usd }}</strong></div><div><span>Valor invertido al último cierre</span><strong>{{ value|usd }}</strong></div><div><span>Unidades al último cierre</span><strong>{{ units|pamm_number:6 }}</strong></div></div>
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+<div class="metrics"><div><span>Billetera disponible</span><strong>{{ wallet.available_balance|usd }}</strong></div><div><span>{% if posted_contributions %}Capital invertido con los aportes confirmados{% else %}Valor invertido al último cierre{% endif %}</span><strong>{{ value|usd }}</strong></div><div><span>{% if posted_contributions %}Unidades actuales{% else %}Unidades al último cierre{% endif %}</span><strong>{{ units|pamm_number:6 }}</strong></div></div>
+{% if posted_contributions %}<p>Aportes incorporados en este período: {{ posted_contributions|usd }}</p>{% endif %}
 {% if investor_hwm %}<section class="card"><h2>Mi máximo en {{ pool.name }}</h2><dl class="details">
 <dt>Máximo único por inversor</dt><dd>{{ investor_peak|usd }}</dd>
 <dt>Falta por recuperar al último cierre</dt><dd>{{ recovery|usd }}</dd></dl></section>{% endif %}

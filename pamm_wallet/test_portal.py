@@ -41,6 +41,29 @@ class PortalFlowTests(TestCase):
         self.assertEqual(response.status_code, expected, response.content[:250])
         return response
 
+    def test_fund_card_confirms_one_wallet_contribution(self):
+        client = self.browser("inversor-c")
+        path = reverse("aporte", args=[self.pool.pk])
+        wallet = self.people["inversor-c"].wallet
+        for entry in ("/", reverse("explorar", args=[self.pool.pk])):
+            self.assertContains(client.get(entry), f'href="{path}">Invertir desde mi billetera</a>')
+        form = client.get(path)
+        self.assertContains(form, "Comisión de éxito del aporte")
+        self.assertContains(form, "Confirmar aporte")
+        fields = dict(action="request", period=self.pool.next_period, key=form.context["key"],
+                      fee_version=form.context["fee_version"])
+        wallet.refresh_from_db()
+        opening = wallet.available_balance
+        self.post(client, path, expected=400, value=opening + 1, **fields)
+        for _ in range(2):
+            receipt = self.post(client, path, value="100", **fields)
+            self.assertRedirects(receipt, reverse("inversion", args=[self.pool.pk]), fetch_redirect_response=False)
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.available_balance, opening - 100)
+        self.assertEqual(self.pool.movements.filter(key=fields["key"], wallet=wallet, kind="aporte").count(), 1)
+        self.assertTrue(reconcile_wallet(wallet.pk)["ok"])
+        self.assertContains(client.get(receipt.url), "Solicitud registrada")
+
     def test_portal_deposit_to_withdrawal_and_two_signatures(self):
         self.assertFalse(settings.PAMM_ENABLED)
         with patch("socket.socket.connect", side_effect=AssertionError("Pago fuera del ensayo")) as outbound:
@@ -140,6 +163,7 @@ class PortalFlowTests(TestCase):
         self.assertContains(a.get("/"), other_investment)
         self.assertNotContains(c.get("/"), other.name)
         self.assertEqual(c.get(other_investment).status_code, 404)
+        self.assertEqual(c.get(reverse("aporte", args=[other.pk])).status_code, 404)
         self.assertEqual(c.get(reverse("master", args=[other.pk])).status_code, 404)
         self.assertEqual(c.get("/staff/ops/").status_code, 403)
         self.assertEqual(c.get("/staff/ops/pamm/").status_code, 403)
