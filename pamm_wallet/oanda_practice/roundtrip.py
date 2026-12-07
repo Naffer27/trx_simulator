@@ -4,7 +4,7 @@ import fcntl
 import json
 from uuid import UUID
 
-from .. import allocation, certification, master_orders, precision, services
+from .. import allocation, certification, master_orders, precision, practice_carry, services
 from . import ADAPTER
 from .client import SYMBOL, Trial, order_keys, require, write
 from .statement import digest, get_statement
@@ -40,7 +40,9 @@ def run(pool, master, number, api):
                     and previous["period"] == number - 1 and previous["corte"]["hasta"] == trial.state["baseline"]
                     and Decimal(previous["corte"]["patrimonio"]) == Decimal(trial.state["balance"]),
                     "El saldo o la secuencia del proveedor cambió.")
-        if pool.practiceopening_set.filter(number=number).exists():
+        if practice_carry.prior_statement(pool, number) is not None:
+            practice_carry.opening(pool, number, Decimal(trial.state["balance"]))
+        elif pool.practiceopening_set.filter(number=number).exists():
             allocation.verified(pool, number, Decimal(trial.state["balance"]))
         else:
             precision.opening_for(pool, number, Decimal(trial.state["balance"]))

@@ -30,6 +30,13 @@ def cents(value):
 
 def first_subscription(pool, number, kind):
     """Validate the investor entry while request_movement holds the fund lock."""
+    from . import practice_carry
+    prior = practice_carry.prior_statement(pool, number)
+    if prior:
+        rule = PracticeRule.objects.filter(pool=pool, number=number).first()
+        check(rule and rule.policy in POLICIES and kind == "aporte" and not pool.instructions.filter(period=number).exists(),
+              "Elige la modalidad y registra el aporte antes de operar.")
+        return prior, rule.policy
     previous = TreasuryStatement.objects.filter(
         period__pool=pool, period__number=number - 1, period__approved_at__isnull=False
     ).first()
@@ -43,6 +50,9 @@ def first_subscription(pool, number, kind):
 
 
 def issue(pool, movement, previous, policy):
+    from . import practice_carry
+    if not isinstance(previous, TreasuryStatement):
+        return practice_carry.issue(pool, movement, previous)
     pool.lots.create(wallet_id=movement.wallet_id, units=str(F(movement.value) / OPENING_NAV),
                      high_water=str(OPENING_NAV), fee_version_id=movement.fee_version_id)
     movement.settled = True
@@ -100,7 +110,7 @@ def select_rule(pool, actor, number, policy):
     from . import certification
     check(certification.adapter_path(pool) == ADAPTER and number == pool.next_period and policy in POLICIES,
           "Fondo, período o modalidad inválidos.")
-    check(not PracticeOpening.objects.filter(pool=pool, number=number).exists() and
+    check(not pool.movements.filter(period=number, settled=True, cancelled=False).exists() and
           not pool.instructions.filter(period=number).exists() and not pool.periods.filter(number=number).exists(),
           "La participación del período ya está fijada.")
     PracticeRule.objects.update_or_create(pool=pool, number=number,
