@@ -1,12 +1,13 @@
 from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
-from . import terminal, views
+from . import book_admin, terminal, views
 from .local_admin import site
 from .portal import portal
 from .fee_settings import fee_settings
 from .ib_settings_view import ib_settings
 
 urlpatterns = [
+    path("staff/ops/pamm/<int:pool_id>/libro-ejecucion/", book_admin.settings_view, name="book_settings"),
     path("admin-local/", site.urls),
     path("dashboard/v2/", terminal.charts, name="terminal"),
     path("dashboard/v2/chart-library/", terminal.library, name="terminal_library"),

@@ -1,0 +1,1 @@
+{% extends "pamm_wallet/base.html" %}{% block content %}{% include "pamm_wallet/ops_nav.html" %}<h1>Libro de ejecución A/B</h1><p><a href="{% url 'local_risk:books' pool.pk %}">Abrir en Risk Desk de pruebas</a></p>{% include "pamm_wallet/book_fields.html" %}<p><a href="{% url 'ops' pool.pk %}">Volver a la estrategia</a></p>{% endblock %}

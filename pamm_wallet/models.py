@@ -158,7 +158,27 @@ class TrialVenueOrder(models.Model):
         constraints = [models.UniqueConstraint(fields=["pool", "period", "side"], name="pamm_trial_venue_side_once")]
 
 
+class BookChange(models.Model):
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="book_changes")
+    request_key = models.UUIDField(unique=True)
+    book = models.CharField(max_length=1, choices=(("A", "A"), ("B", "B")))
+    reason = models.CharField(max_length=240)
+    proposed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    proposed_at = models.DateTimeField(auto_now_add=True)
+    not_before = models.DateTimeField(null=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    effective_at = models.DateTimeField(null=True)
+    approved_at = models.DateTimeField(null=True)
+    withdrawn_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["pool"], condition=models.Q(approved_by__isnull=True, withdrawn_at__isnull=True),
+                                               name="pamm_one_pending_book")]
+
+
 class MasterInstruction(models.Model):
+    book = models.CharField(max_length=1, default="A")
+    book_change = models.ForeignKey(BookChange, null=True, on_delete=models.PROTECT)
     key = models.UUIDField(primary_key=True)
     pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="instructions")
     period = models.PositiveIntegerField()
@@ -237,6 +257,14 @@ class TerminalFill(models.Model):
     price = models.DecimalField(max_digits=20, decimal_places=8)
     realized = models.DecimalField(max_digits=20, decimal_places=2)
     executed_at = models.DateTimeField(auto_now_add=True)
+
+
+class ExecutionPosting(models.Model):
+    """One bilateral execution entry. Quantity and realized USD are signed for the fund."""
+    fill = models.OneToOneField(TerminalFill, on_delete=models.PROTECT, related_name="posting")
+    counterparty = models.CharField(max_length=20, choices=(("venue", "Proveedor ficticio"), ("house", "Mesa interna")))
+    units = models.DecimalField(max_digits=24, decimal_places=8)
+    realized_usd = models.DecimalField(max_digits=20, decimal_places=2)
 
 
 class TreasuryStatement(models.Model):

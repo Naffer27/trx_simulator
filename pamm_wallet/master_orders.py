@@ -4,7 +4,8 @@ from uuid import UUID
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from simulator.pamm_execution import InstrumentLimits, PoolMarketOrder, finite, order_reports
-from . import certification, services
+from . import books, certification, services
+from .terminal_venue import INTERNAL_ADAPTER, InternalDesk
 from .models import MasterInstruction
 
 
@@ -19,23 +20,36 @@ def order_quantity(raw):
 
 
 @transaction.atomic
-def reserve(pool_id, actor, number, key, symbol, side, amount, path):
+def reserve(pool_id, actor, number, key, symbol, side, amount, retry):
     pool = services.locked_pool(pool_id)
     if pool.master.user_id != actor.pk:
         raise PermissionDenied
     if pool.next_period != number or pool.periods.filter(number=number).exists():
         raise ValueError("El período ya no admite el envío de órdenes.")
-    if not path or path != certification.adapter_path(pool):
-        raise ValueError("El conector asignado al fondo cambió.")
-    if (not pool.instructions.filter(key=key).exists()
-            and pool.instructions.filter(period=number, status__in=["unknown", "not_found"]).exists()):
+    ticket = MasterInstruction.objects.filter(key=key).first()
+    if ticket:
+        if (ticket.pool_id, ticket.period, ticket.actor_id, ticket.symbol, ticket.side, ticket.quantity) != (
+                pool.pk, number, actor.pk, symbol, side, amount):
+            raise ValueError("Esta referencia ya identifica otra instrucción.")
+        return ticket, False
+    if retry:
+        raise ValueError("Solo se puede reintentar una instrucción existente.")
+    if pool.instructions.filter(period=number, status__in=["unknown", "not_found"]).exists():
         raise ValueError("Hay una instrucción sin confirmar. Consulta su referencia antes de crear otra.")
-    ticket, created = MasterInstruction.objects.get_or_create(
-        key=key, defaults=dict(pool=pool, actor=actor, period=number, adapter=path, symbol=symbol, side=side, quantity=amount))
-    if (ticket.pool_id, ticket.period, ticket.actor_id, ticket.adapter, ticket.symbol, ticket.side, ticket.quantity) != (
-            pool.pk, number, actor.pk, path, symbol, side, amount):
-        raise ValueError("Esta referencia ya identifica otra instrucción.")
-    return ticket, created
+    book, version, path = books.route(pool, key)
+    venue = execution_venue(pool, path)
+    validate_limits(venue, pool.execution_account, symbol, amount)
+    ticket = MasterInstruction.objects.create(key=key, pool=pool, actor=actor, period=number, adapter=path,
+                                             symbol=symbol, side=side, quantity=amount, book=book, book_change_id=version)
+    return ticket, True
+
+
+def execution_venue(pool, path):
+    if path == INTERNAL_ADAPTER and books.supported(pool):
+        return InternalDesk(pool.execution_account)
+    if not path or path != certification.adapter_path(pool):
+        raise ValueError("El conector original no está disponible.")
+    return certification.connect(pool)
 
 
 @transaction.atomic
@@ -93,15 +107,10 @@ def instruct(pool, actor, number, key, symbol, side, raw_quantity, *, retry=Fals
     except ValueError:
         raise ValueError("La referencia de la instrucción no es válida.") from None
     quantity = order_quantity(raw_quantity)
-    venue = certification.connect(pool)
-    known = pool.instructions.filter(key=key).exists()
-    if retry and not known:
-        raise ValueError("Solo se puede reintentar una instrucción existente.")
-    if not known:
-        validate_limits(venue, pool.execution_account, symbol, quantity)
-    ticket, created = reserve(pool.pk, actor, number, key, symbol, side, quantity, certification.adapter_path(pool))
+    ticket, created = reserve(pool.pk, actor, number, key, symbol, side, quantity, retry)
     if ticket.status in ("filled", "rejected", "cancelled"):
         return ticket
+    venue = execution_venue(pool, ticket.adapter)
     order = PoolMarketOrder(pool.execution_account, key.hex, symbol, side, quantity)
     ticket = refresh_instruction(ticket, venue, order, allow_submit=created)
     if retry and ticket.status == "not_found" and not ticket.venue_id and not ticket.filled:

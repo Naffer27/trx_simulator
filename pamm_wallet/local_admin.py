@@ -4,6 +4,7 @@ from django.template.response import TemplateResponse
 from django.urls import path
 
 from simulator.permission_levels import is_owner_root
+from .book_admin import settings_view
 from .fee_settings import fee_settings
 from .models import Pool
 from .services import local_only, ops
@@ -19,8 +20,12 @@ class RehearsalAdmin(AdminSite):
 
     def get_urls(self):
         return [
+            path("operaciones/pamm/<int:pool_id>/libros/", self.books, name="books"),
             path("operaciones/pamm/<int:pool_id>/", self.admin_view(self.strategy), name="strategy"),
         ] + super().get_urls()
+
+    def books(self, request, pool_id):
+        return settings_view(request, pool_id, admin_site=self)
 
     def strategy(self, request, pool_id):
         return fee_settings(request, pool_id, admin_site=self)

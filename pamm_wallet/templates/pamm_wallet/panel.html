@@ -56,7 +56,7 @@
 {% if terminal_available %}{% include "pamm_wallet/terminal_register.html" %}
 {% elif page == 'master' and certification_mode %}{% include "pamm_wallet/master_instructions.html" %}{% endif %}
 {% if page == 'ops' %}
-<p>{% url 'pamm_fee_ledger' pool.pk as ledger_url %}{% if ledger_url %}<a href="{{ ledger_url }}">Libro contable de comisiones</a>{% endif %} · <a href="{% url 'fee_settings' pool.pk %}">Tarifas y contrato del master</a> · <a href="{% url 'ib_settings' pool.pk %}">Comisiones IB</a></p>
+<p>{% url 'pamm_fee_ledger' pool.pk as ledger_url %}{% if ledger_url %}<a href="{{ ledger_url }}">Libro contable de comisiones</a>{% endif %} · <a href="{% url 'fee_settings' pool.pk %}">Tarifas y contrato del master</a> · {% url 'book_settings' pool.pk as books_url %}{% if books_url %}<a href="{{ books_url }}">Libro de ejecución A/B</a> · {% endif %}<a href="{% url 'ib_settings' pool.pk %}">Comisiones IB</a></p>
 <p><a class="button" href="{% fund_url 'venue_rehearsal' %}">{% if certification_mode %}Conciliar extracto del proveedor{% else %}Probar proveedor ficticio{% endif %}</a></p>
 <section class="card">
   <h2>Cierre del período {{ pool.next_period }}</h2>
