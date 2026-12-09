@@ -62,14 +62,19 @@ class CustomerPilotTests(TestCase):
         snapshot = dict(fund="Atlas FX · Cuenta 1", investor="inversor-a", balance="200.00",
                         rate="20", value="160.00", peak="170.00", units="37/3",
                         period=5, last=4, share="25", can_subscribe=True, immediate=False,
-                        receipts=[], movements=[])
+                        redemption_mode="close", can_redeem=True, recovery="10",
+                        receipts=[dict(period=4, gross="160", opening_peak="170", fee="0", value="160", peak="170",
+                                       parts=[dict(rate="20", base="0", fee="0")])],
+                        movements=[], entries=[dict(note="Mi reserva de prueba", amount="-100", balance_after="200")])
         self.client.force_login(self.owner)
         with patch.object(pilot.TrialPortal, "login"), patch.object(pilot.TrialPortal, "request"), \
              patch.object(pilot.TrialPortal, "read", return_value=snapshot):
             response = self.client.get(self.url)
             for label in ("Participación individual", "25,00 %", "Período 4", "Período 5",
                           "Unidades al último cierre", "12,333333", "$200,00", "$160,00", "$170,00",
-                          "20,00 %", "hasta el cierre del período 5", "Revisar aporte"):
+                          "20,00 %", "hasta el cierre del período 5", "Revisar aporte",
+                          "Falta por recuperar", "Solicitar un rescate", "Registrar solicitud",
+                          "Mis comisiones por cierre", "Ganancia sujeta a comisión", "Mi reserva de prueba"):
                 self.assertContains(response, label)
 
     def test_review_is_bound_to_the_invited_investor(self):

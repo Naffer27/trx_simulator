@@ -39,6 +39,13 @@ class AmountForm(forms.Form):
     key = forms.UUIDField()
 
 
+class RedemptionForm(forms.Form):
+    value = forms.DecimalField(min_value=Decimal("0.01"), max_value=100, decimal_places=2)
+    key = forms.UUIDField()
+    period = forms.IntegerField(min_value=1)
+    redemption_mode = forms.ChoiceField(choices=[("request", "Al solicitar"), ("close", "Al cierre")])
+
+
 class TrialPortal:
     def __init__(self, account):
         self.account = account
@@ -73,11 +80,16 @@ class TrialPortal:
         return record
 
     def confirm(self, terms):
-        response = self.request(CONTRIBUTION, dict(terms, action="request", source="investment"), api=True)
+        return self.submit(CONTRIBUTION, dict(terms, action="request", source="investment"))
+
+    def submit(self, path, data):
+        response = self.request(path, data, api=True)
         if response.status_code == 302 and response.headers.get("Location") == INVESTMENT:
             return ""
         if response.status_code == 400 and response.headers.get("Content-Type","").startswith("application/json"):
-            return response.json().get("error") or "Revisa otra vez el importe y la tarifa."
+            return response.json().get("error") or "Revisa los datos de la solicitud."
+        if response.status_code == 404:
+            return "La solicitud ya no está disponible."
         raise Unavailable
 
 
@@ -93,7 +105,8 @@ def investment(request):
 
 
 def _investment(request):
-    context = {"key": "atlas", "page": "inversion", "active_section": "pamm", "form_key": str(uuid4())}
+    context = {"key": "atlas", "page": "inversion", "active_section": "pamm", "form_key": str(uuid4()),
+               "redemption_key": str(uuid4())}
     try:
         account = json.loads(account_file(request.user).read_text())
     except (OSError, ValueError):
@@ -107,7 +120,24 @@ def _investment(request):
     try:
         portal.login()
         logged_in = True
-        if request.method == "POST" and request.POST.get("action") == "confirm":
+        action = request.POST.get("action") if request.method == "POST" else None
+        if action in ("redeem", "cancel"):
+            if action == "redeem":
+                form = RedemptionForm(request.POST)
+                error = "Introduce un porcentaje entre 0,01 y 100 y revisa el período."
+                if form.is_valid():
+                    error = portal.submit(INVESTMENT, dict(form.cleaned_data, action="request", kind="rescate"))
+            else:
+                ref = request.POST.get("movement", "")
+                error = "Selecciona una de tus solicitudes pendientes."
+                if ref.isascii() and ref.isdecimal() and len(ref) <= 18:
+                    error = portal.submit(INVESTMENT, {"action": "cancel", "movement": ref})
+            if not error:
+                messages.success(request, "Rescate ficticio registrado." if action == "redeem" else "Solicitud cancelada.")
+                return redirect("simulator:pamm_cliente_piloto")
+            context["error"] = error
+            status = 400
+        elif action == "confirm":
             try:
                 signed = signing.loads(request.POST.get("review",""), salt=SALT, max_age=1800)
                 if signed["owner"] != owner:
@@ -120,7 +150,7 @@ def _investment(request):
                 return redirect("simulator:pamm_cliente_piloto")
             context["error"] = error
             status = 400
-        elif request.method == "POST" and request.POST.get("action") == "review":
+        elif action == "review":
             form = AmountForm(request.POST)
             if form.is_valid():
                 review = portal.read(CONTRIBUTION, {"action": "review", "value": str(form.cleaned_data["value"]),
