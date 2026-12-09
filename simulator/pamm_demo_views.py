@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse
 from django.template.loader import get_template
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
@@ -109,10 +109,11 @@ def add_quote(context, request, *, check_example_stake=True):
 def preview(request, page="explorar"):
     if not request.user.is_active:
         raise PermissionDenied
-    if page == "inversion" and request.GET.get("estrategia", "atlas") == "atlas":
+    entering_pamm = page == "explorar" and not request.GET
+    viewing_atlas = page == "inversion" and request.GET.get("estrategia", "atlas") == "atlas"
+    if entering_pamm or viewing_atlas:
         from .pamm_customer_pilot import account_file
         if account_file(request.user).is_file():
-            from django.shortcuts import redirect
             return redirect("simulator:pamm_cliente_piloto")
     if page == "ops":
         if not pamm_preview_ops_access(request.user):

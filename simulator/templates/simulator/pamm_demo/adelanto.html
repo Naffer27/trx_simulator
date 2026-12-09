@@ -12,7 +12,7 @@
     <a href="{% url 'simulator:pamm_adelanto_ops' %}?estrategia={{ key }}"{% if page == "ops" %} aria-current="page"{% endif %}>Ops PAMM</a>
     {% can_view_crm request.user as owner %}{% if owner %}<a href="{% url 'simulator:pamm_ensayos_titular' %}"{% if page == "ensayos" %} aria-current="page"{% endif %}>Mis ensayos PAMM</a>{% endif %}
     {% else %}
-    <a href="{% url 'simulator:pamm_adelanto' %}" {% if page == "explorar" %}aria-current="page"{% endif %}>Explorar estrategias</a>
+    <a href="{% url 'simulator:pamm_adelanto' %}?vista=estrategias" {% if page == "explorar" %}aria-current="page"{% endif %}>Explorar estrategias</a>
     <a href="{% url 'simulator:pamm_adelanto_inversion' %}?estrategia={{ key }}" {% if page == "inversion" %}aria-current="page"{% endif %}>Mi inversión</a>
     {% if master_link_key %}<a href="{% url 'simulator:pamm_adelanto_master' %}?estrategia={{ master_link_key }}" {% if page == "master" %}aria-current="page"{% endif %}>Panel del master</a>{% endif %}
     {% endif %}

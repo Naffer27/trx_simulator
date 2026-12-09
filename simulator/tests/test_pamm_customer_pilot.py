@@ -43,16 +43,34 @@ class CustomerPilotTests(TestCase):
     def test_only_invited_customer_and_csrf(self):
         self.assertEqual(self.client.get(self.url).status_code,302)
         self.client.force_login(self.other)
+        entrance = reverse("simulator:pamm_adelanto")
+        self.assertContains(self.client.get(entrance), "Explorar estrategias PAMM")
         with patch.object(pilot.TrialPortal, "login", side_effect=AssertionError("no access")):
             for method in (self.client.get,self.client.post):
                 self.assertEqual(method(self.url, {"user":self.owner.pk}).status_code,403)
             self.assertEqual(self.client.get(self.preview).status_code,200)
         self.client.force_login(self.owner)
+        self.assertRedirects(self.client.get(entrance), self.url, fetch_redirect_response=False)
+        self.assertContains(self.client.get(entrance, {"vista": "estrategias"}), "Explorar estrategias PAMM")
         self.assertRedirects(self.client.get(self.preview),self.url,fetch_redirect_response=False)
         from django.test import Client
         browser=Client(enforce_csrf_checks=True)
         browser.force_login(self.owner)
         self.assertEqual(browser.post(self.url,{"action":"confirm"}).status_code,403)
+
+    def test_portfolio_displays_ledger_units_and_reservation_period(self):
+        snapshot = dict(fund="Atlas FX · Cuenta 1", investor="inversor-a", balance="200.00",
+                        rate="20", value="160.00", peak="170.00", units="37/3",
+                        period=5, last=4, share="25", can_subscribe=True, immediate=False,
+                        receipts=[], movements=[])
+        self.client.force_login(self.owner)
+        with patch.object(pilot.TrialPortal, "login"), patch.object(pilot.TrialPortal, "request"), \
+             patch.object(pilot.TrialPortal, "read", return_value=snapshot):
+            response = self.client.get(self.url)
+            for label in ("Participación individual", "25,00 %", "Período 4", "Período 5",
+                          "Unidades al último cierre", "12,333333", "$200,00", "$160,00", "$170,00",
+                          "20,00 %", "hasta el cierre del período 5", "Revisar aporte"):
+                self.assertContains(response, label)
 
     def test_review_is_bound_to_the_invited_investor(self):
         snapshot = dict(fund="Atlas FX", balance="2000.00", rate="20", value="500.00", peak="500.00", units="5",
