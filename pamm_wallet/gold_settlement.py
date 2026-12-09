@@ -8,7 +8,7 @@ from .settlement import distribute_cents, dollars, lot_rate
 
 def open_statement(pool, gross, free, movements, *, lots=None):
     if lots is None:
-        lots = list(pool.lots.select_related("fee_version").order_by("pk"))
+        lots = list(pool.lots.select_related("fee_version", "client_fee").order_by("pk"))
     units = [Fraction(lot.units) for lot in lots]
     total_units = sum(units)
     if total_units <= 0 or gross <= 0:
@@ -72,11 +72,9 @@ def open_statement(pool, gross, free, movements, *, lots=None):
         by_wallet[movement.wallet_id] += int(movement.value * 100)
     deposits = sum((m.value for m in subscriptions), dollars(0))
     for row, lot in zip(rows, lots):
-        if lot.fee_version_id:
-            row.update(fee_version=lot.fee_version_id, fee_percent=str(lot.fee_version.percent))
+        row.update(lot.fee_snapshot())
     for item, movement in zip(incoming, subscriptions):
-        if movement.fee_version_id:
-            item.update(fee_version=movement.fee_version_id, fee_percent=str(movement.fee_version.percent))
+        item.update(movement.fee_snapshot())
     report = dict(nav=str(after_nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free),
                 deposits=str(deposits), withdrawals=str(withdrawn), fee=str(fee),
                 equity=str(gross + deposits - fee - withdrawn), lots=rows, subscriptions=incoming,

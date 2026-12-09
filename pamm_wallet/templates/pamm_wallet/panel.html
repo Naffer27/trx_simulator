@@ -1,4 +1,4 @@
-{% extends "pamm_wallet/base.html" %}{% load pamm_portal pamm_demo l10n %}{% block content %}
+{% extends "pamm_wallet/base.html" %}{% load pamm_portal pamm_demo l10n tz %}{% block content %}
 {% if is_ops and page == "ops" %}{% include "pamm_wallet/ops_nav.html" %}{% if practice_config %}<section class="card"><h2>Participación de Tesorería</h2>
 <p>Período {{ pool.next_period }}{% if practice_rule %} · {{ practice_rule.policy }}{% endif %}</p>
 {% if practice_fixed %}<p>Participación fijada para este período.</p>{% else %}
@@ -9,37 +9,68 @@
 <div class="heading"><p class="over">Período {{ pool.next_period }} · Liquidez A-Book pendiente</p><h1>{{ pool.name }}</h1></div>
 {% if error %}<p class="result" role="alert">{{ error }}</p>{% endif %}
 {% if page == 'explorar' %}
-<section class="card"><h2>Cuenta común</h2><dl class="details"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl><a class="button" href="{% fund_url 'inversion' %}">Ver mi inversión</a></section>
+<section class="card"><h2>Cuenta común</h2><dl class="details"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl>{% if subscriptions_open and not contributions_frozen %}<a class="button" href="{% fund_url 'aporte' %}">Invertir desde mi billetera</a>{% endif %} <a href="{% fund_url 'inversion' %}">Ver mi inversión</a></section>
+{% elif page == 'aporte' %}
+<section class="card">
+  <h2>Invertir desde mi billetera</h2>
+  <dl class="details"><dt>Billetera disponible</dt><dd>{{ wallet.available_balance|usd }}</dd>
+    <dt>Comisión de éxito del aporte</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl>
+  <p>La comisión se aplica a las ganancias que superen {% if investor_hwm %}el máximo de tu inversión en {{ pool.name }}{% else %}el máximo de este aporte{% endif %}.</p>
+  {% if contributions_frozen %}<p>Los aportes se reanudan tras la firma del cierre.</p>
+  {% elif not subscriptions_open %}<p>Aportes pausados.</p>
+  {% elif wallet.available_balance <= 0 %}<p>Necesitas saldo disponible para aportar.</p><a href="{% url 'deposit' %}">Depositar en mi billetera</a>
+  {% else %}
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="request"><input type="hidden" name="period" value="{{ pool.next_period|unlocalize }}">
+    <input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="client_fee" value="{{ client_fee|unlocalize }}"><input type="hidden" name="fee_version" value="{{ fee_version|unlocalize }}">
+    <label>Importe a invertir en USD<input name="value" type="number" min="0.01" max="{{ wallet.available_balance|unlocalize }}" step="0.01" required></label>
+    <button class="button">Confirmar aporte</button>
+  </form>{% endif %}
+  <a href="{% fund_url 'inversion' %}">Volver a Mi inversión</a>
+</section>
 {% elif page == 'inversion' %}
-<div class="metrics"><div><span>Billetera disponible</span><strong>{{ wallet.available_balance|usd }}</strong></div><div><span>Valor invertido al último cierre</span><strong>{{ value|usd }}</strong></div><div><span>Unidades al último cierre</span><strong>{{ units|pamm_number:6 }}</strong></div></div>
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+<div class="metrics">
+  <div>
+    <span>Participación individual</span>
+    {% if not last %}<strong>Pendiente del primer cierre</strong>
+    {% elif closing_share_percent == None %}<strong>Sin unidades en el fondo</strong>
+    {% else %}<strong>{{ closing_share_percent|pamm_number }} %</strong>{% endif %}
+    {% if last %}<small>Del fondo al último cierre firmado · Período {{ last.number }}</small>{% endif %}
+  </div>
+  <div><span>Billetera disponible</span><strong>{{ wallet.available_balance|usd }}</strong></div><div><span>{% if posted_contributions %}Capital invertido con los aportes confirmados{% else %}Valor invertido al último cierre{% endif %}</span><strong>{{ value|usd }}</strong></div><div><span>{% if posted_contributions %}Unidades actuales{% else %}Unidades al último cierre{% endif %}</span><strong>{{ units|pamm_number:6 }}</strong></div></div>
+{% if posted_contributions %}<p>Aportes incorporados en este período: {{ posted_contributions|usd }}</p>{% endif %}
 {% if investor_hwm %}<section class="card"><h2>Mi máximo en {{ pool.name }}</h2><dl class="details">
 <dt>Máximo único por inversor</dt><dd>{{ investor_peak|usd }}</dd>
 <dt>Falta por recuperar al último cierre</dt><dd>{{ recovery|usd }}</dd></dl></section>{% endif %}
-{% for n,delta,share,capital in practice_receipts %}<section class="card"><h2>Mi resultado de OANDA · período {{ n }}</h2><p>Participación {{ share }} %</p><p>Resultado del período {{ delta }} USD</p><p>Capital bruto a centavos {{ capital|usd }}</p></section>{% endfor %}
+{% for n,delta,share,capital in practice_receipts %}<section class="card"><h2>Mi resultado de OANDA · período {{ n }}</h2><p>Participación en la operación: {{ share }} %</p><p>Resultado del período {{ delta }} USD</p><p>Capital bruto a centavos {{ capital|usd }}</p></section>{% endfor %}
 {% if investor_receipts %}<section class="card"><h2>Mis comisiones por cierre</h2>
 {% for number,receipt in investor_receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ number }} · Comisión {{ receipt.fee|usd }}</summary>
 {% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}</details>{% endfor %}</section>{% endif %}
-<section class="card"><h2>Aportar o rescatar</h2>{% if cutoff %}<p>Las solicitudes del período están en revisión hasta la segunda firma.</p>{% else %}
+<section class="card"><h2>Aportar o rescatar</h2>
+{% if receiving_deadline %}<p>Tu próximo rescate corresponde al <strong>período {{ receiving }}</strong> si llega antes del {{ receiving_deadline }}. A partir de esa hora pasa al siguiente. El abono requiere dos firmas y efectivo disponible.</p>{% if redemption_mode == "request" and receiving != pool.next_period %}<p>Para fijar el precio al solicitar, espera la firma del período anterior.</p>{% endif %}{% endif %}
+{% if cutoff and not receiving_deadline %}<p>Las solicitudes del período están en revisión hasta la segunda firma.</p>{% else %}
 <p>El aporte reserva dólares en tu billetera. {% if redemption_mode == 'request' %}Al aceptar tu rescate se fija el valor de las unidades con el extracto del proveedor. La solicitud es definitiva. El pago llega al cierre con efectivo suficiente y dos firmas.{% else %}El rescate se calcula con el valor de tus unidades al cierre del período.{% endif %} Usa 100 para salir por completo.</p>
 <form method="post" action="{% fund_url page %}">{% csrf_token %}<input type="hidden" name="action" value="request"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="period" value="{{ pool.next_period }}">
 <input type="hidden" name="redemption_mode" value="{{ redemption_mode }}">
-<input type="hidden" name="fee_version" value="{{ fee_version|unlocalize }}">
+<input type="hidden" name="client_fee" value="{{ client_fee|unlocalize }}"><input type="hidden" name="fee_version" value="{{ fee_version|unlocalize }}">
 <p>Comisión de éxito para nuevos aportes: <strong>{{ fee_percent|pamm_number }} %</strong> de la ganancia que supere {% if investor_hwm %}el máximo conjunto de tu inversión en {{ pool.name }}{% else %}el máximo de tu aporte{% endif %}. Confirmar el aporte registra esta tarifa.</p>
 {% if not subscriptions_open %}<p><strong>Aportes pausados.</strong> Puedes solicitar un rescate.</p>{% endif %}
-<label>Movimiento<select name="kind">{% if subscriptions_open %}<option value="aporte">Aporte en USD</option>{% endif %}<option value="rescate">Rescate en %</option></select></label>
+<label>Movimiento<select name="kind">{% if subscriptions_open and not contributions_frozen %}<option value="aporte">Aporte en USD</option>{% endif %}<option value="rescate">Rescate en %</option></select></label>
 <label>Importe en USD o porcentaje según movimiento<input name="value" type="number" step=".01" min=".01" required></label><button class="button">Registrar solicitud</button></form>{% endif %}</section>
 <section class="card"><h2>Mis solicitudes</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Movimiento</th><th>Valor</th><th>Tarifa o precio aceptado</th><th>Estado</th></tr></thead>
-<tbody>{% for m in movements %}<tr><td>{{ m.period }}</td><td>{{ m.get_kind_display }}</td><td>{{ m.value|pamm_number }}</td><td>{% if m.kind == "aporte" %}{% if m.fee_version %}{{ m.fee_version.percent|pamm_number }} %{% else %}20 %{% endif %}{% elif m.redemption_quote %}Neto fijado {{ m.redemption_quote.net|usd }} · {{ m.accepted_at|date:"Y-m-d H:i:s T" }}{% else %}Al cierre{% endif %}</td><td>{% if m.cancelled %}Cancelada{% elif m.settled %}Liquidada{% elif cutoff %}En revisión{% elif m.redemption_quote %}Precio fijado · pendiente de pago{% else %}<form method="post" action="{% fund_url page %}">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="movement" value="{{ m.pk }}"><button>Cancelar solicitud</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">Sin solicitudes.</td></tr>{% endfor %}</tbody></table></div></section>
+<tbody>{% for m in movements %}<tr><td>{{ m.period }}{% if m.cutoff_at %}{% timezone m.calendar_zone %}<br><small>Recibido {{ m.accepted_at|date:"d/m/Y H:i:s T" }}<br>Corte {{ m.cutoff_at|date:"d/m/Y H:i T" }}</small>{% endtimezone %}{% endif %}</td><td>{{ m.get_kind_display }}</td><td>{{ m.value|pamm_number }}</td><td>{% if m.kind == "aporte" %}{{ m.accepted_percent|pamm_number }} %{% elif m.redemption_quote %}Neto fijado {{ m.redemption_quote.net|usd }} · {{ m.accepted_at|date:"Y-m-d H:i:s T" }}{% else %}Al cierre{% endif %}</td><td>{% if m.cancelled %}Cancelada{% elif m.settled %}Liquidada{% elif cutoff and m.period == pool.next_period %}En revisión{% elif m.cutoff_at and m.cutoff_at <= now %}Pendiente de cierre{% elif m.redemption_quote %}Precio fijado · pendiente de pago{% else %}<form method="post" action="{% fund_url page %}">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="movement" value="{{ m.pk }}"><button>Cancelar solicitud</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">Sin solicitudes.</td></tr>{% endfor %}</tbody></table></div></section>
 <section class="card"><h2>Movimientos de mi billetera</h2><div class="table-wrap"><table><thead><tr><th>Detalle</th><th>Movimiento</th><th>Saldo</th></tr></thead><tbody>{% for tx in entries %}<tr><td>{{ tx.note }}</td><td>{{ tx.amount|usd }}</td><td>{{ tx.balance_after|usd }}</td></tr>{% endfor %}</tbody></table></div></section>
 {% else %}
 <div class="metrics"><div><span>Fondo</span><strong>{{ pool.equity|usd }}</strong></div><div><span>Comisión abonada al master</span><strong>{{ fee|usd }}</strong></div></div>
 {% if terminal_available %}{% include "pamm_wallet/terminal_register.html" %}
 {% elif page == 'master' and certification_mode %}{% include "pamm_wallet/master_instructions.html" %}{% endif %}
 {% if page == 'ops' %}
-<p>{% url 'pamm_fee_ledger' pool.pk as ledger_url %}{% if ledger_url %}<a href="{{ ledger_url }}">Libro contable de comisiones</a>{% endif %} · <a href="{% url 'fee_settings' pool.pk %}">Tarifas y contrato del master</a> · <a href="{% url 'ib_settings' pool.pk %}">Comisiones IB</a></p>
-<p><a class="button" href="{% fund_url 'venue_rehearsal' %}">{% if certification_mode %}Conciliar extracto del proveedor{% else %}Probar proveedor ficticio{% endif %}</a></p>
+{% if is_ops %}<p>{% url 'stopout_settings' pool.pk as risk_url %}{% if risk_url %}<a href="{{ risk_url }}">Stop-out del fondo</a> · {% endif %}{% url 'pamm_fee_ledger' pool.pk as ledger_url %}{% if ledger_url %}<a href="{{ ledger_url }}">Libro contable de comisiones</a>{% endif %} · <a href="{% url 'fee_settings' pool.pk %}">Tarifa general</a> · {% url 'book_settings' pool.pk as books_url %}{% if books_url %}<a href="{{ books_url }}">Libro de ejecución A/B</a> · {% endif %}<a href="{% url 'ib_settings' pool.pk %}">Comisiones IB</a></p>
+<p><a class="button" href="{% fund_url 'venue_rehearsal' %}">{% if certification_mode %}Conciliar extracto del proveedor{% else %}Probar proveedor ficticio{% endif %}</a></p>{% else %}<p><a href="{% url 'pamm_fee_ledger' pool.pk %}">Libro contable de comisiones</a></p>{% endif %}
 <section class="card">
   <h2>Cierre del período {{ pool.next_period }}</h2>
+  {% if period_deadline %}<p>Corte semanal <strong>{{ period_deadline }}</strong></p>{% endif %}
   {% if draft %}
     <p><strong>Versión {{ draft.revision }} pendiente de segunda firma.</strong> Preparada por {{ draft.prepared_by.username }}.</p>
     {% if draft.fictitious_execution %}<p>{{ draft.fictitious_execution.label }} · {{ draft.valuation_ref }}</p>{% endif %}
@@ -47,7 +78,7 @@
       <dt>Patrimonio bruto</dt><dd>{{ draft.gross|usd }}</dd>
       <dt>Efectivo libre</dt><dd>{{ draft.free_cash|usd }}</dd>
       <dt>Comisión</dt><dd>{{ draft.statement.fee|usd }}</dd>
-      {% if draft.statement.contract %}<dt>Parte del master</dt><dd>{{ draft.statement.master_fee|usd }}</dd><dt>Parte del broker</dt><dd>{{ draft.statement.broker_fee|usd }}</dd>{% endif %}
+      {% if draft.statement.contract %}<dt>Contrato aplicado</dt><dd>#{{ draft.statement.contract }}</dd><dt>Parte del master</dt><dd>{{ draft.statement.master_fee|usd }}</dd><dt>Parte del broker</dt><dd>{{ draft.statement.broker_fee|usd }}</dd>{% endif %}
       <dt>Aportes</dt><dd>{{ draft.statement.deposits|usd }}</dd>
       <dt>Rescates</dt><dd>{{ draft.statement.withdrawals|usd }}</dd>
       <dt>Fondo final</dt><dd>{{ draft.statement.equity|usd }}</dd>
@@ -64,7 +95,7 @@
         <button class="button">Confirmar con segunda firma</button>
       </form>
     {% endif %}
-    <details><summary>Retirar borrador</summary>
+    {% if is_ops %}<details><summary>Retirar borrador</summary>
       <form method="post" action="{% fund_url page %}">{% csrf_token %}
         <input type="hidden" name="action" value="withdraw_draft">
         <input type="hidden" name="period" value="{{ draft.number }}">
@@ -73,6 +104,9 @@
         <button class="button">Retirar versión {{ draft.revision }}</button>
       </form>
     </details>
+    {% endif %}
+  {% elif not is_ops %}
+    <p>Esperando la primera firma del operador.</p>
   {% elif certification_mode %}
     <p>Consulta el extracto del proveedor para preparar este cierre.</p>
   {% else %}
@@ -102,8 +136,8 @@
   {% endfor %}
 </section>{% endif %}
 {% endif %}
-<section class="card"><h2>Historial de cierres</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Versión</th>{% if is_ops %}<th>Preparó</th><th>Segunda firma</th>{% endif %}<th>Patrimonio bruto</th><th>Aportes</th><th>Rescates</th><th>Comisión</th><th>Fondo final</th></tr></thead>
-<tbody>{% for p in periods %}<tr><td>{{ p.number }}</td><td>{{ p.revision }}</td>{% if is_ops %}<td>{{ p.prepared_by.username }}</td><td>{{ p.approved_by.username }}</td>{% endif %}<td>{{ p.gross|usd }}</td><td>{{ p.statement.deposits|usd }}</td><td>{{ p.statement.withdrawals|usd }}</td><td>{{ p.statement.fee|usd }}{% if is_ops and p.statement.investors %}<details><summary>Comisiones por inversor</summary>
-{% for name,wallet,receipt in p.investor_receipts %}<p><strong>{{ name }} · Billetera #{{ wallet }}</strong></p>{% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}{% endfor %}</details>{% endif %}{% if p.statement.contract and is_ops %}<details><summary>Reparto</summary>Master {{ p.statement.master_fee|usd }} · Broker {{ p.statement.broker_fee|usd }} · Contrato #{{ p.statement.contract }}</details>{% endif %}</td><td>{{ p.statement.equity|usd }}</td></tr>{% if is_ops and p.fictitious_execution.allocation %}<tr><td colspan="9">{% include "pamm_wallet/practice_split.html" with a=p.fictitious_execution.allocation %}</td></tr>{% endif %}{% if is_ops and p.fictitious_execution.treasury %}<tr><td colspan="9">{% include "pamm_wallet/source_precision.html" with prec=p.fictitious_execution.treasury %}</td></tr>{% endif %}{% if p.fictitious_execution.gold_position %}<tr><td colspan="{% if is_ops %}9{% else %}7{% endif %}"><details><summary>Ver valoración de oro del período {{ p.number }}</summary>
+<section class="card"><h2>Historial de cierres</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Versión</th>{% if page == 'ops' %}<th>Preparó</th><th>Segunda firma</th>{% endif %}<th>Patrimonio bruto</th><th>Aportes</th><th>Rescates</th><th>Comisión</th><th>Fondo final</th></tr></thead>
+<tbody>{% for p in periods %}<tr><td>{{ p.number }}</td><td>{{ p.revision }}</td>{% if page == 'ops' %}<td>{{ p.prepared_by.username }}</td><td>{{ p.approved_by.username }}</td>{% endif %}<td>{{ p.gross|usd }}</td><td>{{ p.statement.deposits|usd }}</td><td>{{ p.statement.withdrawals|usd }}</td><td>{{ p.statement.fee|usd }}{% if page == 'ops' and p.statement.investors %}<details><summary>Comisiones por inversor</summary>
+{% for name,wallet,receipt in p.investor_receipts %}<p><strong>{{ name }} · Billetera #{{ wallet }}</strong></p>{% include "pamm_wallet/investor_receipt.html" with receipt=receipt %}{% endfor %}</details>{% endif %}{% if p.statement.contract and page == 'ops' %}<details><summary>Reparto</summary>Master {{ p.statement.master_fee|usd }} · Broker {{ p.statement.broker_fee|usd }} · Contrato #{{ p.statement.contract }}</details>{% endif %}</td><td>{{ p.statement.equity|usd }}</td></tr>{% if is_ops and p.fictitious_execution.allocation %}<tr><td colspan="9">{% include "pamm_wallet/practice_split.html" with a=p.fictitious_execution.allocation %}</td></tr>{% endif %}{% if is_ops and p.fictitious_execution.treasury %}<tr><td colspan="9">{% include "pamm_wallet/source_precision.html" with prec=p.fictitious_execution.treasury %}</td></tr>{% endif %}{% if p.fictitious_execution.gold_position %}<tr><td colspan="{% if is_ops %}9{% else %}7{% endif %}"><details><summary>Ver valoración de oro del período {{ p.number }}</summary>
 {% include "pamm_wallet/gold_details.html" with position=p.fictitious_execution.gold_position report=p.statement %}
 </details></td></tr>{% endif %}{% endfor %}</tbody></table></div></section>{% endif %}{% endblock %}

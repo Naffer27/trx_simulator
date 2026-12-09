@@ -8,6 +8,7 @@ from django.urls import reverse
 from simulator.models import BrokerLedger, PammSuccessFee, WalletTransaction
 from simulator.pamm_demo_views import _render_preview
 from . import payments, services
+from .models import Pool
 from .rehearsal import seed
 from .gold_settlement import open_statement
 
@@ -24,7 +25,12 @@ class FeeSettingsTests(TestCase):
         data = {"action": action, prefix+"-previous": previous, prefix+"-percent": percent}
         if action == "contrato":
             data["contract-reference"] = "Contrato de prueba"
-        return self.client.post(reverse("fee_settings", args=[self.pool.pk]) + "?estrategia=" + strategy, data)
+        account = self.pool
+        if strategy != account.fee_strategy:
+            account, _ = Pool.objects.get_or_create(strategy_key=strategy, defaults={
+                "name": strategy, "execution_account": "ensayo-" + strategy, "master": self.pool.master})
+        route = "local_risk:strategy" if actor == "revisor" else "fee_settings"
+        return self.client.post(reverse(route, args=[account.pk]), data)
 
     def test_public_cards_and_internal_privacy(self):
         for who in ("inversor-a", "master", "operador"):

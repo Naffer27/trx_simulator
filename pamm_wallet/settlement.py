@@ -4,12 +4,11 @@ from decimal import Decimal, ROUND_HALF_UP
 from fractions import Fraction
 
 from simulator.pamm_demo import OPENING_NAV, Stake
-from simulator.models import PammSuccessFee
 from . import watermarks
 
 
 def lot_rate(lot):
-    return Fraction(PammSuccessFee.percent_for(lot.fee_version)) / 100
+    return Fraction(lot.accepted_percent) / 100
 
 
 def current_contract(pool, number):
@@ -41,7 +40,7 @@ def distribute_cents(amounts):
 
 def statement(pool, gross, free_cash, movements, *, lots=None):
     if lots is None:
-        lots = list(pool.lots.select_related("fee_version").order_by("pk"))
+        lots = list(pool.lots.select_related("fee_version", "client_fee").order_by("pk"))
     stakes = [Stake(str(lot.pk), Fraction(lot.units), Fraction(lot.high_water), lot.wallet_id == pool.master_id)
               for lot in lots]
     by_wallet = defaultdict(list)
@@ -96,11 +95,9 @@ def statement(pool, gross, free_cash, movements, *, lots=None):
     total_in = sum((m.value for m in subscriptions), Decimal("0.00"))
     ending = gross + total_in - fee - withdrawn
     for row, lot in zip(rows, lots):
-        if lot.fee_version_id:
-            row.update(fee_version=lot.fee_version_id, fee_percent=str(lot.fee_version.percent))
+        row.update(lot.fee_snapshot())
     for item, movement in zip(incoming, subscriptions):
-        if movement.fee_version_id:
-            item.update(fee_version=movement.fee_version_id, fee_percent=str(movement.fee_version.percent))
+        item.update(movement.fee_snapshot())
     report = dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),
                 deposits=str(total_in), withdrawals=str(withdrawn), fee=str(fee), equity=str(ending),
                 lots=rows, subscriptions=incoming, payouts=payouts)

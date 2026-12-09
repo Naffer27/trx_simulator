@@ -2,11 +2,13 @@ from uuid import uuid4
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Prefetch
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
-from simulator.models import WithdrawalRequest
+from simulator.models import PayoutAttempt, PayoutWebhookEvent, WithdrawalRequest
+from simulator.payout_orchestrator import TERMINAL_NOTICE_CONFLICT
 from simulator.wallet_ledger import InsufficientFunds, get_or_create_wallet
 
 from . import payments, services
@@ -20,7 +22,8 @@ def portal(request, page="home"):
     services.local_only()
     actor = request.user
     is_ops = services.ops(actor)
-    if page in ("payments_ops", "pamm_funds") and not is_ops:
+    can_review = services.can_review(actor)
+    if (page == "payments_ops" and not is_ops) or (page == "pamm_funds" and not can_review):
         raise PermissionDenied
     error = ""
     if request.method == "POST":
@@ -39,9 +42,19 @@ def portal(request, page="home"):
         except (KeyError, ValueError):
             error = "Revisa el importe, la referencia o el estado de la solicitud."
     wallet, _ = get_or_create_wallet(actor)
-    context = {"page": page, "is_ops": is_ops, "is_master": Pool.objects.filter(master=wallet).exists(),
+    context = {"page": page, "is_ops": is_ops, "can_review": can_review, "is_master": Pool.objects.filter(master=wallet).exists(),
                "wallet": wallet, "key": uuid4(), "error": error}
     if page == "payments_ops":
+        terminal_notices = PayoutWebhookEvent.objects.filter(
+            normalized_status__in=(PayoutAttempt.STATUS_FAILED, PayoutAttempt.STATUS_COMPLETED),
+        ).order_by("received_at", "pk")
+        context["manual_reviews"] = PayoutAttempt.objects.filter(
+            provider="pamm_trial", withdrawal_request__trialpayment__isnull=False,
+            webhook_events__correlation_status=PayoutWebhookEvent.STATUS_MANUAL_REVIEW,
+            webhook_events__last_error__startswith=TERMINAL_NOTICE_CONFLICT,
+        ).select_related("withdrawal_request__user").prefetch_related(
+            Prefetch("webhook_events", queryset=terminal_notices, to_attr="terminal_notices")
+        ).distinct().order_by("-pk")
         context["pending"] = WithdrawalRequest.objects.filter(
             trialpayment__isnull=False, status=WithdrawalRequest.STATUS_PENDING,
         ).select_related("user", "first_approved_by").order_by("created_at")

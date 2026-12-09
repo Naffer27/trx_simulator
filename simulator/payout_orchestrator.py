@@ -876,6 +876,40 @@ def _mark_webhook_event_unresolved(event_id, *, last_error, bump_retry):
         )
 
 
+TERMINAL_NOTICE_CONFLICT = "Avisos finales contradictorios"
+
+
+def _hold_conflicting_notice(event, attempt, request):
+    if event.provider != "pamm_trial" or not isinstance(attempt, PayoutAttempt):
+        return False
+    if {attempt.status, event.normalized_status} != {PayoutAttempt.STATUS_FAILED, PayoutAttempt.STATUS_COMPLETED}:
+        return False
+
+    # The financial applier already returned the authoritative terminal state.
+    # Serialize notices for this attempt so distinct payloads share one Ops alert.
+    with transaction.atomic():
+        notice = PayoutWebhookEvent.objects.select_for_update().get(pk=event.pk)
+        PayoutAttempt.objects.select_for_update().only("pk").get(pk=attempt.pk)
+        open_alerts = PayoutWebhookEvent.objects.filter(
+            correlated_attempt=attempt, correlation_status=PayoutWebhookEvent.STATUS_MANUAL_REVIEW,
+            last_error__startswith=TERMINAL_NOTICE_CONFLICT,
+        )
+        if open_alerts.filter(pk=notice.pk).exists():
+            return True
+        first_notice = not open_alerts.exists()
+        notice.correlation_status = PayoutWebhookEvent.STATUS_MANUAL_REVIEW
+        notice.correlated_attempt = attempt
+        notice.last_error = f"{TERMINAL_NOTICE_CONFLICT}. Retiro {attempt.withdrawal_request_id}, intento {attempt.status}, aviso {notice.normalized_status}."
+        notice.next_retry_at = None
+        notice.resolved_at = None
+        notice.save(update_fields=["correlation_status", "correlated_attempt", "last_error", "next_retry_at", "resolved_at", "updated_at"])
+        if first_notice:
+            log_audit(request, EV_WITHDRAW_WEBHOOK_MANUAL_REVIEW, notice.last_error,
+                      detail={"withdrawal_id": attempt.withdrawal_request_id, "payout_attempt_id": attempt.pk,
+                              "webhook_event_id": notice.pk, "provider_reference": notice.provider_reference})
+    return True
+
+
 def process_webhook_event(event_id, *, request=None):
     """
     FIX-02A.4 — the single pipeline for EVERY durable webhook event,
@@ -913,7 +947,16 @@ def process_webhook_event(event_id, *, request=None):
     with transaction.atomic():
         webhook_event = PayoutWebhookEvent.objects.select_for_update().get(pk=event_id)
         if webhook_event.correlation_status == PayoutWebhookEvent.STATUS_RESOLVED:
-            return webhook_event, None  # Caso B — already resolved, nothing to do
+            # A historical receipt may have been marked resolved after a terminal no-op.
+            if webhook_event.provider == "pamm_trial" and webhook_event.correlated_attempt_id and webhook_event.normalized_status in (
+                PayoutAttempt.STATUS_FAILED, PayoutAttempt.STATUS_COMPLETED,
+            ) and _hold_conflicting_notice(webhook_event, webhook_event.correlated_attempt, request):
+                webhook_event.refresh_from_db()
+            return webhook_event, None
+        if (webhook_event.provider == "pamm_trial"
+                and webhook_event.correlation_status == PayoutWebhookEvent.STATUS_MANUAL_REVIEW
+                and webhook_event.last_error.startswith(TERMINAL_NOTICE_CONFLICT)):
+            return webhook_event, None
         target = resolve_payout_target(_to_provider_event(webhook_event))
     # TXN0 committed (read-only); lock released here.
 
@@ -958,6 +1001,9 @@ def process_webhook_event(event_id, *, request=None):
         _apply_legacy_withdrawal_webhook(target.withdrawal_request, event, request=request)
     elif isinstance(target, AttemptMatch):
         attempt_for_fk = _apply_attempt_webhook(target.attempt, event, request=request)
+        if _hold_conflicting_notice(webhook_event, attempt_for_fk, request):
+            webhook_event.refresh_from_db()
+            return webhook_event, target
 
     # TXN2 — mark RESOLVED. A guarded UPDATE (WHERE on current status)
     # is itself atomic/check-and-set — no separate select_for_update

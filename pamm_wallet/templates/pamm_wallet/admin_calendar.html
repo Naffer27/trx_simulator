@@ -1,0 +1,12 @@
+{% extends "admin/base_site.html" %}{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">{% endblock %}
+{% block breadcrumbs %}<nav class="breadcrumbs"><a href="{% url 'local_risk:index' %}">Operaciones · PAMM</a> › <a href="{% url 'local_risk:strategy' pool.pk %}">{{ pool.name }}</a> › Calendario semanal</nav>{% endblock %}
+{% block content %}
+{% if deadline %}<p>Los rescates se reciben para el período <strong>{{ number }}</strong> hasta el <strong>{{ deadline }}</strong>. A partir de ese instante corresponden al período siguiente.</p>{% else %}<p>Actualmente el operador marca el corte al preparar el cierre.</p>{% endif %}
+<form method="post">{% csrf_token %}
+<fieldset class="module aligned"><h2>Horario de corte</h2>{{ form.non_field_errors }}{{ form.previous }}{{ form.previous.errors }}
+{% for field in form.visible_fields %}<div class="form-row">{{ field.errors }}{{ field.label_tag }} {{ field }}</div>{% endfor %}</fieldset>
+<p>Una vez activo, los cambios de horario se aplican después del período que está recibiendo solicitudes. El operador y el revisor firman el cierre antes del pago.</p>
+<div class="submit-row"><input type="submit" class="default" value="Guardar calendario"></div></form>
+{% if rules %}<h2>Historial de configuración</h2><table><thead><tr><th>Desde el período</th><th>Primer corte local</th><th>Zona</th><th>Guardado por</th></tr></thead><tbody>{% for rule in rules %}<tr><td>{{ rule.from_period }}</td><td>{{ rule.first_date|date:"d/m/Y" }} {{ rule.local_time|time:"H:i" }}</td><td>{{ rule.zone_name }}</td><td>{{ rule.author }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% endblock %}

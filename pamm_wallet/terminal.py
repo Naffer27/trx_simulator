@@ -43,7 +43,7 @@ def snapshot(pool):
     fills, positions, balance, equity, used = venue.balances()
     def position(f):
         return dict(id=f.pk, sym=f.ticket.symbol, side=f.ticket.side, lots=float(f.ticket.quantity / MARKETS[f.ticket.symbol].contract),
-                    entry=float(f.price), time=int(f.executed_at.timestamp()*1000), sl=None, tp=None, reference=str(f.ticket.key))
+                    book=f.ticket.book, entry=float(f.price), time=int(f.executed_at.timestamp()*1000), sl=None, tp=None, reference=str(f.ticket.key))
     quotes = [dict(sym=s, name=m.name, bid=float(m.price("sell", venue.minute)), ask=float(m.price("buy", venue.minute)), badge=s[:3],
                    chg=float((m.price("sell", venue.minute) / m.price("sell", venue.minute-1440) - 1)*100),
                    tape=[float(x) for x in m.marks], spreadUnit=.01 if s == "XAUUSD" else .0001,

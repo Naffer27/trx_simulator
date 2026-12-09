@@ -1,0 +1,18 @@
+<h2>{{ pool.name }} · Libro {{ current.book|default:"A" }}</h2>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if supported %}
+<p>El libro vigente se aplica al abrir cada posición. Una posición abierta conserva su libro hasta que se cierra.</p>
+{% if not reviewer %}<form method="post">{% csrf_token %}{{ form.as_p }}<button name="action" value="propose">Firmar propuesta</button></form>{% endif %}
+{% else %}<p>El conector de esta cuenta admite únicamente el libro A.</p>{% endif %}
+<h2>Cambios de libro</h2>
+{% for change in history %}<section class="card"><p><strong>#{{ change.pk }} · Libro {{ change.book }}</strong> · {{ change.reason }}</p>
+<p>Primera firma de {{ change.proposed_by }} · {{ change.proposed_at|date:"Y-m-d H:i:s" }} UTC.</p>
+{% if change.withdrawn_at %}<p>Propuesta retirada.</p>
+{% elif change.approved_at %}<p>Segunda firma de {{ change.approved_by }} · {{ change.approved_at|date:"Y-m-d H:i:s" }} UTC. Vigencia desde {{ change.effective_at|date:"Y-m-d H:i:s" }} UTC.</p>
+{% else %}<p>Pendiente de segunda firma. Vigencia solicitada: {{ change.not_before|date:"Y-m-d H:i:s"|default:"al aprobar" }}.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ change.pk }}">
+{% if reviewer %}<button name="action" value="approve">Dar segunda firma</button>{% elif user.pk == change.proposed_by_id %}<button name="action" value="withdraw">Retirar propuesta</button>{% endif %}</form>
+{% endif %}</section>{% empty %}<p>Sin cambios registrados.</p>{% endfor %}
+<h2>Asientos de ejecución</h2>
+<table><thead><tr><th>Asiento</th><th>Operación</th><th>Libro</th><th>Contraparte</th><th>Referencia</th><th>Unidades del fondo</th><th>Resultado realizado (USD)</th></tr></thead><tbody>
+{% for e in entries %}<tr><td>{{ e.pk }}</td><td>{% if e.fill.closes_id %}Cierre de #{{ e.fill.closes_id }}{% else %}Apertura #{{ e.fill.pk }}{% endif %} · {{ e.fill.ticket.symbol }}</td><td>{{ e.fill.ticket.book }}</td><td>{{ e.get_counterparty_display }}</td><td>{{ e.fill.ticket.venue_id }}</td><td>{{ e.units }}</td><td>{{ e.realized_usd }}</td></tr>{% empty %}<tr><td colspan="7">Sin ejecuciones en el terminal de pruebas.</td></tr>{% endfor %}</tbody></table>

@@ -10,15 +10,17 @@ from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from simulator.models import BrokerLedger, PammSuccessFee, Wallet, WalletTransaction
+from simulator.models import BrokerLedger, Wallet, WalletTransaction
 from simulator.pamm_execution import PoolValuation
 from simulator.permission_levels import is_ops_admin
 from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet
 from . import allocation, certification, gold_valuation, redemption_pricing, watermarks
+from . import weekly_calendar
 from .gold_settlement import open_statement
 from .precision import require_empty_pool
 from .models import TreasuryStatement, Lot, Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
 from .oanda_practice import ADAPTER as OANDA_PRACTICE
+from .models import ClientFeeRule
 from .settlement import split_commission, statement
 
 
@@ -46,6 +48,16 @@ def ops(user):
     return user.is_authenticated and user.is_active and user.is_staff and is_ops_admin(user)
 
 
+def can_review(user):
+    if ops(user):
+        return True
+    if not (user.is_authenticated and user.is_active and user.is_staff):
+        return False
+    from django.contrib.auth.models import Permission
+    return Permission.objects.filter(content_type__app_label="pamm_wallet", codename="review_pamm_close").filter(
+        Q(user=user) | Q(group__user=user)).exists()
+
+
 def investment_pools(user):
     return Pool.objects.filter(Q(members__user=user) | Q(master__user=user)).distinct()
 
@@ -62,7 +74,7 @@ def require_open(pool, number):
 
 
 @transaction.atomic
-def request_movement(pool_id, actor, number, kind, value, key, *, accepted_version=0, redemption_mode=RedemptionPolicy.Mode.CLOSE):
+def request_movement(pool_id, actor, number, kind, value, key, *, accepted_version=0, accepted_client_fee=0, redemption_mode=RedemptionPolicy.Mode.CLOSE):
     pool = locked_pool(pool_id)
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied
@@ -73,13 +85,26 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
     key = UUID(str(key))
     existing = Movement.objects.filter(key=key).first()
     if existing:
-        if (existing.pool_id, existing.wallet_id, existing.period, existing.kind, existing.value) != (
-                pool.pk, wallet.pk, number, kind, amount):
+        if (existing.pool_id, existing.wallet_id, existing.kind, existing.value) != (
+                pool.pk, wallet.pk, kind, amount) or (existing.cutoff_at is None and existing.period != number):
             raise ValueError("La referencia ya pertenece a otra solicitud.")
-        if kind == "aporte" and (existing.fee_version_id or 0) != int(accepted_version):
+        if kind == "aporte" and (existing.fee_version_id or 0, existing.client_fee_id or 0) != (int(accepted_version), int(accepted_client_fee)):
             raise ValueError("Esta referencia ya identifica un aporte con otras condiciones.")
         return existing
-    require_open(pool, number)
+    accepted_at = timezone.now()
+    rules = weekly_calendar.rules_for(pool)
+    target, deadline = weekly_calendar.receiving_period(rules, pool.next_period, accepted_at)
+    if kind == "rescate" and deadline:
+        number = target
+        if pool.periods.filter(number=number).exists():
+            raise ValueError("Este período ya está en revisión.")
+        if pool.movements.filter(kind="rescate", wallet=wallet, period__lt=number, settled=False,
+                                 cancelled=False, value=100).exists():
+            raise ValueError("Tienes un rescate total pendiente de liquidar.")
+    else:
+        require_open(pool, number)
+        if deadline and target != number:
+            raise ValueError("El corte ya pasó. Podrás aportar cuando se abra el siguiente período.")
     opening = (allocation.first_subscription(pool, number, kind)
                if kind == "aporte" and certification.adapter_path(pool) == OANDA_PRACTICE else None)
     quote = None
@@ -99,18 +124,21 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
             if statement_path(pool.execution_account, number).exists():
                 raise ValueError("El extracto de este período ya está emitido. Solicita el rescate en el siguiente.")
         if mode == RedemptionPolicy.Mode.REQUEST:
+            if number != pool.next_period:
+                raise ValueError("Para fijar el precio al solicitar, espera la firma del período anterior.")
             quote = redemption_pricing.capture(pool, number, wallet.pk, amount, policy)
     elif kind != "aporte":
         raise ValueError("Movimiento desconocido.")
     if kind == "aporte" and not SubscriptionPolicy.is_open(pool.fee_strategy):
         raise ValueError("Los aportes a esta estrategia están pausados.")
-    accepted_at = timezone.now()
-    version = PammSuccessFee.current(pool.fee_strategy, at=accepted_at) if kind == "aporte" else None
-    if kind == "aporte" and int(accepted_version) != (version.pk if version else 0):
+    version, client_fee = ClientFeeRule.effective_terms(pool, wallet.pk, at=accepted_at) if kind == "aporte" else (None, None)
+    if kind == "aporte" and (int(accepted_version), int(accepted_client_fee)) != (version.pk if version else 0, client_fee.pk if client_fee else 0):
         raise ValueError("La comisión de éxito cambió. Revisa la tarifa antes de confirmar el aporte.")
+    scheduled_cutoff = deadline if kind == "rescate" else None
+    record_acceptance = kind == "aporte" or scheduled_cutoff or quote or certification.adapter_path(pool) == OANDA_PRACTICE
     m = Movement.objects.create(pool=pool, wallet=wallet, period=number, key=key, kind=kind, value=amount,
-                                fee_version=version, redemption_quote=quote,
-                                accepted_at=accepted_at if kind == "aporte" or quote or certification.adapter_path(pool) == OANDA_PRACTICE else None)
+                                fee_version=version, client_fee=client_fee, redemption_quote=quote,
+                                cutoff_at=scheduled_cutoff, accepted_at=accepted_at if record_acceptance else None)
     if kind == "aporte":
         m.entry = debit_wallet(wallet.pk, amount, WalletTransaction.TX_TRANSFER_OUT,
                                note=f"Reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
@@ -130,7 +158,11 @@ def cancel_movement(pool_id, actor, movement_id):
         raise ValueError("El rescate ya tiene un precio fijado y es definitivo.")
     if m.settled:
         raise ValueError("Este movimiento ya se liquidó.")
-    require_open(pool, m.period)
+    deadline = m.cutoff_at or weekly_calendar.cutoff(weekly_calendar.rules_for(pool), m.period)
+    if deadline and timezone.now() >= deadline:
+        raise ValueError("Ya pasó el corte de esta solicitud.")
+    if not m.cutoff_at or m.period <= pool.next_period:
+        require_open(pool, m.period)
     if m.kind == "aporte":
         m.reversal = credit_wallet(m.wallet_id, m.value, WalletTransaction.TX_TRANSFER_IN,
                                    note=f"Devolución de reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
@@ -140,7 +172,7 @@ def cancel_movement(pool_id, actor, movement_id):
 
 
 def pending(pool, number):
-    return list(pool.movements.filter(period=number, cancelled=False, settled=False).select_related("fee_version").order_by("pk"))
+    return list(pool.movements.filter(period=number, cancelled=False, settled=False).select_related("fee_version", "client_fee").order_by("pk"))
 
 
 def cutoff_statement(pool, number, gross, free_cash, movements, receipt):
@@ -228,6 +260,9 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
     next_revision = existing.revision + 1 if existing else 1
     if pool.next_period != number or revision != next_revision:
         raise ValueError("El período o la versión del cierre cambió. Actualiza la pantalla.")
+    deadline = weekly_calendar.cutoff(weekly_calendar.rules_for(pool), number)
+    if deadline and valuation.as_of < deadline:
+        raise ValueError("La valoración debe ser del corte semanal o posterior antes de preparar el cierre.")
     reused = pool.periods.filter(valuation_ref=valuation.reference).exists()
     stale = pool.periods.filter(approved_at__isnull=False, valued_at__gt=valuation.as_of).exists()
     if reused or stale:
@@ -265,7 +300,7 @@ def withdraw_draft(pool_id, actor, number, *, revision, reason):
 
 def approve(pool_id, actor, number, *, revision=1):
     local_only()
-    if not ops(actor):
+    if not can_review(actor):
         raise PermissionDenied
     draft = Period.objects.select_related("pool").get(pool_id=pool_id, number=number, revision=revision)
     if draft.prepared_by_id == actor.pk:
@@ -280,7 +315,7 @@ def approve(pool_id, actor, number, *, revision=1):
 @transaction.atomic
 def _post_approval(pool_id, actor, number, revision, checked):
     pool = locked_pool(pool_id)
-    if not ops(actor):
+    if not can_review(actor):
         raise PermissionDenied
     period = pool.periods.get(number=number, revision=revision)
     if period.withdrawn_at is not None:
@@ -305,11 +340,11 @@ def _post_approval(pool_id, actor, number, revision, checked):
             lot.save(update_fields=["units", "high_water"])
     for item in report["subscriptions"]:
         # Merge only subscriptions with the same high-water mark and accepted terms.
-        version_id = item.get("fee_version")
+        terms = {"fee_version_id": item.get("fee_version"), "client_fee_id": item.get("client_fee")}
         high = item.get("high", report["nav"])
-        lot = pool.lots.filter(wallet_id=item["wallet"], high_water=high, fee_version_id=version_id).order_by("pk").first()
+        lot = pool.lots.filter(wallet_id=item["wallet"], high_water=high, **terms).order_by("pk").first()
         if lot is None:
-            Lot.objects.create(pool=pool, wallet_id=item["wallet"], units=item["units"], high_water=high, fee_version_id=version_id)
+            Lot.objects.create(pool=pool, wallet_id=item["wallet"], units=item["units"], high_water=high, **terms)
         else:
             lot.units = str(Fraction(lot.units) + Fraction(item["units"]))
             lot.save(update_fields=["units"])

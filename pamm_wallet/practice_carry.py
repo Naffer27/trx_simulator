@@ -23,7 +23,7 @@ def issue(pool, movement, previous):
     nav = Fraction(previous.statement["nav"])
     check(nav > 0, "El último valor por unidad debe ser positivo.")
     pool.lots.create(wallet_id=movement.wallet_id, units=str(Fraction(movement.value) / nav),
-                     high_water=str(nav), fee_version_id=movement.fee_version_id)
+                     high_water=str(nav), fee_version_id=movement.fee_version_id, client_fee_id=movement.client_fee_id)
     movement.settled = True
     movement.save(update_fields=["settled"])
     pool.equity += movement.value

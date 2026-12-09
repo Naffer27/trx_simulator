@@ -114,11 +114,16 @@ def check_instructions(pool, number, receipt):
     if receipt["adapter"] == OANDA_PRACTICE and (
             set(reports) != {t.key.hex for t in tickets} or any(t.status != "filled" for t in tickets)):
         raise ValueError("El extracto y las ejecuciones del master deben coincidir.")
+    from .terminal_venue import ADAPTER, INTERNAL_ADAPTER
     for ticket in tickets:
         event = reports.get(ticket.key.hex)
-        if (ticket.adapter != receipt["adapter"] or not event or event["side"] != ticket.side
+        path = INTERNAL_ADAPTER if ticket.book == "B" and receipt["adapter"] == ADAPTER else receipt["adapter"]
+        if (ticket.adapter != path or not event or event["side"] != ticket.side
                 or event["symbol"] != ticket.symbol or event["requested"] != decimal_text(ticket.quantity)
                 or ticket.filled > Decimal(event["quantity"])
                 or (ticket.status in ("filled", "rejected", "cancelled") and ticket.status != event["status"])
                 or (ticket.venue_id and ticket.venue_id != event["venue_id"])):
             raise ValueError("El extracto no cuadra con las instrucciones del master.")
+        if ticket.book == "B":
+            event["book"] = "B"
+            event["book_change"] = ticket.book_change_id

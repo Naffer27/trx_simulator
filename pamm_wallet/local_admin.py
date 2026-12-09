@@ -4,7 +4,10 @@ from django.template.response import TemplateResponse
 from django.urls import path
 
 from simulator.permission_levels import is_owner_root
+from .calendar_admin import calendar_view
+from .book_admin import settings_view
 from .fee_settings import fee_settings
+from .profit_admin import profit_sharing
 from .models import Pool
 from .services import local_only, ops
 
@@ -19,8 +22,20 @@ class RehearsalAdmin(AdminSite):
 
     def get_urls(self):
         return [
+            path("operaciones/pamm/<int:pool_id>/calendario/", self.admin_view(self.calendar), name="calendar"),
+            path("operaciones/pamm/reparto/", self.admin_view(self.profit_sharing), name="profit_sharing"),
+            path("operaciones/pamm/<int:pool_id>/libros/", self.books, name="books"),
             path("operaciones/pamm/<int:pool_id>/", self.admin_view(self.strategy), name="strategy"),
         ] + super().get_urls()
+
+    def calendar(self, request, pool_id):
+        return calendar_view(request, pool_id, admin_site=self)
+
+    def profit_sharing(self, request):
+        return profit_sharing(request, admin_site=self)
+
+    def books(self, request, pool_id):
+        return settings_view(request, pool_id, admin_site=self)
 
     def strategy(self, request, pool_id):
         return fee_settings(request, pool_id, admin_site=self)

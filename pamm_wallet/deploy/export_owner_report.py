@@ -59,9 +59,13 @@ def export(database, account):
                         for key,title in (("atlas","Atlas FX"),("oro","Oro Swing"),("cripto","Cripto Tendencia"))]
         contracts = rows("SELECT share_percent,from_period,recorded_at FROM pamm_wallet_mastercontract WHERE pool_id=? AND master_id=? ORDER BY from_period DESC,id DESC", fund,pool["master_id"]) if "pamm_wallet_mastercontract" in tables else []
         policy = rows("SELECT enabled,sides,funding,fixed_rate,effective_from FROM pamm_wallet_ibvolumepolicy WHERE pool_id=? AND replaced_by_id IS NULL ORDER BY effective_from DESC",fund) if "pamm_wallet_ibvolumepolicy" in tables else []
+        personal_rates = dict(db.execute("SELECT id,percent FROM pamm_wallet_clientfeerule")) if "pamm_wallet_clientfeerule" in tables else {}
         movements = []
         for r in db.execute("SELECT * FROM pamm_wallet_movement WHERE pool_id=? ORDER BY id DESC",(fund,)):
-            rate = rate_by_id.get(r["fee_version_id"],20) if "fee_version_id" in r.keys() else 20
+            if "client_fee_id" in r.keys() and r["client_fee_id"]:
+                rate = personal_rates[r["client_fee_id"]]
+            else:
+                rate = rate_by_id.get(r["fee_version_id"],20) if "fee_version_id" in r.keys() else 20
             movements.append(dict(period=r["period"], user=alias(r["wallet_id"]), kind=r["kind"], value=r["value"],
                                   rate=rate if r["kind"]=="aporte" else None,
                                   status="Cancelado" if r["cancelled"] else ("Liquidado" if r["settled"] else "Pendiente")))

@@ -1,0 +1,23 @@
+{% extends "pamm_wallet/base.html" %}
+{% block content %}
+{% include "pamm_wallet/ops_nav.html" %}
+<h1>Stop-out del fondo · {{ pool.name }}</h1>
+{% if supported %}
+<section class="card">
+<h2>Política de margen</h2>
+{% if current %}<p>{% if current.enabled %}Activa{% else %}Desactivada{% endif %} · Umbral {{ current.threshold }} % · {{ current.get_priority_display }}. Guardó {{ current.author.username }} el {{ current.saved_at|date:"Y-m-d H:i T" }}.</p>{% else %}<p>La supervisión está desactivada.</p>{% endif %}
+<p>El servidor compara el patrimonio con el margen utilizado. Si el nivel cae por debajo del umbral, cierra una posición y vuelve a calcular antes de decidir si cierra otra.</p>
+{% if editable %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Guardar política</button></form>{% endif %}
+</section>
+<section class="card"><h2>Situación actual</h2>
+<p>Patrimonio USD {{ equity|floatformat:2 }} · Margen utilizado USD {{ used|floatformat:4 }} · Nivel {% if level != None %}{{ level|floatformat:2 }} %{% else %}sin margen utilizado{% endif %}</p>
+{% for p in positions %}<p>Posición abierta #{{ p.pk }} · {{ p.ticket.symbol }} · {{ p.ticket.quantity|floatformat:"-8" }} unidades · Libro {{ p.ticket.book }}</p>{% empty %}<p>Todas las posiciones están cerradas.</p>{% endfor %}</section>
+{% else %}<p>Esta cuenta utiliza otro conector. La supervisión está disponible para el terminal ficticio de pruebas.</p>{% endif %}
+<h2>Liquidaciones automáticas</h2>
+{% for e in events %}<section class="card"><h3>{{ e.fill.ticket.symbol }} · Posición #{{ e.fill.closes_id }}</h3>
+<p>{{ e.fill.executed_at|date:"Y-m-d H:i:s T" }} · Motor de riesgo · Libro {{ e.fill.ticket.book }} · Período {{ e.fill.ticket.period }}</p>
+<p>Antes {{ e.before_pct|floatformat:2 }} % · Umbral {{ e.policy.threshold }} % · {{ e.policy.get_priority_display }}</p>
+<p>Margen utilizado USD {{ e.margin_before|floatformat:4 }} → {{ e.margin_after|floatformat:4 }} · Nivel posterior {% if e.after_pct != None %}{{ e.after_pct|floatformat:2 }} %{% else %}sin margen utilizado{% endif %}</p>
+<p>Salida USD {{ e.fill.price|floatformat:"-8" }} · Resultado USD {{ e.fill.realized }} · Asiento #{{ e.fill.posting.pk }} · {{ e.fill.ticket.venue_id }}</p></section>{% empty %}<p>Todavía no hay liquidaciones automáticas.</p>{% endfor %}
+<p><a href="{% url 'ops' pool.pk %}">Volver a Ops de la estrategia</a></p>
+{% endblock %}

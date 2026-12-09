@@ -8,10 +8,11 @@ from uuid import UUID, uuid5
 
 from django.db import transaction
 from simulator.pamm_execution import InstrumentLimits, PeriodOrderList, PoolMarketOrder, PoolValuation, VenueOrderReport
-from .models import MasterInstruction, Pool, TerminalFill
+from .models import ExecutionPosting, MasterInstruction, Pool, TerminalFill
 from .services import local_only, locked_pool, require_open
 
 ADAPTER = "pamm_wallet.terminal_venue.TerminalVenue"
+INTERNAL_ADAPTER = "pamm_wallet.terminal_venue.InternalDesk"
 LEVERAGE = 50
 
 
@@ -51,6 +52,8 @@ def pnl(fill, mark):
 
 
 class TerminalVenue:
+    path = ADAPTER
+    counterparty = "venue"
     environment = "sandbox"
     integration_label = "MB Charts · proveedor ficticio"
 
@@ -90,16 +93,17 @@ class TerminalVenue:
         f = TerminalFill.objects.filter(ticket__pool=self.pool, ticket_id=UUID(client_order_id)).select_related("ticket").first()
         if not f:
             return VenueOrderReport(client_order_id, None, "not_found", D(0), None)
+        prefix = "MB-INTERNO" if f.ticket.book == "B" else "MB-DEMO"
         if f.rejected:
-            return VenueOrderReport(client_order_id, f"MB-DEMO-{f.pk}", "rejected", D(0), None, D(0), D(0))
-        return VenueOrderReport(client_order_id, f"MB-DEMO-{f.pk}", "filled", f.ticket.quantity, f.price, f.realized, D(0))
+            return VenueOrderReport(client_order_id, f"{prefix}-{f.pk}", "rejected", D(0), None, D(0), D(0))
+        return VenueOrderReport(client_order_id, f"{prefix}-{f.pk}", "filled", f.ticket.quantity, f.price, f.realized, D(0))
 
     @transaction.atomic
     def submit_market_order(self, order):
         self.check(order.pool_account)
         self.pool = locked_pool(self.pool.pk)
         key = UUID(order.client_order_id)
-        row = MasterInstruction.objects.get(key=key, pool=self.pool, adapter=ADAPTER)
+        row = MasterInstruction.objects.get(key=key, pool=self.pool, adapter=self.path)
         if (row.symbol, row.side, row.quantity) != (order.symbol, order.side, order.quantity_units):
             raise ValueError("La orden no coincide con la instrucción del fondo.")
         if TerminalFill.objects.filter(ticket=row).exists():
@@ -110,6 +114,8 @@ class TerminalVenue:
         price = market.price(row.side, self.minute)
         rejected = False
         if original:
+            if original.ticket.adapter != row.adapter or original.ticket.book != row.book:
+                raise ValueError("El cierre debe seguir el libro y el conector originales.")
             if (original.ticket.symbol, opposite(original.ticket.side), original.ticket.quantity) != (row.symbol, row.side, row.quantity):
                 raise ValueError("La orden de salida no corresponde a la posición.")
         else:
@@ -118,8 +124,11 @@ class TerminalVenue:
             _, _, _, equity, used = self.balances()
             spread_cost = (market.ask - market.bid) * row.quantity
             rejected = equity - used - spread_cost < price * row.quantity / LEVERAGE
-        TerminalFill.objects.create(ticket=row, rejected=rejected, exit_key=uuid5(key, "cerrar"), closes=original,
+        fill = TerminalFill.objects.create(ticket=row, rejected=rejected, exit_key=uuid5(key, "cerrar"), closes=original,
                                     price=price, realized=pnl(original, price) if original else D(0))
+        if not rejected:
+            ExecutionPosting.objects.create(fill=fill, counterparty=self.counterparty, realized_usd=fill.realized,
+                                            units=row.quantity if row.side == "buy" else -row.quantity)
         return self.lookup_order(self.account, order.client_order_id)
 
     def read_period_orders(self, account, period):
@@ -139,3 +148,10 @@ class TerminalVenue:
         prior = self.pool.periods.filter(approved_at__isnull=False).latest("number")
         stamp = fills[-1].executed_at if fills else prior.approved_at
         return PoolValuation(account, period, ref, stamp, "USD", equity, equity-used, False, not positions, used)
+
+
+class InternalDesk(TerminalVenue):
+    """The broker takes the opposite exposure locally, using the same trial price feed."""
+    path = INTERNAL_ADAPTER
+    counterparty = "house"
+    integration_label = "Mesa interna de pruebas"
