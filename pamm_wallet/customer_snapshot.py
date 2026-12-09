@@ -1,5 +1,33 @@
 """Representation of the authenticated investor's own Atlas FX rehearsal."""
+from zoneinfo import ZoneInfo
+
 from django.http import JsonResponse
+from django.utils import timezone
+
+
+def investor_movement(m, ctx):
+    closed = ctx["cutoff"] and m.period == ctx["pool"].next_period
+    expired = m.cutoff_at and m.cutoff_at <= ctx["now"]
+    zone = ZoneInfo(m.calendar_zone) if m.cutoff_at else timezone.get_current_timezone()
+    def stamp(value):
+        return timezone.localtime(value, zone).strftime("%d/%m/%Y %H:%M:%S %Z") if value else ""
+    if m.cancelled:
+        status = "Cancelada"
+    elif m.settled:
+        status = "Liquidada"
+    elif closed:
+        status = "En revisión"
+    elif m.redemption_quote:
+        status = "Precio fijado · pendiente de pago"
+    else:
+        status = "Pendiente de cierre"
+    return {
+        "id": m.pk, "period": m.period, "kind": m.kind, "value": str(m.value),
+        "rate": str(m.accepted_percent) if m.kind == "aporte" else None,
+        "quote": str(m.redemption_quote["net"]) if m.redemption_quote else None,
+        "accepted": stamp(m.accepted_at), "cutoff": stamp(m.cutoff_at),
+        "status": status, "cancel": status == "Pendiente de cierre" and not expired,
+    }
 
 
 def customer_snapshot(ctx):
@@ -13,14 +41,24 @@ def customer_snapshot(ctx):
         "investor": ctx["wallet"].user.username,
     }
     if ctx["page"] == "inversion":
-        payload.update(last=ctx["last"].number if ctx["last"] else None,
-                       value=str(ctx["value"]), peak=str(ctx["investor_peak"]), units=str(ctx["units"]),
-                       share=str(ctx["closing_share_percent"]) if ctx["closing_share_percent"] is not None else None,
-                       receipts=[{"period": n, "fee": r["fee"], "value": r["value"], "peak": r["peak"]}
-                                 for n,r in ctx["investor_receipts"]],
-                       movements=[{"period": m.period, "kind": m.kind, "value": str(m.value),
-                                   "status": "Cancelada" if m.cancelled else "Liquidada" if m.settled else "Pendiente de cierre"}
-                                  for m in ctx["movements"][:50]])
+        receipts = []
+        for period, record in ctx["investor_receipts"]:
+            item = {key: record[key] for key in ("gross", "opening_peak", "value", "peak", "fee")}
+            item.update(period=period, estimated_net=record.get("estimated_net"),
+                        parts=[{k: p[k] for k in ("rate", "base", "fee")} for p in record.get("parts", [])])
+            receipts.append(item)
+        payload.update(
+            last=ctx["last"].number if ctx["last"] else None,
+            value=str(ctx["value"]), peak=str(ctx["investor_peak"]), units=str(ctx["units"]),
+            share=str(ctx["closing_share_percent"]) if ctx["closing_share_percent"] is not None else None,
+            unique_peak=ctx["investor_hwm"], recovery=str(ctx["recovery"]),
+            posted=str(ctx["posted_contributions"]) if ctx.get("posted_contributions") else None,
+            receipts=receipts, practice=[list(row) for row in ctx["practice_receipts"]],
+            movements=[investor_movement(m, ctx) for m in ctx["movements"]],
+            entries=list(ctx["entries"].values("note", "amount", "balance_after")),
+            receiving=ctx["receiving"], deadline=ctx["receiving_deadline"], period_deadline=ctx["period_deadline"],
+            redemption_mode=ctx["redemption_mode"], can_redeem=not ctx["cutoff"] or bool(ctx["receiving_deadline"]),
+        )
     elif "review_amount" in ctx:
         payload.update(amount=str(ctx["review_amount"]), remaining=str(ctx["remaining_balance"]),
                        key=str(ctx["key"]))
