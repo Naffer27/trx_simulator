@@ -195,6 +195,9 @@ def dashboard(request, page="explorar", pool_id=None):
                 movement.calendar_zone = weekly_calendar.rule_for(rules, movement.period).zone_name
         context.update(value=value, units=units, movements=movements,
                        entries=wallet.transactions.order_by("-pk"))
+    if page in ("inversion", "aporte") and request.headers.get("Accept") == "application/vnd.moneybroker.pamm-investor+json":
+        from .customer_snapshot import customer_snapshot
+        return customer_snapshot(context)
     from .terminal_venue import ADAPTER
     context["terminal_available"] = certification.adapter_path(pool) == ADAPTER
     if page in ("master", "ops") and context["terminal_available"]:
