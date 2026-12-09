@@ -1,0 +1,21 @@
+.profit-admin { max-width: 1160px; }
+.profit-card { border: 1px solid var(--hairline-color); border-radius: 10px; padding: clamp(14px, 2vw, 26px); margin-bottom: 20px; background: var(--body-bg); }
+.profit-card h2 { margin-top: 0; }
+.profit-selectors, .profit-pairs { display: flex; flex-wrap: wrap; gap: 14px 22px; margin-bottom: 20px; }
+.profit-selectors form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.profit-selectors label { flex-basis: 100%; font-weight: 600; }
+.profit-gain, .profit-pairs label { display: grid; gap: 6px; font-weight: 600; }
+.profit-gain { max-width: 240px; margin: 16px 0; }
+.profit-pairs fieldset { flex: 1 1 290px; min-width: 0; border: 1px solid var(--hairline-color); border-radius: 6px; padding: 12px; display: flex; flex-wrap: wrap; gap: 12px; }
+.profit-pairs label { flex: 1 1 110px; }
+.profit-pairs input { min-width: 0; width: 100%; box-sizing: border-box; }
+.profit-pairs legend { padding: 0 5px; font-weight: 600; }
+.profit-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; background: var(--darkened-bg); padding: 15px; border-radius: 6px; }
+.profit-result strong { display: block; margin-top: 4px; font-size: 1.25rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.profit-scroll { overflow-x: auto; }
+#profit-table { width: 100%; }
+#profit-table th, #profit-table td { vertical-align: middle; }
+#profit-table [data-col] { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#profit-table tr[aria-current] { background-color: var(--selected-row); }
+#profit-table tr[aria-current] th { border-inline-start: 3px solid var(--link-fg); }
+.profit-card button { padding: 7px 12px; cursor: pointer; }
