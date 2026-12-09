@@ -64,7 +64,8 @@ def dashboard(request, page="explorar", pool_id=None):
     is_master = pool.master.user_id == actor.pk
     is_ops = services.ops(actor)
     error = ""
-    if request.method == "POST":
+    reviewing = page == "aporte" and request.method == "POST" and request.POST.get("action") == "review"
+    if request.method == "POST" and not reviewing:
         action = request.POST.get("action")
         try:
             if page == "inversion" and action == "cancel":
@@ -138,7 +139,24 @@ def dashboard(request, page="explorar", pool_id=None):
         context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
     if page in ("inversion", "aporte"):
         context.update(wallet=wallet, key=uuid4(), investor_hwm=watermarks.investor_method(pool))
+        context["immediate_contribution"] = certification.adapter_path(pool) == OANDA_PRACTICE
+        context["from_investment"] = reviewing or request.POST.get("source") == "investment"
+    if reviewing:
+        try:
+            amount = services.money(request.POST.get("value"))
+            try:
+                key = UUID(request.POST.get("key", ""))
+            except ValueError:
+                raise ValueError("Vuelve a abrir Mi inversión para revisar este aporte.") from None
+            if not context["subscriptions_open"] or context["contributions_frozen"]:
+                raise ValueError("Los aportes están cerrados en este momento.")
+            if amount > wallet.available_balance:
+                raise ValueError("El saldo disponible de tu billetera no alcanza para este aporte.")
+            context.update(review_amount=amount, remaining_balance=wallet.available_balance - amount, key=key)
+        except ValueError as exc:
+            error = context["error"] = str(exc)
     if page == "inversion":
+        context["contribution_key"] = uuid4()
         context["closing_share_percent"] = closing_share_percent(last.statement, wallet.pk) if last else None
         policy = RedemptionPolicy.current(pool.fee_strategy)
         context["redemption_mode"] = policy.mode if policy else RedemptionPolicy.Mode.CLOSE

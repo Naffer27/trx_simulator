@@ -1,0 +1,36 @@
+{% load pamm_portal pamm_demo l10n %}
+<section class="card" id="aporte-billetera">
+  <h2>{% if review_amount %}Revisar aporte a {{ pool.name }}{% else %}Invertir desde mi billetera{% endif %}</h2>
+  <dl class="details">
+    <dt>Billetera disponible</dt><dd>{{ wallet.available_balance|usd }}</dd>
+    <dt>Tarifa de éxito para este aporte</dt><dd>{{ fee_percent|pamm_number }} %</dd>
+    {% if review_amount %}
+      <dt>Importe a invertir</dt><dd>{{ review_amount|usd }}</dd>
+      <dt>Disponible al confirmar</dt><dd>{{ remaining_balance|usd }}</dd>
+    {% endif %}
+  </dl>
+  <p>La tarifa se aplica a la ganancia que supere {% if investor_hwm %}tu máximo en {{ pool.name }}{% else %}el máximo de este aporte{% endif %}.</p>
+  {% if contributions_frozen %}<p>Los aportes se reanudan tras la firma del cierre.</p>
+  {% elif not subscriptions_open %}<p>Aportes pausados.</p>
+  {% elif wallet.available_balance <= 0 %}<a href="{% url 'deposit' %}">Depositar en mi billetera</a>
+  {% else %}
+    <p>{% if immediate_contribution %}El aporte se incorpora al confirmarlo.{% else %}Al confirmar, el importe queda reservado hasta el cierre del período {{ pool.next_period }}{% if period_deadline %} ({{ period_deadline }}){% endif %}.{% endif %}</p>
+    <form method="post" action="{% fund_url 'aporte' %}">{% csrf_token %}
+      <input type="hidden" name="key" value="{{ contribution_key|default:key }}">
+      {% if review_amount %}
+        <input type="hidden" name="source" value="investment">
+        <input type="hidden" name="action" value="request">
+        <input type="hidden" name="period" value="{{ pool.next_period|unlocalize }}">
+        <input type="hidden" name="fee_version" value="{{ fee_version|unlocalize }}">
+        <input type="hidden" name="client_fee" value="{{ client_fee|unlocalize }}">
+        <input type="hidden" name="value" value="{{ review_amount|unlocalize }}">
+        <button class="button">Confirmar aporte</button>
+        <a href="{% fund_url 'inversion' %}#aporte-billetera">Volver sin confirmar</a>
+      {% else %}
+        <input type="hidden" name="action" value="review">
+        <label>Importe a invertir en USD<input type="number" name="value" min="0.01" max="{{ wallet.available_balance|unlocalize }}" step="0.01" required></label>
+        <button class="button">Revisar aporte</button>
+      {% endif %}
+    </form>
+  {% endif %}
+</section>

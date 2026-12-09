@@ -66,6 +66,34 @@ class PortalFlowTests(TestCase):
         self.assertTrue(reconcile_wallet(wallet.pk)["ok"])
         self.assertContains(client.get(receipt.url), "Solicitud registrada")
 
+    def test_review_from_my_investment_only_reserves_on_confirmation(self):
+        client = self.browser("inversor-c")
+        wallet = self.people["inversor-c"].wallet
+        wallet.refresh_from_db()
+        opening = wallet.available_balance
+        mine = reverse("inversion", args=[self.pool.pk])
+        path = reverse("aporte", args=[self.pool.pk])
+        page = client.get(mine)
+        self.assertContains(page, "Revisar aporte")
+        key = page.context["contribution_key"]
+        fields = dict(action="review", key=key, value="100.00")
+        review = self.post(client, path, expected=200, **fields)
+        self.assertContains(review, "Confirmar aporte")
+        self.assertEqual(review.context["remaining_balance"], opening - 100)
+        self.assertEqual(review.context["key"], key)
+        self.post(client, path, expected=400, **{**fields, "value": opening + 1})
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.available_balance, opening)
+        self.assertFalse(self.pool.movements.filter(key=key).exists())
+        for _ in range(2):
+            self.post(client, path, action="request", source="investment", key=key, value="100.00",
+                      period=self.pool.next_period, fee_version=review.context["fee_version"],
+                      client_fee=review.context["client_fee"])
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.available_balance, opening - 100)
+        self.assertEqual(self.pool.movements.filter(wallet=wallet, key=key, settled=False).count(), 1)
+        self.assertContains(client.get(mine), "Pendiente de cierre")
+
     def test_portal_deposit_to_withdrawal_and_two_signatures(self):
         self.assertFalse(settings.PAMM_ENABLED)
         with patch("socket.socket.connect", side_effect=AssertionError("Pago fuera del ensayo")) as outbound:
