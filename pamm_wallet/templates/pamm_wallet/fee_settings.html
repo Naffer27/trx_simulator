@@ -1,6 +1,5 @@
-{% extends "pamm_wallet/base.html" %}{% block content %}
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}{% block content %}
 {% include "pamm_wallet/ops_nav.html" %}
-<h1>Tarifas y contrato del master</h1>
-{% if editable %}<p><a href="{% url 'local_risk:strategy' pool.pk %}">Abrir ficha de {{ pool.name }} en Risk Desk local</a></p>{% endif %}
+<h1>Condiciones de {{ pool.name }}</h1>
 {% include "pamm_wallet/strategy_fields.html" %}
-<a href="{% url 'ops' pool.pk %}">Volver a Ops PAMM</a>{% endblock %}
+<a href="{% url 'ops' pool.pk %}">Volver al cierre</a>{% endblock %}

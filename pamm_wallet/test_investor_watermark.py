@@ -108,6 +108,52 @@ class InvestorWatermarkTests(TestCase):
                 for name in ("ops", "pamm_fee_ledger"):
                     self.assertEqual(self.client.get(reverse(name, args=[self.pool.pk])).status_code, 403)
 
+    def test_individual_share_uses_only_units_in_the_last_signed_close(self):
+        b = self.users["inversor-b"]
+        url = reverse("inversion", args=[self.pool.pk])
+        self.client.force_login(self.a)
+        self.assertContains(self.client.get(url), "Pendiente del primer cierre")
+        rate = self.rate(30)
+        self.subscribe(400, rate)
+        self.subscribe(600, rate)
+        payments.submit(b, "deposit", 3000, uuid4())
+        services.request_movement(self.pool.pk, b, 1, "aporte", 3000, uuid4(), accepted_version=rate.pk)
+        self.close(0)
+
+        def verify(user, other, share, other_share, value, other_value, period):
+            self.client.force_login(user)
+            response = self.client.get(url, {"wallet_id": other.wallet.pk})
+            self.assertContains(response, "Participación individual")
+            self.assertContains(response, f"<strong>{share} %</strong>")
+            self.assertContains(response, f"Del fondo al último cierre firmado · Período {period}")
+            self.assertContains(response, value)
+            self.assertNotContains(response, f"<strong>{other_share} %</strong>")
+            self.assertNotContains(response, other_value)
+            self.assertNotContains(response, other.username)
+            self.assertTrue(all(m.wallet_id == user.wallet.pk for m in response.context["movements"]))
+            self.assertTrue(all(t.wallet_id == user.wallet.pk for t in response.context["entries"]))
+
+        verify(self.a, b, "25,00", "75,00", "$1.000,00", "$3.000,00", 1)
+        verify(b, self.a, "75,00", "25,00", "$3.000,00", "$1.000,00", 1)
+        self.subscribe(500, rate)
+        services.request_movement(self.pool.pk, b, 2, "rescate", 75, uuid4())
+        services.prepare(self.pool.pk, self.users["operador"], 2, 4000, 4000)
+        verify(self.a, b, "25,00", "75,00", "$1.000,00", "$3.000,00", 1)
+        verify(b, self.a, "75,00", "25,00", "$3.000,00", "$1.000,00", 1)
+        services.approve(self.pool.pk, self.users["revisor"], 2)
+        verify(self.a, b, "66,67", "33,33", "$1.500,00", "$750,00", 2)
+        verify(b, self.a, "33,33", "66,67", "$750,00", "$1.500,00", 2)
+
+        self.pool.refresh_from_db()
+        services.request_movement(self.pool.pk, self.a, 3, "rescate", 100, uuid4())
+        self.close(2250)
+        for user, share in ((self.a, "0,00"), (b, "100,00")):
+            self.client.force_login(user)
+            self.assertContains(self.client.get(url), f"<strong>{share} %</strong>")
+        services.request_movement(self.pool.pk, b, 4, "rescate", 100, uuid4())
+        self.close(750)
+        self.assertContains(self.client.get(url), "Sin unidades en el fondo")
+
     def test_new_cash_at_high_and_partial_exit(self):
         self.subscribe(6100, self.rate(50))
         self.close(0)

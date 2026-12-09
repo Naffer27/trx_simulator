@@ -1,0 +1,18 @@
+{% extends "admin/base_site.html" %}{% load pamm_demo l10n %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'local_risk:index' %}">Operaciones · PAMM</a> › Contratos y reparto</div>{% endblock %}
+{% block content %}
+<form method="get"><label for="trader">Trader</label>
+<select id="trader" name="trader" required><option value="">Selecciona</option>{% for t in traders %}<option value="{{ t.pk|unlocalize }}"{% if t == trader %} selected{% endif %}>{{ t.user.username }}</option>{% endfor %}</select> <button>Ver cuentas</button></form>
+{% if trader %}<form method="get"><input type="hidden" name="trader" value="{{ trader.pk|unlocalize }}"><label for="cuenta">Cuenta que maneja</label>
+<select id="cuenta" name="cuenta" required><option value="">Selecciona</option>{% for p in accounts %}<option value="{{ p.pk|unlocalize }}"{% if p == pool %} selected{% endif %}>{{ p.name }} · {{ p.execution_account }}</option>{% endfor %}</select> <button>Ver cuenta</button></form>{% endif %}
+{% if pool %}
+<form method="get"><input type="hidden" name="trader" value="{{ trader.pk|unlocalize }}"><input type="hidden" name="cuenta" value="{{ pool.pk|unlocalize }}"><label for="cliente">Cliente</label>
+<select id="cliente" name="cliente" required><option value="">Selecciona</option>{% for w in clients %}<option value="{{ w.pk|unlocalize }}"{% if w == client %} selected{% endif %}>{{ w.user.username }}</option>{% endfor %}</select> <button>Ver tarifa</button></form>
+{% if client %}<h2>Tarifa de {{ client.user.username }} · {{ pool.execution_account }}</h2>
+<p>La tarifa general de {{ pool.name }} es {{ public_rate|pamm_number }} %. Cada aporte conserva el porcentaje aceptado.</p>
+<form method="post">{% csrf_token %}{{ client_form.as_p }}<button name="action" value="cliente">Guardar tarifa del cliente</button></form>
+{% if history %}<details><summary>Historial del cliente</summary><ul>{% for rule in history %}<li>{{ rule.recorded_at|date:"Y-m-d H:i T" }} · {{ rule.author.username }} · {% if rule.percent != None %}{{ rule.percent|pamm_number }} %{% else %}Tarifa general{% endif %}</li>{% endfor %}</ul></details>{% endif %}{% endif %}
+<h2>Contrato de {{ trader.user.username }} · {{ pool.execution_account }}</h2><p>El reparto se aplica a toda la comisión de esta cuenta. Money Broker recibe el porcentaje restante.</p>
+<form method="post">{% csrf_token %}{{ contract_form.as_p }}<button name="action" value="contrato">Guardar versión del contrato</button></form>
+{% if contracts %}<h3>Versiones del contrato</h3><table><thead><tr><th>Versión</th><th>Desde el período</th><th>Trader</th><th>Money Broker</th><th>Acuerdo</th></tr></thead><tbody>{% for rule in contracts %}<tr><td>#{{ rule.pk }}</td><td>{{ rule.from_period }}</td><td>{{ rule.share_percent|pamm_number }} %</td><td>{{ rule.broker_percent|pamm_number }} %</td><td>{{ rule.reference }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% endif %}{% endblock %}

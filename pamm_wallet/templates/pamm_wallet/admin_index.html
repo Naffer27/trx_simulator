@@ -1,4 +1,4 @@
 {% extends "admin/base_site.html" %}
-{% block content %}<div class="module"><table><caption>Fichas de estrategia · Pruebas locales</caption>
-{% for pool in pools %}<tr><th><a href="{% url 'local_risk:strategy' pool.pk %}">{{ pool.name }}</a><a href="{% url 'local_risk:books' pool.pk %}">Libro de ejecución A/B</a> · </th></tr>{% endfor %}
+{% block content %}<p><a href="{% url 'local_risk:profit_sharing' %}">Contratos y reparto</a></p><div class="module"><table><caption>Fichas de estrategia · Pruebas locales</caption>
+{% for pool in pools %}<tr><th><a href="{% url 'local_risk:strategy' pool.pk %}">{{ pool.name }}</a> · <a href="{% url 'local_risk:calendar' pool.pk %}">Calendario semanal</a> · <a href="{% url 'local_risk:books' pool.pk %}">Libro de ejecución A/B</a></th></tr>{% endfor %}
 </table></div>{% endblock %}

@@ -9,23 +9,25 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Sum
 from django.http import Http404, HttpResponseNotAllowed
+from django.utils import timezone
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 from simulator.models import PammSuccessFee, Wallet
 from simulator.pamm_demo import OPENING_NAV
 from simulator.wallet_ledger import InsufficientFunds
+from . import weekly_calendar
 from .practice_carry import holders
 from .oanda_practice import ADAPTER as OANDA_PRACTICE
 from . import certification, master_orders, outage_venue, services, watermarks
 from .fictitious_venue import SCENARIOS
 from .venue_rehearsal import rehearse
-from .models import Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
+from .models import ClientFeeRule, Movement, Period, Pool, RedemptionPolicy, SubscriptionPolicy
 
 
-def select_pool(actor, page, pool_id):
+def select_pool(actor, page, pool_id, *, review=False):
     if page == "ops":
-        if not services.ops(actor):
+        if not (services.ops(actor) or (review and services.can_review(actor))):
             raise PermissionDenied
         funds = Pool.objects.all()
     elif page == "master":
@@ -40,13 +42,25 @@ def select_pool(actor, page, pool_id):
     return pool
 
 
+def closing_share_percent(statement, wallet_id):
+    # The signed quantities already reflect fees, subscriptions and redemptions for this cut.
+    owned = Fraction(0)
+    total = Fraction(0)
+    for row in statement["lots"] + statement["subscriptions"]:
+        units = Fraction(row["units"])
+        total += units
+        if row["wallet"] == wallet_id:
+            owned += units
+    return 100 * owned / total if total else None
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
 def dashboard(request, page="explorar", pool_id=None):
     services.local_only()
     actor = request.user
-    pool = select_pool(actor, page, pool_id)
+    pool = select_pool(actor, page, pool_id, review=True)
     is_master = pool.master.user_id == actor.pk
     is_ops = services.ops(actor)
     error = ""
@@ -60,8 +74,11 @@ def dashboard(request, page="explorar", pool_id=None):
                 movement = services.request_movement(
                     pool.pk, actor, int(request.POST["period"]), kind, request.POST["value"], request.POST["key"],
                     accepted_version=request.POST.get("fee_version", 0),
+                    accepted_client_fee=request.POST.get("client_fee", 0),
                     redemption_mode=request.POST.get("redemption_mode", RedemptionPolicy.Mode.CLOSE),
                 )
+                if movement.cutoff_at:
+                    messages.success(request, f"Rescate registrado para el período {movement.period}.")
                 if page == "aporte":
                     if movement.settled:
                         messages.success(request, "Aporte confirmado e incorporado a tu inversión.")
@@ -104,16 +121,25 @@ def dashboard(request, page="explorar", pool_id=None):
     latest = pool.periods.filter(number=pool.next_period).order_by("-revision").first()
     draft = latest if latest and latest.withdrawn_at is None else None
     context = dict(pool=pool, scoped_pool_id=pool.pk, nav=nav, page=page, last=last, draft=draft, is_ops=is_ops,
-                   is_master=is_master, can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
+                   is_master=is_master, can_review=page == "ops", can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,
                    certification_mode=bool(certification.adapter_path(pool)), error=error)
+    if page in ("explorar", "inversion", "aporte", "ops"):
+        rules = weekly_calendar.rules_for(pool)
+        now = timezone.now()
+        receiving, deadline = weekly_calendar.receiving_period(rules, pool.next_period, now)
+        context.update(receiving=receiving, receiving_deadline=weekly_calendar.display_cutoff(rules, receiving),
+                       period_deadline=weekly_calendar.display_cutoff(rules, pool.next_period), now=now,
+                       contributions_frozen=bool(latest) or (deadline is not None and receiving != pool.next_period))
     if page in ("explorar", "inversion", "aporte"):
-        public = PammSuccessFee.current(pool.fee_strategy)
-        context.update(fee_percent=PammSuccessFee.percent_for(public), fee_version=public.pk if public else 0)
+        wallet = get_object_or_404(Wallet, user=actor, currency="USD")
+        public, personal = ClientFeeRule.effective_terms(pool, wallet.pk)
+        context.update(fee_percent=personal.percent if personal else PammSuccessFee.percent_for(public),
+                       fee_version=public.pk if public else 0, client_fee=personal.pk if personal else 0)
         context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
     if page in ("inversion", "aporte"):
-        wallet = get_object_or_404(Wallet, user=actor, currency="USD")
         context.update(wallet=wallet, key=uuid4(), investor_hwm=watermarks.investor_method(pool))
     if page == "inversion":
+        context["closing_share_percent"] = closing_share_percent(last.statement, wallet.pk) if last else None
         policy = RedemptionPolicy.current(pool.fee_strategy)
         context["redemption_mode"] = policy.mode if policy else RedemptionPolicy.Mode.CLOSE
         units = sum((Fraction(lot.units) for lot in lots if lot.wallet_id == wallet.pk), Fraction(0))
@@ -145,8 +171,11 @@ def dashboard(request, page="explorar", pool_id=None):
                         posted = sum((Decimal(lot["net"]) + Decimal(lot["fee"]) for lot in signed["lots"]
                                       if lot["wallet"] == wallet.pk), Decimal(0))
                     context["practice_receipts"].append((n, row["client_display"], row["ownership_pct"], posted))
-        context.update(value=value, units=units,
-                       movements=pool.movements.filter(wallet=wallet).select_related("fee_version").order_by("-pk"),
+        movements = list(pool.movements.filter(wallet=wallet).select_related("fee_version", "client_fee").order_by("-pk"))
+        for movement in movements:
+            if movement.cutoff_at:
+                movement.calendar_zone = weekly_calendar.rule_for(rules, movement.period).zone_name
+        context.update(value=value, units=units, movements=movements,
                        entries=wallet.transactions.order_by("-pk"))
     from .terminal_venue import ADAPTER
     context["terminal_available"] = certification.adapter_path(pool) == ADAPTER
@@ -159,7 +188,7 @@ def dashboard(request, page="explorar", pool_id=None):
                               .select_related("prepared_by", "approved_by").order_by("-number"))
         context["fee"] = sum((Decimal(p.statement.get("master_fee", p.statement["fee"])) for p in context["periods"]), Decimal("0.00"))
     if page == "ops":
-        if certification.adapter_path(pool) == OANDA_PRACTICE:
+        if is_ops and certification.adapter_path(pool) == OANDA_PRACTICE:
             from .models import PracticeRule
             context["practice_config"] = True
             context["practice_fixed"] = pool.movements.filter(period=pool.next_period, settled=True, cancelled=False).exists() or pool.instructions.filter(period=pool.next_period).exists()
@@ -184,7 +213,7 @@ def dashboard(request, page="explorar", pool_id=None):
 @require_safe
 def fee_ledger(request, pool_id):
     services.local_only()
-    pool = select_pool(request.user, "ops", pool_id)
+    pool = select_pool(request.user, "ops", pool_id, review=True)
     periods = pool.periods.filter(approved_at__isnull=False).select_related(
         "fee_entry", "broker_fee_entry").order_by("-number")
     entries = []
@@ -195,7 +224,7 @@ def fee_ledger(request, pool_id):
         entries.append({"period": period, "fee": charged, "master": master, "broker": broker,
                         "difference": charged - master - broker})
     return render(request, "pamm_wallet/fee_ledger.html", {"pool": pool, "entries": entries,
-                  "page": "ops", "is_ops": True, "scoped_pool_id": pool.pk})
+                  "page": "ops", "is_ops": services.ops(request.user), "can_review": True, "scoped_pool_id": pool.pk})
 
 
 def current_revision(pool):

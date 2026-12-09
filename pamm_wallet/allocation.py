@@ -54,7 +54,7 @@ def issue(pool, movement, previous, policy):
     if not isinstance(previous, TreasuryStatement):
         return practice_carry.issue(pool, movement, previous)
     pool.lots.create(wallet_id=movement.wallet_id, units=str(F(movement.value) / OPENING_NAV),
-                     high_water=str(OPENING_NAV), fee_version_id=movement.fee_version_id)
+                     high_water=str(OPENING_NAV), fee_version_id=movement.fee_version_id, client_fee_id=movement.client_fee_id)
     movement.settled = True
     movement.save(update_fields=["settled"])
     pool.equity = movement.value

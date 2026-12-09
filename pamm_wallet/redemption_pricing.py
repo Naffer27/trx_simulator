@@ -12,7 +12,7 @@ from .settlement import distribute_cents, dollars, lot_rate
 
 def available_book(pool, movements, receipt):
     """Remove prior fixed claims from the assets and units used to price the remainder."""
-    lots = {lot.pk: lot for lot in pool.lots.select_related("fee_version").order_by("pk")}
+    lots = {lot.pk: lot for lot in pool.lots.select_related("fee_version", "client_fee").order_by("pk")}
     reserved = Decimal("0.00")
     if receipt.get("source") != "provider_sandbox" or receipt.get("account") != pool.execution_account:
         raise ValueError("Los rescates con precio fijado requieren el extracto conciliado de la cuenta.")
@@ -91,8 +91,7 @@ def settle(calculate, pool, gross, free_cash, movements, receipt):
             if row is None:
                 row = dict(lot=lot.pk, wallet=lot.wallet_id, units="0", high=lot.high_water, opening_high=lot.high_water,
                            redeemed="0.00", fee="0.00", net="0.00")
-                if lot.fee_version_id:
-                    row.update(fee_version=lot.fee_version_id, fee_percent=str(lot.fee_version.percent))
+                row.update(lot.fee_snapshot())
                 rows[lot.pk] = row
             net_part = Decimal(part["gross"]) - Decimal(part["fee"])
             if report.get("hwm_method") == "investor":

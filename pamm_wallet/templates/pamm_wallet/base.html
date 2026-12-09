@@ -20,6 +20,7 @@
 {% if is_ops %}
 <div class="sb-section-label">Operaciones</div>
 <a class="sb-link {% if page == 'payments_ops' or page == 'pamm_funds' or page == 'ops' %}active{% endif %}" href="{% url 'payments_ops' %}">Ops</a>
+{% elif can_review %}<a class="sb-link" href="{% url 'pamm_funds' %}">Cierres PAMM</a>
 {% endif %}
 {% endif %}
 {% endblock %}

@@ -7,7 +7,7 @@
 <a class="button" href="{% url 'deposit' %}">Depositar</a><a class="button" href="{% url 'withdraw' %}">Retirar</a></section>
 <section class="card" id="fondos"><h2>Mis fondos PAMM</h2>
 {% for fund in funds %}<p><a href="{% url 'explorar' fund.pk %}">{{ fund.name }}</a> · <a class="button" href="{% url 'aporte' fund.pk %}">Invertir desde mi billetera</a> <a href="{% url 'inversion' fund.pk %}">Mi inversión</a>{% if fund.master.user_id == user.pk %} · <a href="{% url 'master' fund.pk %}">Panel del master</a>{% endif %}</p>{% empty %}<p>Todavía no tienes un fondo asignado.</p>{% endfor %}</section>
-{% if is_ops %}<section class="card"><h2>Operaciones</h2><a href="{% url 'payments_ops' %}">Abrir Ops</a></section>{% endif %}
+{% if is_ops %}<section class="card"><h2>Operaciones</h2><a href="{% url 'payments_ops' %}">Abrir Ops</a></section>{% elif can_review %}<p><a href="{% url 'pamm_funds' %}">Revisar cierres PAMM</a></p>{% endif %}
 <section class="card"><h2>Últimos movimientos de mi billetera</h2><div class="table-wrap"><table><thead><tr><th>Detalle</th><th>Importe</th><th>Saldo</th></tr></thead><tbody>
 {% for entry in entries %}<tr><td>{{ entry.note }}</td><td>{{ entry.amount|usd }}</td><td>{{ entry.balance_after|usd }}</td></tr>{% empty %}<tr><td colspan="3">Sin movimientos.</td></tr>{% endfor %}</tbody></table></div></section>
 {% elif page == "pamm_funds" %}

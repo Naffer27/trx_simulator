@@ -241,6 +241,11 @@ class PracticeCloseTests(TestCase):
         self.post("operador", "ops", 400, action="practice_policy", period=3, policy="solo-inversor")
         self.execute(3)
         self.post("inversor-b", "inversion", 400, **dict(entry, key=str(uuid4())))
+        # Practice posts B's units before trading; the published ownership still belongs to period 2.
+        for user, signed_share in ((a, 100), (b, 0)):
+            self.client.force_login(user)
+            page = self.client.get(reverse("inversion", args=[self.pool.pk]))
+            self.assertEqual(page.context["closing_share_percent"], signed_share)
         self.post("operador", "venue_rehearsal", action="prepare", period=3, revision=1)
         self.approval("operador", 3, 403)
         self.approval("revisor", 3)
@@ -265,6 +270,8 @@ class PracticeCloseTests(TestCase):
         for user, other in ((a, b), (b, a)):
             self.client.force_login(user)
             page = self.client.get(reverse("inversion", args=[self.pool.pk]))
+            self.assertEqual(page.context["closing_share_percent"], F(200, 3) if user == a else F(100, 3))
+            self.assertContains(page, "Participación en la operación")
             self.assertContains(page, values[user.username])
             self.assertNotContains(page, values[other.username])
         self.client.force_login(self.users["operador"])

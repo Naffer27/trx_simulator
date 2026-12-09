@@ -22,7 +22,8 @@ def portal(request, page="home"):
     services.local_only()
     actor = request.user
     is_ops = services.ops(actor)
-    if page in ("payments_ops", "pamm_funds") and not is_ops:
+    can_review = services.can_review(actor)
+    if (page == "payments_ops" and not is_ops) or (page == "pamm_funds" and not can_review):
         raise PermissionDenied
     error = ""
     if request.method == "POST":
@@ -41,7 +42,7 @@ def portal(request, page="home"):
         except (KeyError, ValueError):
             error = "Revisa el importe, la referencia o el estado de la solicitud."
     wallet, _ = get_or_create_wallet(actor)
-    context = {"page": page, "is_ops": is_ops, "is_master": Pool.objects.filter(master=wallet).exists(),
+    context = {"page": page, "is_ops": is_ops, "can_review": can_review, "is_master": Pool.objects.filter(master=wallet).exists(),
                "wallet": wallet, "key": uuid4(), "error": error}
     if page == "payments_ops":
         terminal_notices = PayoutWebhookEvent.objects.filter(

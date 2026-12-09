@@ -62,7 +62,10 @@ def fee_settings(request, pool_id, *, admin_site=None):
         raise PermissionDenied
     pool = get_object_or_404(Pool, pk=pool_id)
     editable = is_owner_root(request.user)
-    if request.method == "POST" and not editable:
+    financial_actions = {"tarifa", "contrato", "programar", "retirar_programacion"}
+    finance_editable = editable and admin_site is not None
+    if request.method == "POST" and (not editable or (
+            request.POST.get("action") in financial_actions and not finance_editable)):
         raise PermissionDenied
 
     options = {spec[0]: spec[1] for spec in STRATEGIES}
@@ -174,7 +177,7 @@ def fee_settings(request, pool_id, *, admin_site=None):
                                                          reference=data["reference"], from_period=first_period, author=request.user)
                         return redirect(request.get_full_path())
     context = dict(
-        pool=pool, page="ops", is_ops=True, scoped_pool_id=pool.pk, editable=editable,
+        pool=pool, page="ops", is_ops=True, scoped_pool_id=pool.pk, editable=editable, finance_editable=finance_editable,
         options=options, strategy=strategy, strategy_name=options[strategy], rate_form=rate_form,
         pricing_form=pricing_form, pricing_label=RedemptionPolicy.Mode(mode).label,
         contract_form=contract_form, public_percent=PammSuccessFee.percent_for(public), latest=latest,
@@ -188,6 +191,6 @@ def fee_settings(request, pool_id, *, admin_site=None):
         request.current_app = admin_site.name
         context.update(admin_site.each_context(request), title=f"Ficha de {pool.name}",
                        subscriptions=pool.movements.filter(kind="aporte", cancelled=False)
-                       .select_related("wallet__user", "fee_version").order_by("-pk")[:20])
+                       .select_related("wallet__user", "fee_version", "client_fee").order_by("-pk")[:20])
         template = "pamm_wallet/admin_strategy.html"
     return render(request, template, context, status=400 if request.method == "POST" else 200)
