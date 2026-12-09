@@ -156,3 +156,43 @@ class ProfitSharingTests(TestCase):
         self.prepare(fund, 220)
         signed = self.approve(fund)
         self.assertEqual(Decimal(signed.statement["fee"]), 5)
+
+    def test_comparison_uses_effective_terms_and_matches_signed_split(self):
+        for (fund, _, client), (rate, share, expected) in zip(
+                self.cases, [(30, 60, (700, 180, 120)), (25, 40, (750, 100, 150))]):
+            self.client_rate(fund, client, rate)
+            current = self.contract(fund, client, share)
+            self.contract(fund, client, 10, period=3, previous=current.pk)
+            response = self.client.get(self.editor(fund, client))
+            self.assertContains(response, "Reparto simulado por cuenta")
+            row = response.context["preview"]
+            self.assertEqual((row["net"], row["trader_fee"], row["broker_fee"]), expected)
+            self.assertEqual(row["period"], 1)
+        self.assertEqual(len(response.context["rows"]), 4)
+        rule = fund.client_fees.latest("pk")
+        self.client_rate(fund, client, "", previous=rule.pk)
+        rows = self.client.get(self.editor(fund, client)).context["rows"]
+        inherited = next(row for row in rows if row["selected"])
+        self.assertEqual((inherited["rate"], inherited["net"]), (20, 800))
+        self.assertEqual(len([row for row in rows if row["selected"]]), 1)
+        response = self.client.get(reverse("local_risk:profit_sharing"), follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["preview"]["wallet"])
+
+    def test_admin_calculator_and_both_save_actions_are_owner_only(self):
+        fund, trader, client = self.cases[0]
+        staff = get_user_model().objects.create_user("admin-sin-titularidad", is_staff=True, is_superuser=True)
+        url = self.editor(fund, client)
+        for user in (self.operator, self.reviewer, trader, client, staff):
+            self.client.force_login(user)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("/login/", response.url)
+            for data in ({"action": "cliente", "client-percent": 60, "client-previous": 0},
+                         {"action": "contrato", "contract-percent": 80, "contract-previous": 0,
+                          "contract-from_period": 1, "contract-reference": "Contrato"}):
+                response = self.client.post(url, data)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/login/", response.url)
+        self.assertFalse(fund.master_contracts.exists())
+        self.assertFalse(fund.client_fees.exists())

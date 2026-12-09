@@ -1,14 +1,19 @@
 """Private configuration for future subscriptions and account-level trader contracts."""
+from decimal import Decimal, ROUND_HALF_UP
+from urllib.parse import urlencode
+
 from django import forms
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Prefetch, Subquery
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from simulator.models import PammSuccessFee, Wallet
 from .fee_settings import ContractForm
-from .models import Pool
+from .models import ClientFeeRule, Period, Pool
+from .settlement import current_contract
 from .services import local_only
 
 
@@ -32,6 +37,43 @@ def selection(request, field):
     return int(value)
 
 
+def comparison_rows(selected_pool, selected_client):
+    latest_fee = ClientFeeRule.objects.filter(pool_id=OuterRef("pool_id"), wallet_id=OuterRef("wallet_id")).order_by("-pk")
+    personal_rates = (ClientFeeRule.objects.filter(pk=Subquery(latest_fee.values("pk")[:1]),
+                                                  percent__isnull=False, wallet__pamm_pools=F("pool_id"))
+                      .exclude(wallet_id=F("pool__master_id")).select_related("wallet__user")
+                      .order_by("wallet__user__username"))
+    accounts = (Pool.objects.select_related("master__user")
+                .annotate(started=Exists(Period.objects.filter(pool_id=OuterRef("pk"), number=OuterRef("next_period"))))
+                .prefetch_related(Prefetch("client_fees", queryset=personal_rates, to_attr="personal_rates"))
+                .order_by("name", "execution_account"))
+    public_rates = {}
+    rows = []
+    for account in accounts:
+        strategy = account.fee_strategy
+        if strategy not in public_rates:
+            public_rates[strategy] = PammSuccessFee.percent_for(PammSuccessFee.current(strategy))
+        general = public_rates[strategy]
+        period = account.next_period + int(account.started)
+        contract = current_contract(account, period)
+        share = contract.share_percent if contract else Decimal(100)
+        scopes = [(None, general)] + [(rule.wallet, rule.percent) for rule in account.personal_rates]
+        if account == selected_pool and selected_client and all(wallet != selected_client for wallet, _ in scopes):
+            scopes.append((selected_client, general))
+        for wallet, rate in scopes:
+            query = {"trader": account.master_id, "cuenta": account.pk}
+            if wallet:
+                query["cliente"] = wallet.pk
+            gain = Decimal("1000.00")
+            fee = (gain * rate / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+            trader_fee = (fee * share / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+            rows.append(dict(pool=account, wallet=wallet, query=urlencode(query), period=period,
+                             selected=account == selected_pool and wallet == selected_client,
+                             rate=rate, retained=100-rate, share=share, broker_share=100-share,
+                             net=gain-fee, trader_fee=trader_fee, broker_fee=fee-trader_fee))
+    return rows
+
+
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def profit_sharing(request, *, admin_site):
@@ -45,8 +87,15 @@ def profit_sharing(request, *, admin_site):
     pool_id = selection(request, "cuenta")
     pool = get_object_or_404(accounts.select_for_update(), pk=pool_id) if pool_id is not None else None
     clients = pool.members.exclude(pk=pool.master_id).select_related("user").order_by("user__username") if pool else Wallet.objects.none()
-    client_id = selection(request, "cliente")
+    client_id = selection(request, "cliente") if request.GET.get("cliente") != "" else None
     client = get_object_or_404(clients, pk=client_id) if client_id is not None else None
+    if request.method == "GET" and pool is None and client is None:
+        initial_trader = trader or traders.first()
+        if initial_trader:
+            initial_pool = Pool.objects.filter(master=initial_trader).order_by("name", "execution_account").first()
+            if initial_pool:
+                query = urlencode({"trader": initial_trader.pk, "cuenta": initial_pool.pk})
+                return redirect(f"{request.path}?{query}")
     ctx = dict(traders=traders, trader=trader, accounts=accounts, pool=pool, clients=clients, client=client)
     action = request.POST.get("action")
     if request.method == "POST" and (not pool or action not in ("cliente", "contrato") or (action == "cliente" and not client)):
@@ -87,6 +136,8 @@ def profit_sharing(request, *, admin_site):
                     pool.client_fees.create(wallet=client, percent=data["percent"], author=request.user)
                 return redirect(request.get_full_path())
         ctx.update(client_form=form, history=history[:20])
+    rows = comparison_rows(pool, client)
+    ctx.update(rows=rows, preview=next((row for row in rows if row["selected"]), None))
     request.current_app = admin_site.name
     return render(request, "pamm_wallet/admin_profit_sharing.html",
                   {**admin_site.each_context(request), **ctx, "title": "Contratos y reparto"},
