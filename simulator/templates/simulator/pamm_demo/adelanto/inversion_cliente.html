@@ -1,0 +1,34 @@
+{% extends "simulator/pamm_demo/adelanto.html" %}
+{% load pamm_demo %}
+{% block panel_title %}Mi inversión en Atlas FX{% endblock %}
+{% block panel %}
+<div class="pm-heading"><div><h1>Mi inversión en Atlas FX</h1><p>Demo privada · USD ficticios{% if fund %} · {{ fund.fund }} · {{ fund.investor }}{% endif %}</p></div></div>
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if fund %}
+<div class="pm-stats">
+  <div class="pm-stat"><small>Billetera disponible</small><strong>{{ fund.balance|usd }}</strong></div>
+  <div class="pm-stat"><small>Valor invertido</small><strong>{{ fund.value|usd }}</strong></div>
+  <div class="pm-stat"><small>Mi máximo</small><strong>{{ fund.peak|usd }}</strong></div>
+  <div class="pm-stat"><small>Participación al cierre{% if fund.last %} {{ fund.last }}{% endif %}</small><strong>{% if fund.share != None %}{{ fund.share|pamm_number }} %{% else %}Pendiente{% endif %}</strong></div>
+</div>
+<div class="pm-columns">
+<section class="pm-card" id="aporte-billetera">
+{% if review %}
+  <h2>Revisar aporte a Atlas FX</h2>
+  <dl class="pm-lines"><dt>Aporte ficticio</dt><dd>{{ review.amount|usd }}</dd><dt>Disponible al confirmar</dt><dd>{{ review.remaining|usd }}</dd><dt>Tarifa de éxito aceptada</dt><dd>{{ review.rate|pamm_number }} %</dd></dl>
+  <p>{% if review.immediate %}El aporte se incorpora al confirmar.{% else %}El importe queda reservado hasta el cierre del período {{ review.period }}.{% endif %}</p>
+  <form method="post" class="pm-quote">{% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="review" value="{{ signature }}"><button class="pm-btn gold">Confirmar aporte ficticio</button><a href="{% url 'simulator:pamm_cliente_piloto' %}">Volver sin confirmar</a></form>
+{% else %}
+  <h2>Invertir desde mi billetera</h2><p>La tarifa de éxito es del {{ fund.rate|pamm_number }} % sobre la ganancia nueva que supere el máximo.</p>
+  {% if fund.can_subscribe and fund.balance != "0.00" %}
+  <form method="post" class="pm-quote">{% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="key" value="{{ form_key }}">
+  <label>Importe en USD ficticios<input type="number" name="value" min="0.01" step="0.01" required></label><button class="pm-btn gold">Revisar aporte</button></form>
+  {% else %}<p>Los aportes requieren saldo disponible y un período abierto.</p>{% endif %}
+{% endif %}
+</section>
+<section class="pm-card"><h2>Mis solicitudes</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Movimiento</th><th>Importe o porcentaje</th><th>Estado</th></tr></thead>
+<tbody>{% for m in fund.movements %}<tr><td>{{ m.period }}</td><td>{{ m.kind|capfirst }}</td><td>{% if m.kind == "rescate" %}{{ m.value|pamm_number }} %{% else %}{{ m.value|usd }}{% endif %}</td><td>{{ m.status }}</td></tr>{% empty %}<tr><td colspan="4">Todavía no hay solicitudes.</td></tr>{% endfor %}</tbody></table></div></section></div>
+<section class="pm-card"><h2>Mis cierres</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Comisión</th><th>Valor invertido</th><th>Mi máximo</th></tr></thead><tbody>{% for r in fund.receipts %}<tr><td>{{ r.period }}</td><td>{{ r.fee|usd }}</td><td>{{ r.value|usd }}</td><td>{{ r.peak|usd }}</td></tr>{% empty %}<tr><td colspan="4">Pendiente del primer cierre.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% endblock %}
