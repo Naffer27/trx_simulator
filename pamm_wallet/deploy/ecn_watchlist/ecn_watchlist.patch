@@ -1,0 +1,50 @@
+--- a/panel-nativo-visual-dic11/release/runtime.py
++++ b/panel-nativo-visual-dic11/release/runtime.py
+@@ -110,6 +110,14 @@
+ js=(native/'simulator/static/simulator/desktop_v2/adapter_ws.js').read_text()
+ needle="var path = account.id ? '/ws/trading/' + account.id + '/' : '/ws/trading/';"
+ assert js.count(needle)==1
++# The desktop opens a separate read-only socket for quotes outside the active chart.
++# Accept only the native PAMM path for the same offer and server-selected account.
++watch_guard = r"if(!/^\/ws\/trading\/\d+\/$/.test(url.pathname))return;"
++assert js.count(watch_guard) == 1
++js = js.replace(
++    watch_guard,
++    "if(url.pathname !== window.location.pathname + 'ws/trading/' + account.id + '/')return;",
++)
+ adapter=js.replace(needle,"var path = window.location.pathname + 'ws/trading/' + account.id + '/';").replace("server: 'LIVE'","server: 'PAMM'").replace("var cur = { sym: inicial,", "var cur = { sym: simbolos.includes(BOOT.initialSymbol) ? BOOT.initialSymbol : inicial,").encode()
+ async def response(send,status,body,ctype=b'text/plain; charset=utf-8',headers=()):
+     await send({'type':'http.response.start','status':status,'headers':[(b'content-type',ctype),(b'cache-control',b'private, no-store'),(b'x-content-type-options',b'nosniff'),*headers]})
+--- a/pamm-cuatro/native-src/simulator/watchlist_consumer.py
++++ b/pamm-cuatro/native-src/simulator/watchlist_consumer.py
+@@ -11,6 +11,7 @@
+ from channels.db import database_sync_to_async
+ from market_data.feeds import get_feed_manager, _validate_quote_values
+ from market_data.symbol_specs import allowed_symbols
++from .gold_demo_policy import gold_trading_for_account
+ from . import commercial_pricing, dynamic_spread, crypto_runtime
+ from .spread_engine import broker_price, _get_config as _get_spread_config
+ 
+@@ -38,7 +39,12 @@
+     from .models import TradingAccount
+     obj=TradingAccount.objects.filter(pk=account_id,user_id=user_id).first()
+     if obj is None: return None
+-    return {'currency':obj.currency,'account_type':obj.account_type,'leverage':obj.leverage,
++    symbols = allowed_symbols()
++    if gold_trading_for_account(obj):
++        symbols = symbols | {'XAU/USD'}
++    if obj.allowed_symbols_snapshot is not None:
++        symbols = symbols.intersection(obj.allowed_symbols_snapshot)
++    return {'symbols': sorted(symbols), 'currency':obj.currency,'account_type':obj.account_type,'leverage':obj.leverage,
+             'commercial_pricing_fields':commercial_pricing.resolve_commercial_pricing_fields(obj)}
+ 
+ class WatchlistConsumer(AsyncJsonWebsocketConsumer):
+@@ -54,7 +60,7 @@
+         await self.accept()
+         self.monitor=asyncio.create_task(self.heartbeat())
+         try:
+-            for symbol in sorted(allowed_symbols()):
++            for symbol in self.account['symbols']:
+                 await self.feed.subscribe(symbol,self.channel_layer,self.channel_name,receive_events=False)
+                 self.subscribed.add(symbol)
+             await self.refresh_quotes()

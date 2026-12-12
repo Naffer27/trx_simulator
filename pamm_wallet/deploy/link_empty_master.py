@@ -38,10 +38,11 @@ def financial_state(pool):
 
 
 def check_product(account, offer):
+    from pamm_wallet.native_demo import execution_symbols
     if (account is None or account.user_id != offer.owner_id
             or account.account_type != "ECN" or account.product_code_snapshot != "real-ecn"
             or account.leverage != 500 or account.currency != "USD"
-            or account.allowed_symbols_snapshot != offer.terms["symbols"]):
+            or account.allowed_symbols_snapshot != execution_symbols(account.account_product, offer)):
         raise ValueError("La cuenta no coincide con el titular, producto o instrumentos de la oferta.")
 
 
