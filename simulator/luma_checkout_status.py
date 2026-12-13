@@ -1,5 +1,5 @@
 """Read-only payment presentation. Only the signed callback credits the wallet."""
-import hashlib
+import hashlib,re
 from urllib.parse import quote, urlparse
 import requests
 from django.conf import settings
@@ -31,7 +31,7 @@ def payment_display(q):
         response=requests.get(base+'/api/v1/payment-intents/'+quote(q.intent_token,safe='')+'/',headers={'Authorization':'Bearer '+settings.LUMA_API_KEY},timeout=10,allow_redirects=False)
         response.raise_for_status();d=response.json();w=d['external_wallet']
         expiry=parse_datetime(d['expires_at']) if d['expires_at'] else None
-        valid=(d['id']==q.intent_token and d['currency']=='USDT' and d['network']=='USDT_TRC20' and number(d['amount'])==q.gross_usdt and d['customer']['id']==q.customer_ref and d['metadata']['money_quote']==str(q.pk) and w['currency']=='USDT' and w['network']=='USDT_TRC20' and valid_tron_address(w['address']) and (d['expires_at'] is None or (expiry is not None and timezone.is_aware(expiry))))
+        valid=(d['id']==q.intent_token and d['currency']==q.currency and d['network']==q.network and number(d['amount'])==q.gross_usdt and d['customer']['id']==q.customer_ref and d['metadata']['money_quote']==str(q.pk) and w['currency']==q.currency and w['network']==q.network and (valid_tron_address(w['address']) if q.network=='USDT_TRC20' else bool(re.fullmatch(r'0x[0-9a-fA-F]{40}',w['address'])) and int(w['address'],16)!=0) and (d['expires_at'] is None or (expiry is not None and timezone.is_aware(expiry))))
         if not valid:return fallback
         if d.get('deposit_receipt') or d['status'] in ('VERIFIED','SUBMITTED'):
             return {'label':'Pago en revisión','message':'Estamos comprobando la acreditación en Money. No repitas el envío.'}

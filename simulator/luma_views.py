@@ -1,11 +1,12 @@
 import json
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse,JsonResponse,Http404
+from django.conf import settings
 from django.shortcuts import render,redirect,get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from .luma_models import LumaQuote
-from .luma_payments import enabled,create_quote,activate_quote,authenticate,settle_receipt,LumaError,number
+from .luma_payments import deposit_routes,enabled,create_quote,activate_quote,authenticate,settle_receipt,LumaError,number
 
 @login_required
 def checkout(request,quote_id=None):
@@ -15,6 +16,8 @@ def checkout(request,quote_id=None):
     if not _is_email_verified(request.user) or not _has_accepted_terms(request.user):
         return HttpResponse('Verifica tu correo y acepta las condiciones antes de depositar.',status=403)
     q=get_object_or_404(LumaQuote,pk=quote_id,user=request.user) if quote_id else None
+    if q and q.network not in dict(deposit_routes(request.user)) and q.status != 'CREDITED':
+        raise Http404
     error=None
     from .luma_pilot import deposit_allowed as allowed
     if not allowed(request.user):return HttpResponse('Tu cuenta no está habilitada para depósitos.',status=403)
@@ -24,11 +27,13 @@ def checkout(request,quote_id=None):
                 if request.POST.get('accept')!='yes':raise LumaError('Confirma la cotización antes de continuar.')
                 q=activate_quote(q.pk,request.user)
                 return redirect('simulator:luma_quote',quote_id=q.pk)
-            existing=LumaQuote.objects.filter(user=request.user,status='WAITING',expires_at__isnull=True).order_by('-created_at').first()
+            network = request.POST.get("network", "USDT_TRC20")
+            if network not in dict(deposit_routes(request.user)): raise LumaError("Método de depósito no disponible.")
+            existing=LumaQuote.objects.filter(user=request.user,network=network,status='WAITING',expires_at__isnull=True).order_by('-created_at').first()
             if existing:
                 if (existing.credit_usd if existing.unique_amount else existing.gross_usdt)!=number(request.POST.get('gross_usdt')):raise LumaError('Abre tus instrucciones de depósito existentes antes de cambiar el importe.')
                 return redirect('simulator:luma_quote',quote_id=existing.pk)
-            q=create_quote(request.user,request.POST.get('gross_usdt'))
+            q=create_quote(request.user,request.POST.get('gross_usdt'),network)
             return redirect('simulator:luma_quote',quote_id=q.pk)
         except LumaError as exc:error=str(exc)
     elif request.method!='GET':return HttpResponse(status=405)
@@ -36,8 +41,8 @@ def checkout(request,quote_id=None):
     from django.utils import timezone
     display=payment_display(q) if q else None
     recent=LumaQuote.objects.filter(user=request.user).filter(status='CREDITED').order_by('-credited_at')[:5] if not q else []
-    instructions=LumaQuote.objects.filter(user=request.user,status='WAITING',expires_at__isnull=True).order_by('-created_at').first() if not q else None
-    return render(request,'simulator/luma_status.html' if display else 'simulator/luma_checkout.html',{'quote':q,'error':error,'payment':display,'recent':recent,'instructions':instructions,'quote_expired':bool(q and q.expires_at and q.expires_at<=timezone.now()),'active_section':'deposit'})
+    instructions=LumaQuote.objects.filter(user=request.user,network__in=dict(deposit_routes(request.user)),status='WAITING',expires_at__isnull=True).order_by('-created_at') if not q else ()
+    return render(request,'simulator/luma_status.html' if display else 'simulator/luma_checkout.html',{'routes':deposit_routes(request.user),'ethereum_ready':getattr(settings,'LUMA_ETHEREUM_RECEIVING_READY',False),'quote':q,'error':error,'payment':display,'recent':recent,'instructions':instructions,'quote_expired':bool(q and q.expires_at and q.expires_at<=timezone.now()),'active_section':'deposit'})
 
 @csrf_exempt
 @require_POST

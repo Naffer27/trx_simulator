@@ -7,10 +7,11 @@
 <tr><th>Usuario</th><td>{{ quote.user.username }}</td></tr>
 <tr><th>Referencia Money</th><td>{{ quote.pk }}</td></tr>
 <tr><th>Estado</th><td>{{ state_label }} ({{ quote.status }})</td></tr>
-<tr><th>Importe bruto USDT</th><td>{{ quote.gross_usdt }}</td></tr>
-<tr><th>Comisión USDT</th><td>{{ quote.fee_usdt }}</td></tr>
-<tr><th>Importe neto USDT</th><td>{{ quote.net_usdt }}</td></tr>
-<tr><th>Cambio USD por USDT</th><td>{{ quote.usd_per_usdt }}</td></tr>
+<tr><th>Método</th><td>{{ quote.get_network_display }}</td></tr>
+<tr><th>Importe bruto {{ quote.currency }}</th><td>{{ quote.gross_usdt }}</td></tr>
+<tr><th>Comisión {{ quote.currency }}</th><td>{{ quote.fee_usdt }}</td></tr>
+<tr><th>Importe neto {{ quote.currency }}</th><td>{{ quote.net_usdt }}</td></tr>
+<tr><th>Cambio USD por {{ quote.currency }}</th><td>{{ quote.usd_per_usdt }}</td></tr>
 <tr><th>Importe previsto USD</th><td>{{ quote.credit_usd|floatformat:2 }}</td></tr>
 <tr><th>Abonado en Money USD</th><td>{% if quote.wallet_transaction_id %}{{ quote.wallet_transaction.amount|floatformat:2 }}{% else %}Sin abono{% endif %}</td></tr>
 <tr><th>Libro Money</th><td>{% if ledger_url %}<a href="{{ ledger_url }}">Asiento #{{ quote.wallet_transaction_id }}</a>{% elif quote.wallet_transaction_id %}Asiento #{{ quote.wallet_transaction_id }}{% else %}—{% endif %}</td></tr>

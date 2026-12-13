@@ -21,11 +21,24 @@ def number(value):
     if not result.is_finite(): raise LumaError('Importe inválido.')
     return result
 
-def create_quote(user,gross):
+def deposit_routes(user):
+    from .luma_pilot import allowed
+    if getattr(settings, 'LUMA_ETHEREUM_DEPOSITS_ENABLED', False) and allowed(user):
+        return LumaQuote.ROUTES
+    return LumaQuote.ROUTES[:1]
+
+def require_receiver(network):
+    if network in ('USDT_ERC20', 'USDC_ERC20') and not getattr(settings, 'LUMA_ETHEREUM_RECEIVING_READY', False):
+        raise LumaError('Ethereum está pendiente de una dirección de tesorería para el piloto. Todavía no se puede generar una instrucción de pago.')
+
+def create_quote(user,gross,network='USDT_TRC20'):
+    if network not in dict(deposit_routes(user)):
+        raise LumaError('Método de depósito no disponible.')
+    require_receiver(network)
     from .luma_pilot import deposit_allowed as allowed,amount_allowed
     if not allowed(user) or not amount_allowed(gross): raise LumaError('Ensayo interno: cuenta o importe no autorizado.')
     if not enabled(): raise LumaError('Luma está desactivado.')
-    gross=number(gross);rate=number(getattr(settings,'LUMA_USD_PER_USDT','0'))
+    gross=number(gross);rate=number(getattr(settings, 'LUMA_USD_PER_' + network.split('_')[0], '0'))
     fee_percent=number(getattr(settings,'LUMA_FEE_PERCENT','-1'))
     project=getattr(settings,'LUMA_PROJECT_SLUG','')
     if not (0<gross<=Decimal('10000') and gross==gross.quantize(Decimal('.01')) and 0<rate<=100 and rate==rate.quantize(Decimal('.00000001')) and 0<=fee_percent<100 and project):
@@ -33,9 +46,9 @@ def create_quote(user,gross):
     fee=(gross*fee_percent/100).quantize(Decimal('.000001'),rounding=ROUND_DOWN)
     net=gross-fee;usd=(net*rate).quantize(Decimal('.01'),rounding=ROUND_DOWN)
     if usd<=0: raise LumaError('El neto es inferior a un centavo USD.')
-    values=dict(customer_profile={'name':(user.get_username() + (' · ' + user.get_full_name().strip() if user.get_full_name().strip() else ''))[:255],'email':user.email},user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
+    values=dict(network=network,customer_profile={'name':(user.get_username() + (' · ' + user.get_full_name().strip() if user.get_full_name().strip() else ''))[:255],'email':user.email},user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
     unique_enabled=getattr(settings,'LUMA_UNIQUE_DEPOSITS_ENABLED',os.getenv('LUMA_UNIQUE_DEPOSITS_ENABLED','0')=='1')
-    if not unique_enabled:
+    if not unique_enabled or network != 'USDT_TRC20':
         return LumaQuote.objects.create(**values)
     if fee_percent!=0 or rate!=1:
         raise LumaError('La identificación automática requiere la cotización sin comisión 1:1 configurada.')
@@ -60,6 +73,8 @@ def _payment_response_data(response):
         error=data.get('error','') if isinstance(data,dict) else ''
         if response.status_code in (400,422) and isinstance(error,str) and 'No hay direcciones exclusivas disponibles' in error:
             raise LumaError('Depósitos temporalmente no disponibles: no quedan direcciones de recepción libres. Contacta con soporte. Reintentar o crear otra cotización no resolverá este bloqueo.')
+        if isinstance(error, str) and 'No hay una dirección Ethereum libre' in error:
+            raise LumaError('No queda una dirección Ethereum libre para este token. Pide a tesorería otra dirección antes de enviar fondos.')
         if response.status_code in (401,403):
             raise LumaError('El servicio de depósitos requiere una revisión de configuración. Contacta con soporte; no envíes fondos.')
         if response.status_code==429:
@@ -79,13 +94,16 @@ def activate_quote(quote_id,user):
     with transaction.atomic():
         q=LumaQuote.objects.select_for_update().get(pk=quote_id,user=user)
         if not amount_allowed(q.gross_usdt.quantize(Decimal('.01'),rounding=ROUND_DOWN) if q.unique_amount else q.gross_usdt): raise LumaError('Importe fuera del ensayo interno.')
+        if q.network not in dict(deposit_routes(user)):
+            raise LumaError('Método de depósito no disponible.')
         if q.status=='WAITING': return q
+        require_receiver(q.network)
         if q.status not in ('QUOTED','REQUESTING') or (q.expires_at is not None and q.expires_at<=timezone.now()): raise LumaError('Cotización vencida o no disponible.')
         q.status='REQUESTING';q.save(update_fields=['status'])
     base=getattr(settings,'LUMA_API_BASE','').rstrip('/')
     key=getattr(settings,'LUMA_API_KEY','')
     if urlparse(base).scheme!='https' or not key: raise LumaError('Conexión no configurada.')
-    payload={'amount':str(q.gross_usdt),'currency':'USDT','network':'USDT_TRC20','customer_id':q.customer_ref,'expires_at':q.expires_at.isoformat() if q.expires_at else None,'metadata':{'money_quote':str(q.pk)}}
+    payload={'amount':str(q.gross_usdt),'currency':q.currency,'network':q.network,'customer_id':q.customer_ref,'expires_at':q.expires_at.isoformat() if q.expires_at else None,'metadata':{'money_quote':str(q.pk)}}
     if q.customer_profile:
         payload['customer_name']=q.customer_profile.get('name','')
         payload['customer_email']=q.customer_profile.get('email','')
@@ -101,7 +119,7 @@ def activate_quote(quote_id,user):
     data=_payment_response_data(response)
     try:
         fq=data['fee_quote']; token=data['id'];pay_url=data['pay_url']
-        valid=(data['currency']=='USDT' and data['network']=='USDT_TRC20' and number(data['amount'])==q.gross_usdt and data['customer']['id']==q.customer_ref and data['metadata']['money_quote']==str(q.pk) and number(fq['fee'])==q.fee_usdt and number(fq['net'])==q.net_usdt and isinstance(token,str) and 0<len(token)<=100 and urlparse(pay_url).scheme=='https' and urlparse(pay_url).netloc==urlparse(base).netloc)
+        valid=(data['currency']==q.currency and data['network']==q.network and number(data['amount'])==q.gross_usdt and data['customer']['id']==q.customer_ref and data['metadata']['money_quote']==str(q.pk) and number(fq['fee'])==q.fee_usdt and number(fq['net'])==q.net_usdt and isinstance(token,str) and 0<len(token)<=100 and urlparse(pay_url).scheme=='https' and urlparse(pay_url).netloc==urlparse(base).netloc)
     except (KeyError,TypeError,LumaError): valid=False
     if not valid:
         LumaQuote.objects.filter(pk=q.pk).update(status='REVIEW')
@@ -140,12 +158,12 @@ def settle_receipt(payload):
                 if q.receipt_digest!=digest:raise LumaError('Duplicado conflictivo.')
                 return 'duplicate'
             if q.status!='WAITING':raise LumaError('Cobro no disponible.')
-            if data['project_slug']!=q.project_slug or data['customer_id']!=q.customer_ref or data['network']!='USDT_TRC20' or data['currency']!='USDT' or r['currency']!='USDT':raise LumaError('Identidad o moneda incorrecta.')
+            if data['project_slug']!=q.project_slug or data['customer_id']!=q.customer_ref or data['network']!=q.network or data['currency']!=q.currency or r['currency']!=q.currency:raise LumaError('Identidad o moneda incorrecta.')
             if number(data['amount'])!=q.gross_usdt or number(r['gross_amount'])!=q.gross_usdt or number(r['fee_amount'])!=q.fee_usdt or number(r['net_amount'])!=q.net_usdt:raise LumaError('Importes diferentes a la cotización.')
             # User ownership is from the immutable quote, never from webhook input.
             wallet,_=Wallet.objects.get_or_create(user_id=q.user_id)
             if wallet.currency!='USD':raise LumaError('Moneda de cartera incorrecta.')
-            entry=credit_wallet(wallet.pk,q.credit_usd,WalletTransaction.TX_DEPOSIT,note=f'Lumayra quote {q.pk}; fixed USD/USDT {q.usd_per_usdt}')
+            entry=credit_wallet(wallet.pk,q.credit_usd,WalletTransaction.TX_DEPOSIT,note=f'Lumayra quote {q.pk}; fixed USD/{q.currency} {q.usd_per_usdt}')
             q.status='CREDITED';q.event_id=event;q.tx_hash=tx.lower();q.receipt_digest=digest;q.wallet_transaction=entry;q.credited_at=timezone.now()
             q.confirmation_email_to=q.user.email
             q.confirmation_email_status='PENDING' if q.confirmation_email_to else 'NO_ADDRESS'

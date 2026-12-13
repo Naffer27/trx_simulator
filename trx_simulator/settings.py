@@ -1255,3 +1255,7 @@ WATCHLIST_SIXTEEN_ENABLED = os.getenv('MONEY_WATCHLIST_SIXTEEN_ENABLED', '') == 
 
 # The PAMM demonstration is available only in local development.
 PAMM_ENABLED = APP_ENV == "development" and os.getenv("PAMM_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+
+LUMA_ETHEREUM_DEPOSITS_ENABLED = os.getenv('LUMA_ETHEREUM_DEPOSITS_ENABLED', '0') == '1'
+LUMA_ETHEREUM_RECEIVING_READY = os.getenv('LUMA_ETHEREUM_RECEIVING_READY', '0') == '1'
+LUMA_USD_PER_USDC = os.getenv('LUMA_USD_PER_USDC', '0')

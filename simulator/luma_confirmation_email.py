@@ -20,6 +20,7 @@ def confirmation_content(q):
     context = {
         'username': q.user.get_username(),
         'amount': format(q.credit_usd, '.2f'),
+        'route': q.get_network_display(),
         'gross': format(q.gross_usdt, '.6f'),
         'reference': str(q.pk),
         'date': q.credited_at.strftime('%d/%m/%Y %H:%M UTC'),
@@ -28,7 +29,7 @@ def confirmation_content(q):
     subject = 'Money Broker | Depósito confirmado'
     text = (f"Hola {context['username']},\n\n"
             f"Tu depósito ha sido confirmado. Hemos acreditado ${context['amount']} USD en tu cartera Money.\n"
-            f"Recibido: {context['gross']} USDT · Red TRON (TRC20).\n"
+            f"Recibido: {context['gross']} {context['route']}.\n"
             f"Fecha: {context['date']}\nReferencia: {context['reference']}\n\n"
             f"Entra en Mis cuentas para consultar tu saldo y transferirlo a la cuenta que elijas.\n"
             f"{context['accounts_url']}\n\nGracias por confiar en Money Broker.\n"

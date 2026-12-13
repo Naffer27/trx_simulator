@@ -11,6 +11,16 @@ class LumaQuote(models.Model):
     confirmation_email_to = models.EmailField(blank=True, editable=False)
     confirmation_email_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
     unique_amount = models.DecimalField(max_digits=18,decimal_places=6,null=True,blank=True,unique=True,editable=False)
+    ROUTES = (
+        ('USDT_TRC20', 'USDT · TRON (TRC20)'),
+        ('USDT_ERC20', 'USDT · Ethereum (ERC-20)'),
+        ('USDC_ERC20', 'USDC · Ethereum (ERC-20)'),
+    )
+    network = models.CharField(max_length=16, choices=ROUTES, default='USDT_TRC20')
+    @property
+    def currency(self):
+        return self.network.split('_', 1)[0]
+
     gross_usdt = models.DecimalField(max_digits=18,decimal_places=6)
     fee_usdt = models.DecimalField(max_digits=18,decimal_places=6)
     net_usdt = models.DecimalField(max_digits=18,decimal_places=6)
