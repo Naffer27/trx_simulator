@@ -13,6 +13,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='lumaquote',
             name='network',
-            field=models.CharField(choices=[('USDT_TRC20', 'USDT · TRON (TRC20)'), ('USDT_ERC20', 'USDT · Ethereum (ERC-20)'), ('USDC_ERC20', 'USDC · Ethereum (ERC-20)')], default='USDT_TRC20', max_length=16),
+            field=models.CharField(choices=[('USDT_TRC20', 'USDT · TRON (TRC20)'), ('USDT_ERC20', 'USDT · Ethereum (ERC-20)'), ('USDC_ERC20', 'USDC · Ethereum (ERC-20)')], db_default='USDT_TRC20', default='USDT_TRC20', max_length=16),
         ),
     ]

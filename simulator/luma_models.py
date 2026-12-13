@@ -16,7 +16,7 @@ class LumaQuote(models.Model):
         ('USDT_ERC20', 'USDT · Ethereum (ERC-20)'),
         ('USDC_ERC20', 'USDC · Ethereum (ERC-20)'),
     )
-    network = models.CharField(max_length=16, choices=ROUTES, default='USDT_TRC20')
+    network = models.CharField(max_length=16, choices=ROUTES, db_default='USDT_TRC20', default='USDT_TRC20')
     @property
     def currency(self):
         return self.network.split('_', 1)[0]
