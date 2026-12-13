@@ -1,0 +1,70 @@
+{
+  "app/pamm_wallet/daily_offers.py": [
+    "509ae1c342b13dd4add8675cf3e3f2681801e9be283df13b62d7ed4a700e66c9",
+    "8aeb48db9267b244cb1b24fc938ab8d934a83bbaac8e5fc1ef2a34fd7f719e95"
+  ],
+  "app/pamm_wallet/offers.py": [
+    "c2fd866d48fee11171024150a9fb97471fa473fabda98425bcf1515043bd5435",
+    "a6faa4a1114c4a76b1bacfc3d945f8fa84d40ac929b6bdff2cb43785054cdbb8"
+  ],
+  "app/pamm_wallet/services.py": [
+    "cad324e3da839809acf3d7dec9c80a7da35997084d9ce9f5d27356816488592a",
+    "b14de2e8a1aabe880087343eecd86775ffe2454ab9edfc73906abd80273a947b"
+  ],
+  "app/pamm_wallet/settlement.py": [
+    "cec736de34086ce4d56be123c9325517addbeb5d8ed21068fc6ebb6bdb711631",
+    "40dafa4f8e052a097f7021dc780ef4ef5e3046244ba5515aa38813bb8ba0f70a"
+  ],
+  "app/pamm_wallet/watermarks.py": [
+    "c9765d363a4f205f62e9436cc355aaed408ffbf30a3654e19f8e0da5292106d9",
+    "8cf269445da09a84f85160f79343b0853093a5e3734905c1982d9705698bc900"
+  ],
+  "app/pamm_wallet/wallet_distribution.py": [
+    null,
+    "f211672101ea9401da17f3729eaac3990aa9248bc93d6cbec4a97771730a3691"
+  ],
+  "app/pamm_wallet/participation.py": [
+    "798de56f808235b3f97ecb6f410924a28fbc21b1a346d44eb87a1a659d930c4f",
+    "029c73f063922d6f255d5cec6f1e45a481e14b9cad9968dba2ca2cff386c2af7"
+  ],
+  "app/pamm_wallet/fund_catalog.py": [
+    "3338681d80842d19098e25d0183b05436bd450abe9e7e13111c07f45d60c9641",
+    "218a0555402c70719cde1187d1a7eadda94df0af9d218f65ccafc2bc04d5549d"
+  ],
+  "app/pamm_wallet/customer_snapshot.py": [
+    "5c5406ee0cf4c827a517f93c7fc46a169dd3c57fc6869e0d41031bfd90ca5546",
+    "4b31655e6e88a81bab6a646a00ec784a056b962bc5a4ee161f165cbf5282b3c3"
+  ],
+  "app/pamm_wallet/native_read.py": [
+    "9db0ff6efee11bd94e0635a2195965a8022a739767ec2e294e388660a9b7c184",
+    "4e712af4b97be8dab469dae760557d23c31ee7f23e626fc0b731a4f98e971067"
+  ],
+  "web/simulator/pamm_offer_web.py": [
+    "4734ca7e1f3eae767906921b12df11b26ab0dc76b7b17fc60d3e1919066df233",
+    "e5fcb6c34b971c5cf54c1f3cb957db82b170e9780b66aab95fbd280cd8f15b0e"
+  ],
+  "web/simulator/wallet_practice.py": [
+    "94165cbd52acd976e0bb3fa8647d2e955ae963e6ab548e87399cea4454e09a99",
+    "4cd16a13f90f00f42de4981a6431650d7c5a85636ab41e7fbc842092ca547ac3"
+  ],
+  "web/simulator/views.py": [
+    "037789a999e901b2cd41c4067ed7dd186a15b58ee840f4fd8f5bc8c630d5979b",
+    "38e4208be638d49bfb6d06fb8d786da03f90891babc4f6d34c5eb243da6a0ac9"
+  ],
+  "web/simulator/templates/simulator/pamm_demo/adelanto/catalogo.html": [
+    "961cb466b55b71a3f2ad8d6106e55890df571c7add40ad80e3ac9ffef1bc487d",
+    "543f141e1b470c2d09ef7fba25dff8cabcf2e7b019940a52c8346cf880a69beb"
+  ],
+  "web/simulator/templates/simulator/pamm_demo/adelanto/cierres_diarios.html": [
+    "7253d6c0e0d92b418ba27bb747d2635449c558982daf6b4ca8810fc02a249dfa",
+    "06fa918cd58ed7f8d0bda57625f106e0812aeef10197a0d919507a20113fa411"
+  ],
+  "web/simulator/templates/simulator/pamm_demo/adelanto/formulario_pamm.html": [
+    "2fa4948498454d0bf4589999904a283e4ce9334ec63a292afa683c6c3ada983c",
+    "7b238daa5892ed2f2960e5d4dd03c7ca9c48fc3bbf558df92aa71d1aa43d4df5"
+  ],
+  "web/simulator/templates/simulator/pamm_demo/adelanto/inversion_cliente.html": [
+    "2c1daea56ac084e26d3a01793ae333ede59ef0c9be49ae9141f0209d65c73ece",
+    "45a7e632d33da931ea173d336516d9d46d4824de41e05255fd7923e0b3f6cbb5"
+  ]
+}

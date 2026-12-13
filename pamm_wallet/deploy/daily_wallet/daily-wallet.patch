@@ -1,0 +1,623 @@
+--- a/app/pamm_wallet/daily_offers.py
++++ b/app/pamm_wallet/daily_offers.py
+@@ -60,8 +60,10 @@
+     nav = Fraction(equity) / total if total else OPENING_NAV
+     units = Fraction(movement.value) / nav
+     movement.participation = {"units": str(units), "at": now.isoformat(), "floating": floating}
+-    pool.lots.create(wallet_id=movement.wallet_id, units=str(units),
++    lot = pool.lots.create(wallet_id=movement.wallet_id, units=str(units),
+                      high_water=str(nav), fee_version_id=movement.fee_version_id, client_fee_id=movement.client_fee_id)
++    if pool.offer.terms.get("profit_mode") == "wallet":
++        movement.participation["lot_id"] = lot.pk
+     pool.equity += movement.value
+     pool.save(update_fields=["equity"])
+     if pool.trading_account_id:
+@@ -122,6 +124,7 @@
+         if valued > (now or timezone.now()):
+             raise ValueError("La ejecución es posterior a la hora de valoración.")
+         native = None
++        cash_check = None
+         if pool.trading_account_id:
+             from simulator.models import LedgerEntry, TradingAccount
+             native = TradingAccount.objects.select_for_update().get(pk=pool.trading_account_id)
+@@ -131,9 +134,13 @@
+             if native.ledger.filter(created_at__gt=cutoff).exists():
+                 raise ValueError("Existen movimientos posteriores al corte ECN.")
+             from django.db.models import Sum
+-            posted = native.ledger.aggregate(total=Sum("amount"))["total"] or D(0)
+-            if native.initial_balance + posted != native.balance:
+-                raise ValueError("El saldo ECN difiere de su libro.")
++            if offer.terms.get("profit_mode") == "wallet":
++                from .wallet_distribution import check_native_cash
++                cash_check = check_native_cash(native)
++            else:
++                posted = native.ledger.aggregate(total=Sum("amount"))["total"] or D(0)
++                if native.initial_balance + posted != native.balance:
++                    raise ValueError("El saldo ECN difiere de su libro.")
+             rows, balance, used = [], native.balance, D(0)
+             positions = position_marks(pool, as_of=cutoff.timestamp())
+             marks = {str(pk): str(mark[2]) for pk, mark in positions.items()}
+@@ -175,11 +182,23 @@
+                    "position_results": marks if native else marked_results(positions), "fills":[f.pk for f in rows],"contract_share":str(offer.trader_share)}
+         if native:
+             receipt["native_account"] = native.pk
++            if cash_check is not None:
++                receipt["cash_reconciliation"] = cash_check
+             receipt["wallet_open"] = {str(w): str(v) for w,v in wallet_open.items()}
+             receipt["native_trades"] = list(native.trade_set.filter(closed_at__gte=previous.valued_at if previous else trading_day_start(valued-timedelta(seconds=1)),
+                                         closed_at__lte=cutoff).order_by("pk").values_list("pk", flat=True))
+         movements = services.pending(pool, number)
+-        report = services.cutoff_statement(pool, number, equity, free, movements, receipt)
++        if offer.terms.get("profit_mode") == "wallet":
++            from .wallet_distribution import daily_statement, open_by_lot, carry_open
++            position_values = ([(p.pk, p.opened_at, amount) for p, _, amount in positions.values()] if native else
++                               [(f.pk, f.executed_at, pnl(f, f.statement_mark)) for f in positions])
++            per_position, floating = open_by_lot(pool, previous, position_values, cutoff)
++            if sum(floating.values(), D(0)) != equity - balance:
++                raise ValueError("El resultado abierto no cuadra con la valoración por aporte.")
++            report = daily_statement(pool, number, equity, free, movements, floating)
++            receipt["open_lots"] = carry_open(per_position, report, movements)
++        else:
++            report = services.cutoff_statement(pool, number, equity, free, movements, receipt)
+         period = Period.objects.create(pool=pool, number=number, prepared_by=actor, gross=equity, free_cash=free,
+                                        valuation_ref=f"daily-demo:{pool.pk}:{number}", valued_at=valued,
+                                        statement=report, fictitious_execution=receipt)
+@@ -187,6 +206,7 @@
+         if native:
+             transfers = ((LedgerEntry.EV_FEE, -D(report["fee"]), "success_fee"),
+                          (LedgerEntry.EV_WITHDRAW, -D(report["withdrawals"]), "redemptions"),
++                         (LedgerEntry.EV_WITHDRAW, -D(report.get("wallet_profit_total", "0")), "investor_profits"),
+                          (LedgerEntry.EV_DEPOSIT, D(report["deposits"]), "subscriptions"))
+             for kind, change, source in transfers:
+                 if change:
+@@ -196,7 +216,8 @@
+             if native.balance + (equity - balance) != pool.equity:
+                 raise ValueError("El cierre ECN no cuadra con las participaciones.")
+             native.equity = pool.equity
+-            native.save(update_fields=["balance","equity"])
++            fields = ["equity"] if cash_check is not None and not any(t[1] for t in transfers) else ["balance","equity"]
++            native.save(update_fields=fields)
+         DailyCloseIssue.objects.filter(pool=pool,number=number).delete()
+         return True
+ 
+--- a/app/pamm_wallet/offers.py
++++ b/app/pamm_wallet/offers.py
+@@ -28,6 +28,7 @@
+     symbols = forms.MultipleChoiceField(choices=[(s, s) for s in SYMBOLS])
+     risk = forms.ChoiceField(choices=[(s, s) for s in RISKS])
+     visibility = forms.ChoiceField(choices=[("private", "Privado"), ("public", "Público")])
++    profit_mode = forms.ChoiceField(choices=[("reinvest", "Reinvertir"), ("wallet", "Abonar ganancias a la Wallet")], required=False)
+     redemption = forms.ChoiceField(choices=[("close", "Al cierre del día"), ("request", "Con solicitud previa")])
+ 
+ 
+@@ -108,6 +109,7 @@
+             o = FundOffer(owner=request.user, reference=ref, invite_key=uuid4(), version=0)
+         o.terms = {k: str(form.cleaned_data[k]) if form.cleaned_data[k] is not None else ""
+                    for k in ("name","description","fee","minimum","risk","visibility","redemption")}
++        o.terms["profit_mode"] = form.cleaned_data["profit_mode"] or "reinvest"
+         o.terms["symbols"] = form.cleaned_data["symbols"]
+         o.status = "draft" if action == "draft" else "review"
+     else:
+@@ -180,7 +182,8 @@
+         if wallet is not None:
+             lots = [lot for lot in r["lots"] if lot["wallet"] == wallet.pk]
+             cash = sum((Decimal(x["cash"]) for x in r["subscriptions"] if x["wallet"] == wallet.pk), Decimal("0.00"))
+-            row["value"] = str(cash + sum((Decimal(x["net"])-Decimal(x["redeemed"]) for x in lots), Decimal("0.00")))
++            row["value"] = str(cash + sum((Decimal(x["net"])-Decimal(x["redeemed"])-Decimal(x.get("wallet_profit", "0")) for x in lots), Decimal("0.00")))
++            row["wallet_profit"] = r.get("wallet_profits", {}).get(str(wallet.pk), "0.00")
+             row["payout"] = str(sum((Decimal(x["redeemed"]) for x in lots), Decimal("0.00")))
+         result.append(row)
+     return result
+--- a/app/pamm_wallet/services.py
++++ b/app/pamm_wallet/services.py
+@@ -383,6 +383,11 @@
+     if fee:
+         period.fee_entry = credit_wallet(pool.master_id, fee, WalletTransaction.TX_TRANSFER_IN,
+                                          note=f"{note} · comisión master", initiated_by=actor)
++    if "wallet_profits" in report:
++        from .wallet_distribution import credit_distribution
++        credit_distribution(pool, period, report, actor)
++        period.statement = report
++        period.save(update_fields=["statement"])
+     pool.equity = money(report["equity"], zero=True)
+     remaining_units = sum((Fraction(value) for value in pool.lots.values_list("units", flat=True)), Fraction(0))
+     if remaining_units * Fraction(report["nav"]) != Fraction(pool.equity):
+--- a/app/pamm_wallet/settlement.py
++++ b/app/pamm_wallet/settlement.py
+@@ -38,7 +38,7 @@
+     return floors
+ 
+ 
+-def statement(pool, gross, free_cash, movements, *, lots=None):
++def statement(pool, gross, free_cash, movements, *, lots=None, floating_by_lot=None):
+     if lots is None:
+         lots = list(pool.lots.select_related("fee_version", "client_fee").order_by("pk"))
+     stakes = [Stake(str(lot.pk), Fraction(lot.units), Fraction(lot.high_water), lot.wallet_id == pool.master_id)
+@@ -55,9 +55,20 @@
+     shared = watermarks.investor_method(pool)
+     previous = watermarks.previous_nav(pool) if shared else 0
+     bases = [Fraction()] * len(lots)
++    exit_fee = [0] * len(lots)
+     if stakes and gross:
+         nav = Fraction(gross) / sum(stake.units for stake in stakes)
+-        bases = watermarks.fee_bases(lots, [stake.units for stake in stakes], nav, previous, shared=shared)
++        if floating_by_lot is None:
++            bases = watermarks.fee_bases(lots, [stake.units for stake in stakes], nav, previous, shared=shared)
++        else:
++            from .wallet_distribution import realized_bases
++            bases = realized_bases(stakes, lots, nav, floating_by_lot)
++            marked_bases = realized_bases(stakes, lots, nav, {}) if exits else bases
++            realized = bases.copy()
++            for wallet, movement in exits.items():
++                part = Fraction(movement.value) / 100
++                for i in by_wallet[wallet]:
++                    bases[i] = part * marked_bases[i] + (1 - part) * realized[i]
+         fees = [0] * len(stakes)
+         for indexes in by_wallet.values():
+             if not stakes[indexes[0]].master:
+@@ -65,6 +76,12 @@
+                          for i in indexes]
+                 for i, amount in zip(indexes, distribute_cents(exact)):
+                     fees[i] = amount
++                if floating_by_lot is not None and lots[indexes[0]].wallet_id in exits:
++                    wallet = lots[indexes[0]].wallet_id
++                    part = Fraction(exits[wallet].value) / 100
++                    for i in indexes:
++                        if bases[i]:
++                            exit_fee[i] = distribute_cents([fees[i] * part * marked_bases[i] / bases[i]])[0]
+         net = distribute_cents([stake.units * nav * 100 - fee for stake, fee in zip(stakes, fees)])
+     else:
+         nav = Fraction(0) if stakes else OPENING_NAV
+@@ -75,9 +92,10 @@
+     redeemed = [0] * len(lots)
+     for wallet, movement in exits.items():
+         indexes = by_wallet[wallet]
+-        amounts = [Fraction(net[i]) * Fraction(movement.value) / 100 for i in indexes]
++        amounts = [Fraction(net[i] if floating_by_lot is None else net[i] + fees[i]) *
++                   Fraction(movement.value) / 100 for i in indexes]
+         for i, value in zip(indexes, distribute_cents(amounts)):
+-            redeemed[i] = value
++            redeemed[i] = value - exit_fee[i]
+ 
+     rows = []
+     for i, (lot, stake) in enumerate(zip(lots, stakes)):
+@@ -101,7 +119,11 @@
+     report = dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),
+                 deposits=str(total_in), withdrawals=str(withdrawn), fee=str(fee), equity=str(ending),
+                 lots=rows, subscriptions=incoming, payouts=payouts)
+-    if shared:
++    if floating_by_lot is not None:
++        for i, (row, base) in enumerate(zip(rows, bases)):
++            row["realized_base"] = str(realized[i] if stakes and gross else 0)
++            row["fee_base"] = str(base if row["wallet"] != pool.master_id else 0)
++    elif shared:
+         for row, base in zip(rows, bases):
+             row["fee_base"] = str(base if row["wallet"] != pool.master_id else 0)
+         watermarks.closing_basis(report, lots, exits, crystallize=True, previous=previous)
+--- a/app/pamm_wallet/watermarks.py
++++ b/app/pamm_wallet/watermarks.py
+@@ -118,11 +118,14 @@
+     report["investors"] = {}
+     for wallet, net_cents in zip(wallets, net_values):
+         net = dollars(net_cents)
++        wallet_profit = Decimal(report.get("wallet_profits", {}).get(str(wallet), "0.00"))
+         report["investors"][str(wallet)] = dict(
+             opening_peak=str(opening[wallet]), peak=str(peak[wallet]), value=str(net),
+-            gross=str(net + fees[wallet] + outflows[wallet] - deposits[wallet]),
++            gross=str(net + fees[wallet] + outflows[wallet] - deposits[wallet] + wallet_profit),
+             fee=str(fees[wallet]), parts=parts[wallet],
+         )
++        if "wallet_profits" in report:
++            report["investors"][str(wallet)]["wallet_profit"] = str(wallet_profit)
+         if "net_by_wallet" in report:
+             report["investors"][str(wallet)]["estimated_net"] = report["net_by_wallet"].get(str(wallet), "0.00")
+ 
+--- /dev/null
++++ b/app/pamm_wallet/wallet_distribution.py
+@@ -0,0 +1,160 @@
++"""Optional end-of-day cash settlement for the isolated PAMM ledger."""
++from collections import defaultdict
++from decimal import Decimal, ROUND_HALF_EVEN
++from fractions import Fraction
++
++from simulator.models import WalletTransaction
++from simulator.wallet_ledger import credit_wallet
++
++from . import settlement, watermarks
++
++
++def check_native_cash(account):
++    """Compare exact stored decimals and the signed USD-cent cash used for payouts."""
++    from django.db.models import CharField
++    from django.db.models.functions import Cast
++
++    text = CharField()
++    initial, balance = type(account).objects.filter(pk=account.pk).values_list(
++        Cast("initial_balance", text), Cast("balance", text)).get()
++    booked = Decimal(initial or "0")
++    last = booked
++    for amount, after in account.ledger.order_by("pk").values_list(
++            Cast("amount", text), Cast("balance_after", text)).iterator():
++        booked += Decimal(amount)
++        last = Decimal(after)
++    stored = Decimal(balance)
++    cent = Decimal("0.01")
++    residual = booked - stored
++    if (booked.quantize(cent, rounding=ROUND_HALF_EVEN) != account.balance
++            or stored.quantize(cent, rounding=ROUND_HALF_EVEN) != account.balance
++            or abs(residual) >= cent or last != stored):
++        raise ValueError("El saldo ECN difiere de su libro.")
++    return {"booked": str(booked), "stored": str(stored), "usd": str(account.balance),
++            "subcent_difference": str(residual)}
++
++
++def open_by_lot(pool, previous, positions, cutoff):
++    """Keep prior earned marks and assign only new price changes to today's participants."""
++    from types import SimpleNamespace
++    from .account_detail import split
++    from .participation import Ownership
++
++    per_position = {}
++    total = defaultdict(Decimal)
++    if not positions:
++        return per_position, total
++    history = previous.fictitious_execution.get("open_lots", {}) if previous else {}
++    ownership = Ownership(pool, [], by_lot=True)
++    for pk, opened, mark in positions:
++        carried = {int(lot): Decimal(amount) for lot, amount in history.get(str(pk), {}).items()}
++        if previous and opened < previous.valued_at and str(pk) not in history:
++            raise ValueError("Falta el detalle de la posición en el cierre anterior.")
++        start = max(opened, previous.valued_at) if previous else opened
++        source = SimpleNamespace(pk=pk, ticket=SimpleNamespace(period=pool.next_period), executed_at=start)
++        end = (pool.next_period, cutoff.timestamp() + 0.000001)
++        parts = ownership.parts(source, end, mark, split, opening_value=sum(carried.values()))
++        if parts is None:
++            raise ValueError("Falta la valoración por aporte de una posición abierta.")
++        for lot, amount in carried.items():
++            parts[lot] = parts.get(lot, Decimal(0)) + amount
++        if sum(parts.values()) != mark:
++            raise ValueError("La posición abierta no cuadra con su reparto.")
++        for lot, amount in parts.items():
++            total[lot] += amount
++        per_position[pk] = parts
++    return per_position, total
++
++
++def carry_open(per_position, report, movements):
++    """Transfer the open exposure left by redemptions to the units that remain."""
++    from .account_detail import split
++    exits = {m.wallet_id: Fraction(m.value) / 100 for m in movements if m.kind == "rescate"}
++    rows = {r["lot"]: r for r in report["lots"]}
++    weights = {lot: Fraction(r["units"]) for lot, r in rows.items() if Fraction(r["units"]) > 0}
++    if per_position and not weights:
++        raise ValueError("La posición abierta requiere participaciones que respalden su exposición.")
++    result = {}
++    for pk, parts in per_position.items():
++        carry = {}
++        for lot, amount in parts.items():
++            if lot in weights:
++                remaining = 1 - exits.get(rows[lot]["wallet"], 0)
++                kept = settlement.distribute_cents([abs(Fraction(amount)) * remaining * 100])[0]
++                carry[lot] = settlement.dollars(kept) * (-1 if amount < 0 else 1)
++        transferred = sum(parts.values()) - sum(carry.values())
++        for lot, value in split(transferred, weights).items():
++            carry[lot] = carry.get(lot, Decimal(0)) + value
++        result[str(pk)] = {str(lot): str(value) for lot, value in carry.items()}
++    return result
++
++
++def realized_bases(stakes, lots, nav, floating):
++    """Remove open P&L earned by each vintage before netting one investor's day."""
++    by_wallet = defaultdict(list)
++    excess = []
++    marked = settlement.distribute_cents([stake.units * nav * 100 for stake in stakes])
++    for index, (stake, lot) in enumerate(zip(stakes, lots)):
++        by_wallet[lot.wallet_id].append(index)
++        excess.append(Fraction(marked[index], 100) - stake.units * stake.high_water - Fraction(floating.get(lot.pk, 0)))
++    bases = [Fraction()] * len(lots)
++    for indexes in by_wallet.values():
++        profit = sum(excess[i] for i in indexes)
++        if profit <= 0:
++            continue
++        positives = sum(max(0, excess[i]) for i in indexes)
++        for i in indexes:
++            bases[i] = profit * max(0, excess[i]) / positives
++    return bases
++
++
++def daily_statement(pool, number, equity, free_cash, movements, floating):
++    if any(m.redemption_quote for m in movements):
++        raise ValueError("La oferta con abono diario requiere un rescate valorado al cierre.")
++    report = settlement.statement(pool, equity, free_cash, movements, floating_by_lot=floating)
++    exits = {m.wallet_id: Fraction(m.value) / 100 for m in movements if m.kind == "rescate"}
++    nav = Fraction(report["nav"])
++    by_wallet = defaultdict(list)
++    for row in report["lots"]:
++        by_wallet[row["wallet"]].append(row)
++    payments = {}
++    for wallet, rows in by_wallet.items():
++        retained = 1 - exits.get(wallet, 0)
++        # A redemption may already have paid the last fractional cent. Only
++        # distribute whole cents above the remaining capital and its open P&L.
++        surpluses = [
++            Fraction(row["net"]) - Fraction(row["redeemed"]) -
++            retained * (Fraction(row["before"]) * Fraction(row["opening_high"]) +
++                        Fraction(floating.get(row["lot"], 0))) for row in rows]
++        pay_cents = max(0, (sum(surpluses) * 100) // 1)
++        weights = [max(0, gain) for gain in surpluses]
++        weight = sum(weights)
++        amounts = settlement.distribute_cents([pay_cents * w / weight for w in weights]) if weight else [0] * len(rows)
++        if sum(amounts) != pay_cents:
++            raise ValueError("El reparto por aporte no cuadra con la ganancia del cliente.")
++        for row, cents in zip(rows, amounts):
++            cash = settlement.dollars(cents)
++            remaining = Fraction(row["units"]) * nav - Fraction(cash)
++            if remaining < 0:
++                raise ValueError("La participación disponible no cubre el abono.")
++            units = remaining / nav if nav else Fraction()
++            basis = Fraction(row["before"]) * Fraction(row["opening_high"]) * retained
++            row.update(units=str(units), high=str(basis / units if units else 0), wallet_profit=str(cash))
++        if pay_cents:
++            payments[str(wallet)] = str(settlement.dollars(pay_cents))
++    total = sum(map(Decimal, payments.values()), Decimal("0.00"))
++    if Decimal(report["fee"]) + Decimal(report["withdrawals"]) + total > free_cash:
++        raise ValueError("El efectivo libre no cubre los rescates, las comisiones y las ganancias a abonar.")
++    report.update(wallet_profits=payments, wallet_profit_total=str(total),
++                  equity=str(Decimal(report["equity"]) - total))
++    watermarks.investor_receipts(pool, report)
++    return settlement.split_commission(report, pool, number)
++
++
++def credit_distribution(pool, period, report, actor):
++    entries = {}
++    for wallet, cash in report["wallet_profits"].items():
++        entry = credit_wallet(int(wallet), Decimal(cash), WalletTransaction.TX_TRANSFER_IN,
++                              note=f"Ganancia PAMM · {pool.name} · período {period.number}", initiated_by=actor)
++        entries[wallet] = entry.pk
++    report["profit_entries"] = entries
+--- a/app/pamm_wallet/participation.py
++++ b/app/pamm_wallet/participation.py
+@@ -6,10 +6,10 @@
+ 
+ 
+ 
+-def weights_from(lots):
++def weights_from(lots, group="wallet"):
+     weights = defaultdict(Fraction)
+     for row in lots:
+-        weights[row["wallet"]] += Fraction(row["before"])
++        weights[row[group]] += Fraction(row["before"])
+     return dict(weights)
+ 
+ 
+@@ -21,21 +21,27 @@
+ 
+ 
+ class Ownership:
+-    def __init__(self, pool, fills):
++    def __init__(self, pool, fills, *, by_lot=False):
+         self.boundaries = []
+-        periods = {p.number: p for p in pool.periods.filter(approved_at__isnull=False)}
++        # Per-lot attribution starts at the previous signed mark (open_by_lot).
++        # Historical deposits can predate lot IDs and have no role in today's weights.
++        periods = {} if by_lot else {p.number: p for p in pool.periods.filter(approved_at__isnull=False)}
+         moves = defaultdict(list)
+-        for m in pool.movements.filter(kind="aporte", settled=True, cancelled=False).order_by("pk"):
++        deposits = pool.movements.filter(kind="aporte", settled=True, cancelled=False)
++        if by_lot:
++            deposits = deposits.filter(period=pool.next_period)
++        for m in deposits.order_by("pk"):
+             moves[m.period].append(m)
+         current = [dict(lot=pk, wallet=w, before=u, opening_high=h)
+                    for pk,w,u,h in pool.lots.values_list("pk","wallet_id","units","high_water")]
+-        self.latest = proportions(weights_from(current))
++        group = "lot" if by_lot else "wallet"
++        self.latest = proportions(weights_from(current, group))
+         previous_ids = set()
+         for number in sorted({*periods, pool.next_period}):
+             period = periods.get(number)
+             report = period.statement if period else {}
+             lots = report.get("lots", current)
+-            weights = weights_from(lots)
++            weights = weights_from(lots, group)
+             legacy = [r for r in lots if r["lot"] not in previous_ids]
+             previous_ids = {r["lot"] for r in lots}
+             at_settlement = {s["movement"] for s in report.get("subscriptions", [])}
+@@ -66,10 +72,13 @@
+                 self.boundaries.append(((number + 1, float("-inf")), proportions(weights),
+                                         period.fictitious_execution.get("position_results", {})))
+             for at, move, units, marks in reversed(changes):
++                key = move.participation.get("lot_id") if by_lot and move.participation else move.wallet_id
++                if by_lot and (not move.participation or key is None):
++                    raise ValueError("Falta la referencia del aporte para conciliar el reparto por lote.")
+                 if units is None or weights is None or not at:
+                     weights = None
+                 else:
+-                    weights[move.wallet_id] -= units
++                    weights[key] -= units
+                     if any(value < 0 for value in weights.values()):
+                         weights = None
+                 if marks is None:
+@@ -90,7 +99,7 @@
+                 self.boundaries.append(((number, point), proportions(weights), marks))
+         self.boundaries.sort(key=lambda e: e[0], reverse=True)
+ 
+-    def parts(self, opening, end, result, split):
++    def parts(self, opening, end, result, split, *, opening_value=0):
+         start = (opening.ticket.period, opening.executed_at.timestamp())
+         weights, value = self.latest, result
+         pieces = defaultdict(Decimal)
+@@ -106,8 +115,8 @@
+                     pieces[wallet] += amount
+                 value = checkpoint
+             weights = previous
+-        if not weights and value:
++        if not weights and value != opening_value:
+             return None
+-        for wallet, amount in split(value, weights or {}).items():
++        for wallet, amount in split(value - opening_value, weights or {}).items():
+             pieces[wallet] += amount
+         return pieces
+--- a/app/pamm_wallet/fund_catalog.py
++++ b/app/pamm_wallet/fund_catalog.py
+@@ -9,7 +9,7 @@
+ from django.contrib.auth.hashers import make_password
+ from django.core.exceptions import PermissionDenied
+ from django.db import transaction
+-from django.db.models import Sum
++from django.db.models import Q, Sum
+ from django.shortcuts import get_object_or_404, redirect, render
+ from django.urls import reverse
+ from django.views.decorators.cache import never_cache
+@@ -20,7 +20,7 @@
+ 
+ from . import admissions, services
+ from .fund_lifecycle import exit_blocker
+-from .models import ClientFeeRule, FundListing, Movement, Pool, SubscriptionPolicy, WatermarkRule
++from .models import ClientFeeRule, FundListing, Movement, Period, Pool, SubscriptionPolicy, WatermarkRule
+ 
+ 
+ class FundForm(forms.Form):
+@@ -110,7 +110,12 @@
+             reservations = list(Movement.objects.filter(
+                 wallet_id=wallet["pk"], kind="aporte", settled=False, cancelled=False
+             ).values("pool_id", "pool__name").annotate(amount=Sum("value")).order_by("pool__name", "pool_id"))
++        has_profit_credit = bool(wallet) and Period.objects.filter(
++            approved_at__isnull=False, statement__has_key="wallet_profits"
++        ).filter(Q(statement__profit_entries__has_key=str(wallet["pk"])) |
++                 Q(fee_entry__wallet_id=wallet["pk"])).exists()
+         return {
++            "has_profit_credit": has_profit_credit,
+             "investor": user.username,
+             "available": format(wallet["available_balance"] if wallet else Decimal("0"), ".2f"),
+             "reserved": [{"fund": row["pool__name"], "amount": format(row["amount"], ".2f")}
+--- a/app/pamm_wallet/customer_snapshot.py
++++ b/app/pamm_wallet/customer_snapshot.py
+@@ -44,6 +44,8 @@
+         receipts = []
+         for period, record in ctx["investor_receipts"]:
+             item = {key: record[key] for key in ("gross", "opening_peak", "value", "peak", "fee")}
++            if "wallet_profit" in record:
++                item["wallet_profit"] = record["wallet_profit"]
+             item.update(period=period, estimated_net=record.get("estimated_net"),
+                         parts=[{k: p[k] for k in ("rate", "base", "fee")} for p in record.get("parts", [])])
+             receipts.append(item)
+--- a/app/pamm_wallet/native_read.py
++++ b/app/pamm_wallet/native_read.py
+@@ -103,7 +103,7 @@
+         opening = defaultdict(Decimal)
+         if previous:
+             for lot in previous.statement["lots"]:
+-                opening[lot["wallet"]] += Decimal(lot["net"]) - Decimal(lot["redeemed"])
++                opening[lot["wallet"]] += Decimal(lot["net"]) - Decimal(lot["redeemed"]) - Decimal(lot.get("wallet_profit", "0"))
+             for sub in previous.statement["subscriptions"]:
+                 opening[sub["wallet"]] += Decimal(sub["cash"])
+         deposits = pool.movements.filter(period=pool.next_period, kind="aporte", settled=True, cancelled=False)
+--- a/web/simulator/pamm_offer_web.py
++++ b/web/simulator/pamm_offer_web.py
+@@ -106,7 +106,7 @@
+             elif request.method == "POST":
+                 if ref is None:
+                     raise Http404
+-                data = {k:request.POST.get(k,"") for k in ("action","version","name","description","risk","fee","minimum","visibility","redemption","confirm")}
++                data = {k:request.POST.get(k,"") for k in ("action","version","name","description","risk","fee","minimum","visibility","redemption","confirm","profit_mode")}
+                 data["symbols"] = request.POST.getlist("symbols")
+                 rec, status = read(client,f"/pamm/ofertas/{ref}/",data)
+                 if status == 200:
+--- a/web/simulator/wallet_practice.py
++++ b/web/simulator/wallet_practice.py
+@@ -15,28 +15,33 @@
+ 
+ def practice_funds(wallet):
+     receipt = wallet.practice_deposits.first()
+-    if receipt is None:
+-        return None
+     portal = None
+     logged_in = False
+     try:
+         profile = pilot.catalog_profile(wallet.user)
+-        if profile["user"] != receipt.ledger_user:
++        if receipt is None and str(profile.get("site_user_id", "")) != str(wallet.user_id):
++            return None
++        if receipt and profile["user"] != receipt.ledger_user:
+             raise pilot.Unavailable
+         portal = pilot.TrialPortal(profile)
+         logged_in = portal.login(existing_only=True)
+         if not logged_in:
++            if receipt is None:
++                return None
+             raise pilot.Unavailable
+         response = portal.request("/pamm/fondos/?vista=wallet", api=True)
+         if response.status_code != 200 or not response.headers.get("Content-Type", "").startswith("application/json"):
+             raise pilot.Unavailable
+         data = response.json()
+-        if data["investor"] != receipt.ledger_user:
++        if data["investor"] != profile["user"]:
+             raise pilot.Unavailable
+         reservations = [{"fund": row["fund"], "amount": _amount(row["amount"])} for row in data["reserved"]]
+-        return {"available": _amount(data["available"]), "reserved": reservations}
++        balance = _amount(data["available"])
++        if receipt is None and data.get("has_profit_credit") is not True:
++            return None
++        return {"available": balance, "reserved": reservations}
+     except (requests.RequestException, PermissionDenied, pilot.Unavailable, InvalidOperation, KeyError, TypeError, ValueError):
+-        return {"unavailable": True}
++        return {"unavailable": True} if receipt else None
+     finally:
+         if portal:
+             try:
+--- a/web/simulator/views.py
++++ b/web/simulator/views.py
+@@ -2603,7 +2603,7 @@
+         deposits = sorted(chain(deposits, practice_deposits),
+                           key=lambda row: getattr(row, "created_at", None) or row.credited_at, reverse=True)
+     return render(request, "simulator/deposit_history.html", {
+-        "practice_funds": practice_funds(wallet) if practice_deposits else None,
++        "practice_funds": practice_funds(wallet),
+         "wallet":         wallet,
+         "deposits":       deposits,
+         "active_section": "deposit_history",
+--- a/web/simulator/templates/simulator/pamm_demo/adelanto/catalogo.html
++++ b/web/simulator/templates/simulator/pamm_demo/adelanto/catalogo.html
+@@ -43,7 +43,8 @@
+ <a class="fund-action" href="{% url 'simulator:pamm_cliente_piloto' %}#aporte-billetera">Invertir en Atlas FX</a>{% endif %}
+ <a class="funds-link" href="{% url 'simulator:pamm_cliente_piloto' %}">Ver mi inversión en Atlas FX</a></div></article>
+ {% for fund in funds %}<article class="fund-card" id="fondo-{{ fund.id }}"><header><span class="fund-kind">Fondo de trader · {{ fund.manager }}</span><h3>{{ fund.name }}</h3><p>{{ fund.description }}</p>{% if fund.offer_terms %}<p>Riesgo {{ fund.offer_terms.risk|lower }} · {{ fund.offer_terms.symbols|join:", " }} · Cierre diario 5:00 p. m. (Nueva York)</p>{% endif %}</header>
+-<dl class="fund-stats"><div><dt>Comisión de éxito para ti</dt><dd>{{ fund.rate|pamm_number }} %</dd></div><div><dt>Aporte mínimo</dt><dd>{{ fund.minimum|usd }}</dd></div><div><dt>Rescate mínimo al cierre</dt><dd>{{ fund.redemption|pamm_number }} %</dd></div></dl>
++<dl class="fund-stats"><div><dt>Comisión de éxito para ti</dt><dd>{{ fund.rate|pamm_number }} %</dd></div><div><dt>Aporte mínimo</dt><dd>{{ fund.minimum|usd }}</dd></div><div><dt>Rescate mínimo al cierre</dt><dd>{{ fund.redemption|pamm_number }} %</dd></div>
++{% if fund.offer_terms.profit_mode == "wallet" %}<div><dt>Destino de tu ganancia neta</dt><dd>Wallet personal</dd></div>{% endif %}</dl>
+ <div class="fund-actions">
+ {% if fund.own %}<a class="funds-link" href="{% url 'simulator:pamm_account_detail' fund.id %}">Detalle de la cuenta</a><a class="funds-link" href="{% url 'simulator:pamm_fondo_clientes' fund.id %}">Mis clientes y solicitudes</a>{% endif %}
+ {% if fund.joined %}{% if not fund.accepting %}<small>Aportes en pausa</small>{% endif %}
+--- a/web/simulator/templates/simulator/pamm_demo/adelanto/cierres_diarios.html
++++ b/web/simulator/templates/simulator/pamm_demo/adelanto/cierres_diarios.html
+@@ -1,5 +1,5 @@
+ <h2>Cierres diarios</h2>
+ {% for hold in issues %}<p role="status">{{ hold.pool__name }} · Período {{ hold.number }} pendiente. {{ hold.reason }}</p>{% endfor %}
+-{% if closings %}<div class="table-wrap"><table><thead><tr><th>Fondo / período</th><th>Corte UTC</th>{% if not admin_review %}<th>Mi inversión al cierre</th><th>Mi rescate abonado</th>{% endif %}<th>Comisión del trader</th><th>Comisión del bróker</th></tr></thead><tbody>
+-{% for c in closings %}<tr><td>{{ c.name }} · {{ c.number }}</td><td>{{ c.date }}</td>{% if not admin_review %}<td>{{ c.value }} USD</td><td>{{ c.payout }} USD</td>{% endif %}<td>{{ c.master|default_if_none:"—"|default:"—" }}</td><td>{{ c.broker|default_if_none:"—"|default:"—" }}</td></tr>{% endfor %}
++{% if closings %}<div class="table-wrap"><table><thead><tr><th>Fondo / período</th><th>Corte UTC</th>{% if not admin_review %}<th>Mi inversión al cierre</th><th>Mi rescate abonado</th><th>Ganancia abonada a mi Wallet</th>{% endif %}<th>Comisión del trader</th><th>Comisión del bróker</th></tr></thead><tbody>
++{% for c in closings %}<tr><td>{{ c.name }} · {{ c.number }}</td><td>{{ c.date }}</td>{% if not admin_review %}<td>{{ c.value }} USD</td><td>{{ c.payout }} USD</td><td>{{ c.wallet_profit|default:"0.00" }} USD</td>{% endif %}<td>{{ c.master|default_if_none:"—"|default:"—" }}</td><td>{{ c.broker|default_if_none:"—"|default:"—" }}</td></tr>{% endfor %}
+ </tbody></table></div>{% else %}<p>Todavía no hay cierres automáticos registrados.</p>{% endif %}
+--- a/web/simulator/templates/simulator/pamm_demo/adelanto/formulario_pamm.html
++++ b/web/simulator/templates/simulator/pamm_demo/adelanto/formulario_pamm.html
+@@ -15,6 +15,8 @@
+ <section class="box"><h2>2 · Condiciones para tus inversionistas</h2><div class="twins"><label class="label">Tarifa de éxito (%)<input class="input" name="fee" type="number" min="0" max="100" step=".01" value="{{ fields.fee }}" placeholder="20" {% if state != 'draft' %}readonly{% endif %}></label><label class="label">Aporte mínimo (USD)<input class="input" name="minimum" type="number" min=".01" step=".01" value="{{ fields.minimum }}" placeholder="100" {% if state != 'draft' %}readonly{% endif %}></label></div>
+ <p class="help">La tarifa se cobra solo sobre ganancias nuevas de cada inversionista (marca de agua). Cada inversionista conserva la tarifa que aceptó al entrar.</p>
+ <div class="label">Cierre del pool<div><span class="chip chosen">Diario</span></div><small>Todos los días a las 5:00 p. m. (Nueva York) se valoran las participaciones y se liquidan las comisiones en USD ficticios, si el libro y el margen cuadran.</small></div>
++<fieldset class="group" {% if state != 'draft' %}disabled{% endif %}><legend>Destino de las ganancias</legend><div class="chips"><label class="chip"><input type="radio" name="profit_mode" value="reinvest" {% if fields.profit_mode != 'wallet' %}checked{% endif %}> Reinvertir en el fondo</label><label class="chip"><input type="radio" name="profit_mode" value="wallet" {% if fields.profit_mode == 'wallet' %}checked{% endif %}> Abonar a la Wallet personal</label></div>
++<p>El abono a la Wallet se calcula con la ganancia neta realizada al cierre de las 5:00 p. m. de Nueva York.</p></fieldset>
+ <fieldset class="group" {% if state != 'draft' %}disabled{% endif %}><legend>Cómo rescatan tus inversionistas</legend><div class="chips"><label class="chip"><input type="radio" name="redemption" value="close" {% if fields.redemption != 'request' %}checked{% endif %}>Al cierre del día</label><label class="chip"><input type="radio" name="redemption" value="request" {% if fields.redemption == 'request' %}checked{% endif %}>Con solicitud previa</label></div><small id="notice" {% if fields.redemption != 'request' %}hidden{% endif %}>Se solicita con un corte diario de antelación. Se liquida en el segundo corte posterior a la solicitud.</small></fieldset></section>
+ <section class="box"><h2>3 · Quién puede entrar</h2><fieldset class="group" aria-label="Quién puede entrar" {% if state != 'draft' %}disabled{% endif %}><div class="twins"><label class="chip access"><input type="radio" name="visibility" value="private" {% if fields.visibility != 'public' %}checked{% endif %}><b>Privado</b><small>Solo entra quien reciba tu enlace.</small></label><label class="chip access"><input type="radio" name="visibility" value="public" {% if fields.visibility == 'public' %}checked{% endif %}><b>Público</b><small>Aparece en el listado de estrategias.</small></label></div></fieldset></section>
+ {% if state == 'draft' %}<div class="buttons"><button class="button primary" name="action" value="submit">Enviar a revisión</button><button class="button" name="action" value="draft">Guardar borrador</button></div>{% elif state == 'approved' %}<div><button class="button primary" name="action" value="open">Abrir a clientes</button></div>{% elif state == 'review' %}<p>Money Broker está revisando tu oferta.</p>{% elif item.pool %}<a class="button" href="{% if admin_creation %}{% url 'admin:pamm_account_detail' item.pool %}{% else %}{% url 'simulator:pamm_account_detail' item.pool %}{% endif %}">Detalle de la cuenta</a>{% if not admin_creation %}<a class="button primary" target="_blank" rel="noopener" href="{{ charts_base }}{% url 'simulator:pamm_offer_charts' ref %}">Operar en MB Charts</a>{% endif %}<a href="{% url 'simulator:pamm_fondo_clientes' item.pool %}">Mis clientes y solicitudes · Gestionar fondo</a>{% endif %}
+--- a/web/simulator/templates/simulator/pamm_demo/adelanto/inversion_cliente.html
++++ b/web/simulator/templates/simulator/pamm_demo/adelanto/inversion_cliente.html
+@@ -118,7 +118,7 @@
+ {% if fund.recovery != None %}<dt>Falta por recuperar al último cierre</dt><dd>{{ fund.recovery|usd }}</dd>{% endif %}</dl></section>
+ {% for n,delta,share,capital in fund.practice %}<section class="card"><h2>Mi resultado de OANDA · período {{ n }}</h2><p>Participación en la operación: {{ share }} %</p><p>Resultado del período: {{ delta }} USD</p><p>Capital bruto: {{ capital|usd }}</p></section>{% endfor %}
+ <div class="portfolio-pair"><section class="card"><h2>Mis comisiones por cierre</h2>
+-{% for r in fund.receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ r.period }} · Comisión {{ r.fee|usd }}</summary>
++{% for r in fund.receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ r.period }} · Comisión {{ r.fee|usd }}</summary>{% if r.wallet_profit %}<p>Ganancia abonada a tu Wallet · {{ r.wallet_profit|usd }}</p>{% endif %}
+ <dl class="details"><dt>Valor bruto antes de movimientos</dt><dd>{{ r.gross|usd }}</dd><dt>Máximo al inicio</dt><dd>{{ r.opening_peak|usd }}</dd>
+ <dt>Comisión cobrada</dt><dd>{{ r.fee|usd }}</dd><dt>Capital al cierre tras movimientos</dt><dd>{{ r.value|usd }}</dd>
+ {% if r.estimated_net %}<dt>Valor estimado tras la comisión provisional</dt><dd>{{ r.estimated_net|usd }}</dd>{% endif %}
