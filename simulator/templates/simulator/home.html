@@ -3,6 +3,11 @@
 {% block title %}{% ui "Dashboard — Money Broker" %}{% endblock %}
 {% block page_title %}{% ui "Dashboard" %}{% endblock %}
 
+{% load static %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'simulator/panel_cliente_d/panel.css' %}">
+{% endblock %}
+
 {% block extra_styles %}
 /* ─── HOME-REDESIGN-NOV26 (Owner): cuentas en pastillas + tarjeta principal + 2×2 ─── */
 .hx-greet { font-size: .95rem; color: var(--muted); margin-bottom: 10px; }
@@ -567,11 +572,13 @@
        open_positions_count, total_trades, performance_metrics). Solo presentación. -->
   <div class="hx-greet">{% ui "Welcome back," %} <span class="gold">{{ user.first_name|default:user.username }}</span></div>
 
+  <div class="hx-deck">
   {% if account_groups %}
   <div class="hx-accs" aria-label="{% ui 'Cuenta activa:' %}">
     {% if acct_success %}<div class="hx-flash ok" role="status">{% ui acct_success %}</div>{% endif %}
     {% if acct_error %}<div class="hx-flash err" role="alert">{% ui acct_error %}</div>{% endif %}
 
+    <div class="hx-widgets">
     {% if real_balance %}
     <div class="hx-wal" id="hx-real-balance">
       <div class="hx-wal-left">
@@ -676,6 +683,11 @@
     </script>
     {% endif %}
 
+    </div><!-- .hx-widgets -->
+
+    <div class="hx-picker">
+    <h2>{% if ui_lang == "en" %}Choose your account{% else %}Elige tu cuenta{% endif %}</h2>
+    <div class="hx-cards">
     <div class="hx-grp">
       <div class="hx-grp-h"><span class="hx-grp-t">{% ui "Reales" %}</span><span class="hx-grp-s">{% ui "Dinero tuyo" %}</span></div>
       <div class="hx-grp-row">
@@ -699,13 +711,16 @@
       </div>
     </div>
     {% endif %}
+    </div><!-- .hx-cards -->
     <p class="hx-real-note">{% ui "Wallet + cuentas reales. Las cuentas demo y challenge no suman al total." %}</p>
+    </div><!-- .hx-picker -->
   </div>
   {% endif %}
 
   <div class="hx-top">
     <div class="hx-hero">
       <div class="hx-hero-head">
+        <h2>{% ui "Cuenta" %}{% if account.id %} #{{ account.id }}{% endif %}</h2>
         <span class="hx-lbl">{% ui "Balance de la cuenta" %} #{{ account.id }}</span>
         <span class="hx-badge"><i class="fa-solid fa-circle-dot"></i>
           {% if account.tier %}{% ui "Cuenta" %} {{ account.tier }}{% else %}{{ account.account_type }}{% endif %} · 1:{{ account.leverage|default:50 }}</span>
@@ -745,6 +760,8 @@
       </div>
     </div>
   </div>
+
+  </div><!-- .hx-deck -->
 
   <div class="hx-period">
     <span class="hx-lbl">{% ui "Período" %}</span>
