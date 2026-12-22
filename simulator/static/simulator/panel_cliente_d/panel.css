@@ -444,3 +444,100 @@
     padding-block: 19px;
   }
 }
+
+/* Solo el panel de clientes. Mantener completos el usuario y los controles táctiles. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) and (orientation: landscape) {
+  .app-shell, .app-main, .app-sidebar {
+    height: 100dvh;
+  }
+  /* El gráfico mide el ancho durante resize. Evitar un margen intermedio al girar. */
+  .app-main {
+    transition: none;
+  }
+  .app-topbar {
+    height: auto;
+    padding: 6px 12px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    gap: 8px;
+  }
+  .tb-left, .tb-chip-avatar, .tb-icon-btn, .tb-toggle {
+    flex-shrink: 0;
+  }
+  .tb-right, .tb-user-chip {
+    min-width: 0;
+  }
+  .tb-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .tb-chip-name {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .hx-greet, .hx-wal-amt, .fin-card-val {
+    overflow-wrap: anywhere;
+  }
+  /* Reservar espacio para Soporte y el indicador de inicio del teléfono. */
+  .app-content {
+    min-height: 0;
+    margin-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+  }
+  #sw-root {
+    bottom: 11px;
+    right: max(12px, env(safe-area-inset-right));
+    z-index: 140;
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  #sw-panel {
+    max-height: calc(100dvh - 120px - env(safe-area-inset-bottom, 0px));
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .ic-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  /* Desplazar las columnas dentro de la tarjeta sin ensanchar la página. */
+  .ic-body:has(> .mov-table) {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .mov-table td, .mov-table th {
+    white-space: nowrap;
+  }
+}
+
+/* En una pantalla estrecha, agrupar la identidad arriba y las acciones debajo. */
+@media (max-width: 540px) {
+  .app-topbar {
+    flex-wrap: wrap;
+    padding-block: 6px 8px;
+    gap: 2px 8px;
+  }
+  .app-topbar .tb-right {
+    display: contents;
+  }
+  .tb-left {
+    flex: 1 1 min-content;
+    gap: 6px;
+  }
+  .tb-user-chip {
+    order: 1;
+    margin-left: auto;
+    max-width: 100%;
+  }
+  .app-topbar::after {
+    content: "";
+    flex-basis: 100%;
+    order: 2;
+  }
+  .app-topbar .mb-language-switch,
+  .app-topbar .tb-icon-btn {
+    order: 3;
+  }
+  .app-topbar .mb-language-switch {
+    margin: 0 auto 0 4px;
+  }
+}
