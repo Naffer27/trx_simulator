@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+{% load l10n %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › <a href="{{ ops_url }}">Ops · {{ scope }}</a> › {{ title }}</div>
+{% endblock %}
+{% block content %}
+<div id="content-main">
+  <p><strong>{{ scope }} · {{ category }} · {{ page.paginator.count }} registros</strong></p>
+  <p><a href="{{ ops_url }}">← Volver a Ops</a> &nbsp; <a href="{{ full_history }}">Ver todo el historial de esta categoría</a></p>
+  <div class="module" style="overflow:auto">
+    <table style="width:100%">
+      <thead><tr><th>Registro</th><th>Fecha UTC</th><th>Usuario</th><th>Estado o cuenta</th><th>Detalle</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr><th><a href="{{ row.url }}">#{{ row.pk|unlocalize }}</a></th>
+          <td>{{ row.when|date:"Y-m-d H:i" }}</td><td>{{ row.user|default:"—" }}</td>
+          <td>{{ row.state }}</td><td>{{ row.detail }}</td></tr>
+      {% empty %}<tr><td colspan="5">Sin registros en este filtro.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="paginator">
+   {% if page.has_previous %}<a href="{{ current }}&amp;page={{ page.previous_page_number|unlocalize }}">← Anterior</a>{% endif %}
+   Página {{ page.number }} de {{ page.paginator.num_pages }}
+   {% if page.has_next %}<a href="{{ current }}&amp;page={{ page.next_page_number|unlocalize }}">Siguiente →</a>{% endif %}
+  </p>
+</div>
+{% endblock %}

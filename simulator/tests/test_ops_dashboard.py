@@ -127,6 +127,7 @@ class OpsContextKeysTests(TestCase):
 
 # ── Count accuracy ────────────────────────────────────────────────────────────
 
+# These fixtures have no trading accounts and belong to the unassigned scope.
 class OpsCountAccuracyTests(TestCase):
     def setUp(self):
         self.staff = make_user(is_staff=True)
@@ -138,7 +139,7 @@ class OpsCountAccuracyTests(TestCase):
         _make_ticket(user, status=SupportTicket.STATUS_PENDING)
         _make_ticket(user, status=SupportTicket.STATUS_RESOLVED)  # excluded
         _make_ticket(user, status=SupportTicket.STATUS_CLOSED)    # excluded
-        ctx = self.client.get(OPS_URL).context
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
         self.assertEqual(ctx["open_tickets_count"], 2)
 
     def test_kyc_pending_count_matches_pending_only(self):
@@ -148,7 +149,7 @@ class OpsCountAccuracyTests(TestCase):
         _make_kyc(u1, KYCProfile.STATUS_PENDING)
         _make_kyc(u2, KYCProfile.STATUS_PENDING)
         _make_kyc(u3, KYCProfile.STATUS_APPROVED)  # excluded
-        ctx = self.client.get(OPS_URL).context
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
         self.assertEqual(ctx["kyc_pending_count"], 2)
 
     def test_withdrawals_pending_count_matches_pending_and_processing(self):
@@ -157,7 +158,7 @@ class OpsCountAccuracyTests(TestCase):
         _make_withdrawal(user, WithdrawalRequest.STATUS_PROCESSING)
         _make_withdrawal(user, WithdrawalRequest.STATUS_APPROVED)   # excluded
         _make_withdrawal(user, WithdrawalRequest.STATUS_COMPLETED)  # excluded
-        ctx = self.client.get(OPS_URL).context
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
         self.assertEqual(ctx["withdrawals_pending_count"], 2)
 
 
@@ -165,28 +166,28 @@ class OpsCountAccuracyTests(TestCase):
 
 class OpsListCapTests(TestCase):
     def setUp(self):
-        self.staff = make_user(is_staff=True)
+        self.staff = make_user(is_staff=True, is_superuser=True)
         self.client.force_login(self.staff)
 
     def test_open_tickets_list_capped_at_10(self):
         user = make_user()
         for _ in range(12):
             _make_ticket(user, status=SupportTicket.STATUS_OPEN)
-        ctx = self.client.get(OPS_URL).context
-        self.assertLessEqual(len(ctx["open_tickets"]), 10)
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
+        self.assertEqual(len(ctx["open_tickets"]), 10)
 
     def test_kyc_pending_list_capped_at_10(self):
         for _ in range(12):
             _make_kyc(make_user(), KYCProfile.STATUS_PENDING)
-        ctx = self.client.get(OPS_URL).context
-        self.assertLessEqual(len(ctx["kyc_pending"]), 10)
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
+        self.assertEqual(len(ctx["kyc_pending"]), 10)
 
     def test_withdrawals_pending_list_capped_at_10(self):
         user = make_user()
         for _ in range(12):
             _make_withdrawal(user, WithdrawalRequest.STATUS_PENDING)
-        ctx = self.client.get(OPS_URL).context
-        self.assertLessEqual(len(ctx["withdrawals_pending"]), 10)
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
+        self.assertEqual(len(ctx["withdrawals_pending"]), 10)
 
     def test_deposits_recent_list_capped_at_10(self):
         user = make_user()
@@ -199,8 +200,8 @@ class OpsListCapTests(TestCase):
                 credited=True,
                 credited_at=timezone.now(),
             )
-        ctx = self.client.get(OPS_URL).context
-        self.assertLessEqual(len(ctx["deposits_recent"]), 10)
+        ctx = self.client.get(OPS_URL, {"account_scope": "unassigned"}).context
+        self.assertEqual(len(ctx["deposits_recent"]), 10)
 
 
 # ── Sidebar visibility ────────────────────────────────────────────────────────

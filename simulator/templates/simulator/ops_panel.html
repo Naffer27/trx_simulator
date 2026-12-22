@@ -248,7 +248,7 @@ tr:hover td { background:#fafaf7; }
     <strong>{{ git_version }}</strong>
     &nbsp;&nbsp;|&nbsp;&nbsp;
     <strong>{{ server_time|date:"Y-m-d H:i:s" }} UTC</strong>
-    <a href="{% url 'simulator:ops_panel' %}" class="refresh">↻ Refresh</a>
+    <a href="{% url 'simulator:ops_panel' %}?account_scope={{ account_scope }}" class="refresh">↻ Refresh</a>
   </div>
 </div>
 
@@ -258,17 +258,20 @@ tr:hover td { background:#fafaf7; }
   {% if owner_can_view_crm %}<a href="{% url 'simulator:crm_metrics' %}" class="attn">Métricas de clientes</a>{% endif %}
   {% can_view_support_admin request.user as can_support_admin %}
   {% if can_support_admin %}<a href="{% url 'simulator:support_panel_queue' %}" class="attn">{% if ui_lang == 'en' %}Support admin{% else %}Soporte admin{% endif %}</a>{% endif %}
+  <a href="#sec-history">Historial</a>
   <a href="#sec-support" {% if open_tickets_count %}class="attn"{% endif %}>
-    🎫 Support {% if open_tickets_count %}({{ open_tickets_count }}){% endif %}
+    🎫 Support {% if open_tickets_count %}({{ open_tickets_count|default_if_none:"—" }}){% endif %}
   </a>
   <a href="#sec-money" {% if kyc_pending_count or withdrawals_pending_count %}class="attn"{% endif %}>
     💰 Money Ops{% if kyc_pending_count or withdrawals_pending_count %} (!){% endif %}
   </a>
+  {% if request.user.is_authenticated %}
   {% pamm_preview_ops_access request.user as can_read_pamm %}
   {% if can_read_pamm %}<a href="{% url 'simulator:pamm_adelanto_ops' %}">PAMM</a>{% endif %}
   {% if request.user.is_staff and owner_can_view_crm %}<a href="{% url 'simulator:pamm_ensayos_titular' %}">PAMM · Mis ensayos</a>{% endif %}
   {% pamm_enabled as show_pamm_demo %}
   {% if show_pamm_demo %}{% pamm_ops_access request.user as can_pamm_ops %}{% if can_pamm_ops %}<a href="{% url 'simulator:pamm_ops' %}">PAMM · Demo</a>{% endif %}{% endif %}
+  {% endif %}
   <a href="#sec-risk">📊 Broker Risk</a>
   <a href="#sec-health">⚙️ System Health</a>
   <a href="#sec-security">🔐 Security &amp; Audit</a>
@@ -278,29 +281,37 @@ tr:hover td { background:#fafaf7; }
 
 <section class="ops-overview" aria-labelledby="ops-overview-title">
  <h2 id="ops-overview-title">Operational overview</h2>
- <p>Current snapshot · {{ server_time|date:"Y-m-d H:i:s" }} UTC · counts from the sections below</p>
+ <nav class="section-nav" aria-label="Alcance del historial">
+  {% for value,name in account_scopes %}
+   <a href="?account_scope={{ value }}#ops-overview-title"{% if value == account_scope %} class="attn" aria-current="page"{% endif %}>{{ name }}</a>
+  {% endfor %}
+ </nav>
+ <p>{{ scope_label }} · Current snapshot · {{ server_time|date:"Y-m-d H:i:s" }} UTC · counts from the sections below</p>
+ {% if history_errors %}<p role="alert">Hay datos no disponibles. Revisa las categorías indicadas en el historial.</p>{% endif %}
  <div class="ops-overview-grid">
   <div class="ops-overview-panel">
-   <h3>Pending workload</h3><p>Tickets, KYC reviews and withdrawals</p>
+   <h3>Pending workload</h3><p>Solo pendientes · <a href="#sec-history">Ver también el historial</a></p>
    <div class="ops-ring-layout">
     <div class="ops-ring" id="ops-pending-ring" role="img" aria-label="Pending distribution unavailable until chart loads"><div class="ops-ring-core"><strong id="ops-pending-total">—</strong><span>pending items</span></div></div>
     <div class="ops-overview-legend">
-     <a href="#sec-money"><span><i class="ops-dot" style="--category:#f5c815"></i>Withdrawals</span><strong>{{ withdrawals_pending_count }}</strong></a>
-     <a href="#sec-money"><span><i class="ops-dot" style="--category:#797a70"></i>KYC</span><strong>{{ kyc_pending_count }}</strong></a>
-     <a href="#sec-support"><span><i class="ops-dot" style="--category:#191a19"></i>Support</span><strong>{{ open_tickets_count }}</strong></a>
+{% if money_scope %}     <a href="{{ history_links.withdrawals.queue|default:'#sec-history' }}"><span><i class="ops-dot" style="--category:#f5c815"></i>Withdrawals</span><strong>{{ withdrawals_pending_count|default_if_none:"—" }}</strong></a>{% endif %}
+     <a href="{{ history_links.kyc.pending|default:'#sec-history' }}"><span><i class="ops-dot" style="--category:#797a70"></i>KYC</span><strong>{{ kyc_pending_count|default_if_none:"—" }}</strong></a>
+     <a href="{{ history_links.support.queue|default:'#sec-history' }}"><span><i class="ops-dot" style="--category:#191a19"></i>Support</span><strong>{{ open_tickets_count|default_if_none:"—" }}</strong></a>
     </div>
    </div>
   </div>
   <div class="ops-overview-panel" id="ops-pending-bars">
    <h3>Share of current pending items</h3><p>Each percentage uses the combined pending count.</p>
-   <div class="ops-pending-row" data-count="{{ withdrawals_pending_count|unlocalize }}" data-label="Withdrawals" data-color="#f5c815" style="--category:#f5c815"><div class="ops-pending-label"><a href="#sec-money">Withdrawals · pending + processing</a><strong>{{ withdrawals_pending_count }} <span class="ops-percent"></span></strong></div><div class="ops-track" aria-hidden="true"><div class="ops-fill"></div></div></div>
-   <div class="ops-pending-row" data-count="{{ kyc_pending_count|unlocalize }}" data-label="KYC" data-color="#797a70" style="--category:#797a70"><div class="ops-pending-label"><a href="#sec-money">KYC · pending review</a><strong>{{ kyc_pending_count }} <span class="ops-percent"></span></strong></div><div class="ops-track" aria-hidden="true"><div class="ops-fill"></div></div></div>
-   <div class="ops-pending-row" data-count="{{ open_tickets_count|unlocalize }}" data-label="Support" data-color="#191a19" style="--category:#191a19"><div class="ops-pending-label"><a href="#sec-support">Support · open + pending</a><strong>{{ open_tickets_count }} <span class="ops-percent"></span></strong></div><div class="ops-track" aria-hidden="true"><div class="ops-fill"></div></div></div>
+{% if money_scope %}   <div class="ops-pending-row" data-count="{{ withdrawals_pending_count|default_if_none:''|unlocalize }}" data-label="Withdrawals" data-color="#f5c815" style="--category:#f5c815"><div class="ops-pending-label"><a href="{{ history_links.withdrawals.queue|default:'#sec-history' }}">Withdrawals · pending + processing</a><strong><a href="{{ history_links.withdrawals.queue|default:'#sec-history' }}">{{ withdrawals_pending_count|default_if_none:"—" }}</a> <span class="ops-percent"></span></strong></div><div class="ops-track" aria-hidden="true"><div class="ops-fill"></div></div></div>{% endif %}
+   <div class="ops-pending-row" data-count="{{ kyc_pending_count|unlocalize }}" data-label="KYC" data-color="#797a70" style="--category:#797a70"><div class="ops-pending-label"><a href="{{ history_links.kyc.pending|default:'#sec-history' }}">KYC · pending review</a><strong><a href="{{ history_links.kyc.pending|default:'#sec-history' }}">{{ kyc_pending_count|default_if_none:"—" }}</a> <span class="ops-percent"></span></strong></div><div class="ops-track" aria-hidden="true"><div class="ops-fill"></div></div></div>
+   <div class="ops-pending-row" data-count="{{ open_tickets_count|unlocalize }}" data-label="Support" data-color="#191a19" style="--category:#191a19"><div class="ops-pending-label"><a href="{{ history_links.support.queue|default:'#sec-history' }}">Soporte · en seguimiento</a><strong><a href="{{ history_links.support.queue|default:'#sec-history' }}">{{ open_tickets_count|default_if_none:"—" }}</a> <span class="ops-percent"></span></strong></div><div class="ops-track" aria-hidden="true"><div class="ops-fill"></div></div></div>
    <p class="ops-chart-note" id="ops-pending-note">Distribution of items, not balances or completion rates. Not unique users.</p>
    <noscript><p>Enable JavaScript to view the distribution. Exact counts remain available above and below.</p></noscript>
   </div>
  </div>
 </section>
+
+{% include "simulator/ops_history.html" %}
 
 
 <!-- ════════════════════════════════════════════════════════════════ -->
@@ -314,8 +325,9 @@ tr:hover td { background:#fafaf7; }
       <span class="section-desc">Open tickets requiring staff attention</span>
     </div>
     <div class="section-meta">
-      {% if open_tickets_count %}
-        <span class="count-badge attn">{{ open_tickets_count }} open</span>
+      {% if 'support' in history_errors %}<span class="count-badge attn">Sin datos</span>
+      {% elif open_tickets_count %}
+        <span class="count-badge attn">{{ open_tickets_count|default_if_none:"—" }} open</span>
       {% else %}
         <span class="count-badge ok">All clear</span>
       {% endif %}
@@ -329,11 +341,11 @@ tr:hover td { background:#fafaf7; }
     <div class="kpi-grid">
       <div class="kpi-card {% if open_tickets_count %}attn{% endif %}">
         <div class="kpi-label">Open / Pending Tickets</div>
-        <div class="kpi-value {% if open_tickets_count %}gold{% else %}ok{% endif %}">{{ open_tickets_count }}</div>
+        <div class="kpi-value {% if open_tickets_count %}gold{% else %}ok{% endif %}">{% if history_links.support.queue %}<a href="{{ history_links.support.queue }}" style="text-decoration:none">{{ open_tickets_count|default_if_none:"—" }}</a>{% else %}{{ open_tickets_count|default_if_none:"—" }}{% endif %}</div>
         <div class="kpi-sub {% if open_tickets_count %}attn{% endif %}">
-          {% if open_tickets_count %}Requires attention{% else %}No pending tickets{% endif %}
+          {% if 'support' in history_errors %}Sin datos{% elif open_tickets_count %}Requires attention{% else %}No pending tickets{% endif %}
         </div>
-        <a href="{% url 'admin:simulator_supportticket_changelist' %}" class="admin-link">→ Admin</a>
+        {% if history_links.support.queue %}<a href="{{ history_links.support.queue }}" class="admin-link">→ Admin</a>{% endif %}
       </div>
     </div>
 
@@ -341,9 +353,9 @@ tr:hover td { background:#fafaf7; }
     <div class="subsection">
       <div class="subsection-header">
         <span class="subsection-title">Latest open / pending tickets (max 10)</span>
-        <a href="{% url 'admin:simulator_supportticket_changelist' %}" class="admin-link">View all →</a>
+        {% if history_links.support.queue %}<a href="{{ history_links.support.queue }}" class="admin-link">View all →</a>{% endif %}
       </div>
-      {% if open_tickets %}
+      {% if 'support' in history_errors %}<p>Datos no disponibles</p>{% elif 'support' in history_restricted %}<p>Detalle reservado a personal con permiso de Admin.</p>{% elif open_tickets %}
       <div class="table-scroll"><table>
         <tr>
           <th>#</th>
@@ -392,7 +404,8 @@ tr:hover td { background:#fafaf7; }
       <span class="section-desc">KYC, withdrawals, deposits, and new users</span>
     </div>
     <div class="section-meta">
-      {% if kyc_pending_count or withdrawals_pending_count %}
+      {% if 'kyc' in history_errors or 'withdrawals' in history_errors or 'deposits' in history_errors %}<span class="count-badge attn">Sin datos</span>
+      {% elif kyc_pending_count or withdrawals_pending_count or history_late_deposits %}
         <span class="count-badge attn">Action needed</span>
       {% else %}
         <span class="count-badge ok">All clear</span>
@@ -407,34 +420,36 @@ tr:hover td { background:#fafaf7; }
     <div class="kpi-grid">
       <div class="kpi-card {% if kyc_pending_count %}attn{% endif %}">
         <div class="kpi-label">KYC Pending</div>
-        <div class="kpi-value {% if kyc_pending_count %}gold{% else %}ok{% endif %}">{{ kyc_pending_count }}</div>
+        <div class="kpi-value {% if kyc_pending_count %}gold{% else %}ok{% endif %}">{% if history_links.kyc.pending %}<a href="{{ history_links.kyc.pending }}" style="text-decoration:none">{{ kyc_pending_count|default_if_none:"—" }}</a>{% else %}{{ kyc_pending_count|default_if_none:"—" }}{% endif %}</div>
         <div class="kpi-sub {% if kyc_pending_count %}attn{% endif %}">
-          {% if kyc_pending_count %}Awaiting review{% else %}No pending KYC{% endif %}
+          {% if 'kyc' in history_errors %}Sin datos{% elif kyc_pending_count %}Awaiting review{% else %}No pending KYC{% endif %}
         </div>
-        <a href="{% url 'admin:simulator_kycprofile_changelist' %}" class="admin-link">→ Admin</a>
+        {% if history_links.kyc.pending %}<a href="{{ history_links.kyc.pending }}" class="admin-link">→ Admin</a>{% endif %}
       </div>
 
+      {% if money_scope %}
       <div class="kpi-card {% if withdrawals_pending_count %}attn{% endif %}">
         <div class="kpi-label">Withdrawals Pending</div>
-        <div class="kpi-value {% if withdrawals_pending_count %}gold{% else %}ok{% endif %}">{{ withdrawals_pending_count }}</div>
+        <div class="kpi-value {% if withdrawals_pending_count %}gold{% else %}ok{% endif %}">{% if history_links.withdrawals.queue %}<a href="{{ history_links.withdrawals.queue }}" style="text-decoration:none">{{ withdrawals_pending_count|default_if_none:"—" }}</a>{% else %}{{ withdrawals_pending_count|default_if_none:"—" }}{% endif %}</div>
         <div class="kpi-sub {% if withdrawals_pending_count %}attn{% endif %}">
-          {% if withdrawals_pending_count %}Pending + processing{% else %}No pending withdrawals{% endif %}
+          {% if 'withdrawals' in history_errors %}Sin datos{% elif withdrawals_pending_count %}Pending + processing{% else %}No pending withdrawals{% endif %}
         </div>
-        <a href="{% url 'admin:simulator_withdrawalrequest_changelist' %}" class="admin-link">→ Admin</a>
+        {% if history_links.withdrawals.queue %}<a href="{{ history_links.withdrawals.queue }}" class="admin-link">→ Admin</a>{% endif %}
       </div>
 
       <div class="kpi-card">
         <div class="kpi-label">Total Confirmed Deposits</div>
-        <div class="kpi-value info">{{ deposits_confirmed_count }}</div>
+        <div class="kpi-value info">{% if history_links.deposits.credited %}<a href="{{ history_links.deposits.credited }}" style="text-decoration:none">{{ deposits_confirmed_count|default_if_none:"—" }}</a>{% else %}{{ deposits_confirmed_count|default_if_none:"—" }}{% endif %}</div>
         <div class="kpi-sub">All time</div>
-        <a href="{% url 'admin:simulator_deposit_changelist' %}" class="admin-link">→ Admin</a>
+        {% if history_links.deposits.credited %}<a href="{{ history_links.deposits.credited }}" class="admin-link">→ Admin</a>{% endif %}
       </div>
 
+      {% endif %}
       <div class="kpi-card">
         <div class="kpi-label">New Users (7 days)</div>
-        <div class="kpi-value info">{{ new_users_7d }}</div>
+        <div class="kpi-value info">{% if history_links.users.new %}<a href="{{ history_links.users.new }}" style="text-decoration:none">{{ new_users_7d|default_if_none:"—" }}</a>{% else %}{{ new_users_7d|default_if_none:"—" }}{% endif %}</div>
         <div class="kpi-sub">Registered this week</div>
-        <a href="{% url 'admin:auth_user_changelist' %}" class="admin-link">→ Admin</a>
+        {% if history_links.users.new %}<a href="{{ history_links.users.new }}" class="admin-link">→ Admin</a>{% endif %}
       </div>
     </div>
 
@@ -442,9 +457,9 @@ tr:hover td { background:#fafaf7; }
     <div class="subsection">
       <div class="subsection-header">
         <span class="subsection-title">KYC pending review (max 10)</span>
-        <a href="{% url 'admin:simulator_kycprofile_changelist' %}" class="admin-link">View all →</a>
+        {% if history_links.kyc.pending %}<a href="{{ history_links.kyc.pending }}" class="admin-link">View all →</a>{% endif %}
       </div>
-      {% if kyc_pending %}
+      {% if 'kyc' in history_errors %}<p>Datos no disponibles</p>{% elif 'kyc' in history_restricted %}<p>Detalle reservado a personal con permiso de Admin.</p>{% elif kyc_pending %}
       <div class="table-scroll"><table>
         <tr><th>#</th><th>User</th><th>Email</th><th>Country</th><th>Submitted</th></tr>
         {% for k in kyc_pending %}
@@ -462,13 +477,14 @@ tr:hover td { background:#fafaf7; }
       {% endif %}
     </div>
 
+    {% if money_scope %}
     <!-- Withdrawals pending list -->
     <div class="subsection">
       <div class="subsection-header">
         <span class="subsection-title">Withdrawals pending / processing (max 10)</span>
-        <a href="{% url 'admin:simulator_withdrawalrequest_changelist' %}" class="admin-link">View all →</a>
+        {% if history_links.withdrawals.queue %}<a href="{{ history_links.withdrawals.queue }}" class="admin-link">View all →</a>{% endif %}
       </div>
-      {% if withdrawals_pending %}
+      {% if 'withdrawals' in history_errors %}<p>Datos no disponibles</p>{% elif 'withdrawals' in history_restricted %}<p>Detalle reservado a personal con permiso de Admin.</p>{% elif withdrawals_pending %}
       <div class="table-scroll"><table>
         <tr><th>#</th><th>User</th><th>Amount USD</th><th>Currency</th><th>Status</th><th>Requested</th></tr>
         {% for wr in withdrawals_pending %}
@@ -491,9 +507,9 @@ tr:hover td { background:#fafaf7; }
     <div class="subsection">
       <div class="subsection-header">
         <span class="subsection-title">Recent confirmed deposits (max 10)</span>
-        <a href="{% url 'admin:simulator_deposit_changelist' %}" class="admin-link">View all →</a>
+        {% if history_links.deposits.credited %}<a href="{{ history_links.deposits.credited }}" class="admin-link">View all →</a>{% endif %}
       </div>
-      {% if deposits_recent %}
+      {% if 'deposits' in history_errors %}<p>Datos no disponibles</p>{% elif 'deposits' in history_restricted %}<p>Detalle reservado a personal con permiso de Admin.</p>{% elif deposits_recent %}
       <div class="table-scroll"><table>
         <tr><th>#</th><th>User</th><th>Amount USD</th><th>Currency</th><th>Origen</th><th>Credited at</th></tr>
         {% for d in deposits_recent %}
@@ -512,6 +528,7 @@ tr:hover td { background:#fafaf7; }
       {% endif %}
     </div>
 
+    {% endif %}
   </div><!-- /body -->
 </section>
 
@@ -527,8 +544,10 @@ tr:hover td { background:#fafaf7; }
       <span class="section-desc">Exposure, margin alerts, PnL, and stuck withdrawals</span>
     </div>
     <div class="section-meta">
-      {% if stuck_withdrawals %}
-        <span class="count-badge attn">{{ stuck_withdrawals|length }} stuck</span>
+      {% if 'withdrawals' in history_errors %}<span class="count-badge attn">Datos no disponibles</span>
+      {% elif not money_scope %}<span class="count-badge">Retiros no aplican</span>
+      {% elif stuck_count %}
+        <span class="count-badge attn">{{ stuck_count }} stuck</span>
       {% else %}
         <span class="count-badge ok">No stuck WRs</span>
       {% endif %}
@@ -538,7 +557,7 @@ tr:hover td { background:#fafaf7; }
 
   <div class="ops-section-body" id="body-sec-risk">
     {% include "admin/book_b_scope.html" %}
-    <p class="ops-chart-note">Exposición y resultado de trading: {{ scope_label }}. El estado de servicios, pagos y retiros corresponde a toda la plataforma.</p>
+    <p class="ops-chart-note">Exposición y resultado de trading · {{ scope_label }}. Servicios y seguridad se muestran para toda la plataforma.</p>
     {% if broker_report.alerts.overall_status == 'incomplete' or broker_report.errors %}
     <p class="badge badge-warn">Evaluación incompleta: faltan precios, conversiones o una comprobación. No equivale a riesgo cero.</p>
     {% elif broker_report.alerts.overall_status == 'critical' %}
@@ -567,7 +586,7 @@ tr:hover td { background:#fafaf7; }
         </div>
         <div class="metric-card">
           <div class="label">Open Positions</div>
-          <div class="value">{{ exp.total_open_positions }}</div>
+          <div class="value">{% if history_links.positions.all %}<a href="{{ history_links.positions.all }}">{{ exp.total_open_positions }}</a>{% else %}{{ exp.total_open_positions }}{% endif %}</div>
         </div>
       </div>
       <p>Cobertura de precios: {{ exp.risk01_pricing_coverage_pct|floatformat:1 }} %. Posiciones sin precio válido: {{ exp.risk01_unpriced_position_count }}. La valoración puede estar incompleta.</p>
@@ -663,7 +682,7 @@ tr:hover td { background:#fafaf7; }
     <!-- Scoped accounts list (read-only) -->
     <div class="subsection">
       <div class="subsection-header">
-        <span class="subsection-title">Cuentas del alcance: {{ scope_label|default:"Cuentas reales" }} ({{ scoped_accounts_total|default:0 }})</span>
+        <span class="subsection-title">Cuentas del alcance: {{ scope_label|default:"Cuentas reales" }} ({% if scoped_accounts_error %}—{% elif history_links.accounts.all %}<a href="{{ history_links.accounts.all }}">{{ scoped_accounts_total }}</a>{% else %}{{ scoped_accounts_total }}{% endif %})</span>
       </div>
       <p class="ops-chart-note">Todas las cuentas de este alcance, con o sin posiciones abiertas. Solo lectura.</p>
       {% if scoped_accounts_error %}
@@ -735,14 +754,18 @@ tr:hover td { background:#fafaf7; }
     <!-- Stuck Withdrawals -->
     <div class="subsection">
       <div class="subsection-header">
-        <span class="subsection-title">Stuck Withdrawals &mdash; pending or processing &gt;48 h</span>
+        <span class="subsection-title">Stuck Withdrawals &mdash; pending or processing ≥ 48 h · max 10</span>
+        {% if history_links.withdrawals.late %}<a class="admin-link" href="{{ history_links.withdrawals.late }}">View all →</a>{% endif %}
       </div>
-      {% if stuck_withdrawals %}
+      {% if 'withdrawals' in history_errors %}<span class="count-badge attn">Datos no disponibles</span>
+      {% elif not money_scope %}<span class="count-badge">Retiros no aplican</span>
+      {% elif 'withdrawals' in history_restricted %}Se requiere permiso de Admin
+      {% elif stuck_count %}
       <div class="table-scroll"><table>
         <tr><th>ID</th><th>User</th><th>Amount USD</th><th>Status</th><th>Created</th></tr>
         {% for wr in stuck_withdrawals %}
         <tr>
-          <td>#{{ wr.id }}</td>
+          <td><a class="admin-link" href="{% url 'admin:simulator_withdrawalrequest_change' wr.id %}">#{{ wr.id }}</a></td>
           <td>{{ wr.user__username }}</td>
           <td>${{ wr.amount_usd }}</td>
           <td><span class="badge badge-warn">{{ wr.status }}</span></td>
@@ -825,10 +848,10 @@ tr:hover td { background:#fafaf7; }
           {% endif %}
         </div>
 
-        {% with stuck=stuck_withdrawals %}
+        {% with stuck=stuck_count %}
         <div class="metric-card">
-          <div class="label">Stuck WRs (&gt;48h)</div>
-          <div class="value {% if stuck %}err{% else %}ok{% endif %}">{{ stuck|length }}</div>
+          <div class="label">Stuck WRs (≥ 48h)</div>
+          <div class="value {% if stuck %}err{% else %}ok{% endif %}">{% if history_links.withdrawals.late %}<a href="{{ history_links.withdrawals.late }}">{{ stuck|default_if_none:"—" }}</a>{% elif money_scope %}{{ stuck|default_if_none:"—" }}{% else %}—{% endif %}</div>
           {% if stuck %}<div class="sub" style="color:#e74c3c;">See Broker Risk</div>{% endif %}
         </div>
         {% endwith %}
@@ -1015,7 +1038,7 @@ function toggleSection(id) {
   var rows = Array.from(document.querySelectorAll('.ops-pending-row'));
   var counts = rows.map(function (row) { var raw = row.dataset.count.trim(); return /^\d+$/.test(raw) ? Number(raw) : NaN; });
   var ring = document.getElementById('ops-pending-ring');
-  if (!counts.every(function (n) { return Number.isSafeInteger(n) && n >= 0; })) {
+  if (!rows.length || !counts.every(function (n) { return Number.isSafeInteger(n) && n >= 0; })) {
     ring.setAttribute('aria-label', 'Pending distribution unavailable');
     document.getElementById('ops-pending-note').textContent = 'Distribution unavailable. Review the counts in the sections below.';
     return;
@@ -1034,7 +1057,7 @@ function toggleSection(id) {
   });
   if (total) ring.style.background = 'conic-gradient(' + segments.join(',') + ')';
   ring.setAttribute('aria-label', total + ' pending items. ' + description.join('. '));
-  if (!total) document.getElementById('ops-pending-note').textContent = 'No pending items reported in these three categories. No percentage applies; check the other sections for system or risk alerts.';
+  if (!total) document.getElementById('ops-pending-note').textContent = 'No pending items in this scope. No percentage applies; check the other sections for system or risk alerts.';
 })();
 // Keyboard access to existing disclosure controls, preserving their original action.
 document.querySelectorAll('.ops-section-header').forEach(function (header) {

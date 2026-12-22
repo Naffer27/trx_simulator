@@ -6504,6 +6504,13 @@ class MoneyBrokerAdminSite(admin.AdminSite):
     All models remain registered on admin.site — only the visual grouping changes.
     """
 
+    def get_urls(self):
+        from .ops_history import admin_history
+        return [
+            path("ops/history/<slug:key>/<slug:state>/",
+                 self.admin_view(admin_history), name="ops_history"),
+        ] + super().get_urls()
+
     _SECTIONS = [
         ("CORE OPERATIONS", "core_ops", [
             "kycprofile",

@@ -4250,107 +4250,9 @@ def ops_panel_view(request):
         ctx["scoped_accounts_total"] = 0
         ctx["scoped_accounts_error"] = str(exc)
 
-    # ── Operational attention: support tickets ────────────────────────────────
-    try:
-        _open_statuses = [SupportTicket.STATUS_OPEN, SupportTicket.STATUS_PENDING]
-        ctx["open_tickets_count"] = SupportTicket.objects.filter(
-            status__in=_open_statuses
-        ).count()
-        ctx["open_tickets"] = list(
-            SupportTicket.objects
-            .filter(status__in=_open_statuses)
-            .order_by("-created_at")
-            .values("id", "user__username", "category", "subject", "status", "priority", "created_at")[:10]
-        )
-    except Exception as exc:
-        ctx["open_tickets_count"] = 0
-        ctx["open_tickets"] = []
-
-    # ── Operational attention: KYC pending ───────────────────────────────────
-    try:
-        ctx["kyc_pending_count"] = KYCProfile.objects.filter(
-            status=KYCProfile.STATUS_PENDING
-        ).count()
-        ctx["kyc_pending"] = list(
-            KYCProfile.objects
-            .filter(status=KYCProfile.STATUS_PENDING)
-            .order_by("-submitted_at")
-            .values("id", "user__username", "user__email", "country", "submitted_at")[:10]
-        )
-    except Exception as exc:
-        ctx["kyc_pending_count"] = 0
-        ctx["kyc_pending"] = []
-
-    # ── Operational attention: withdrawals pending/processing ─────────────────
-    try:
-        _wr_statuses = [WithdrawalRequest.STATUS_PENDING, WithdrawalRequest.STATUS_PROCESSING]
-        ctx["withdrawals_pending_count"] = WithdrawalRequest.objects.filter(
-            status__in=_wr_statuses
-        ).count()
-        ctx["withdrawals_pending"] = list(
-            WithdrawalRequest.objects
-            .filter(status__in=_wr_statuses)
-            .order_by("-created_at")
-            .values("id", "user__username", "amount_usd", "crypto_currency", "status", "created_at")[:10]
-        )
-    except Exception as exc:
-        ctx["withdrawals_pending_count"] = 0
-        ctx["withdrawals_pending"] = []
-
-    # ── Operational attention: recent confirmed deposits ──────────────────────
-    # Read-only: legacy NOWPayments rows (Deposit) and credited Luma quotes
-    # (LumaQuote), merged by credited time. No writes, no provider calls.
-    try:
-        from .luma_models import LumaQuote as _LumaQuote
-        _legacy = [
-            {**d, "source": "NOWPayments",
-             "admin_url": reverse("admin:simulator_deposit_change", args=[d["id"]])}
-            for d in Deposit.objects.filter(credited=True)
-            .order_by("-credited_at")
-            .values("id", "user__username", "amount_usd", "crypto_currency", "credited_at")[:10]
-        ]
-        _luma_qs = _LumaQuote.objects.filter(credited_at__isnull=False)
-        _luma = [
-            {"id": str(q["id"])[:8], "user__username": q["user__username"],
-             "amount_usd": q["credit_usd"], "crypto_currency": "USDTTRC20",
-             "credited_at": q["credited_at"], "source": "Luma",
-             "admin_url": reverse("admin:simulator_deposit_luma", args=[q["id"]])}
-            for q in _luma_qs.order_by("-credited_at")
-            .values("id", "user__username", "credit_usd", "credited_at")[:10]
-        ]
-        ctx["deposits_confirmed_count"] = (
-            Deposit.objects.filter(credited=True).count() + _luma_qs.count()
-        )
-        ctx["deposits_recent"] = sorted(
-            _legacy + _luma, key=lambda d: d["credited_at"], reverse=True
-        )[:10]
-    except Exception as exc:
-        ctx["deposits_confirmed_count"] = 0
-        ctx["deposits_recent"] = []
-
-    # ── New users last 7 days ─────────────────────────────────────────────────
-    try:
-        from datetime import timedelta as _td
-        from django.contrib.auth import get_user_model as _gum
-        ctx["new_users_7d"] = _gum().objects.filter(
-            date_joined__gte=timezone.now() - _td(days=7)
-        ).count()
-    except Exception as exc:
-        ctx["new_users_7d"] = 0
-
-    # ── Stuck withdrawals ─────────────────────────────────────────────────────
-    try:
-        from datetime import timedelta
-        stuck_cutoff = timezone.now() - timedelta(hours=48)
-        ctx["stuck_withdrawals"] = list(
-            WithdrawalRequest.objects
-            .filter(status__in=["pending", "processing"], created_at__lte=stuck_cutoff)
-            .order_by("created_at")
-            .values("id", "amount_usd", "status", "created_at", "user__username")
-        )
-    except Exception as exc:
-        ctx["stuck_withdrawals"] = []
-        ctx["stuck_withdrawals_error"] = str(exc)
+    # Same predicates for the overview, recent rows and paginated Admin history.
+    from .ops_history import ops_context
+    ctx.update(ops_context(request, ctx["account_scope"], ctx["server_time"]))
 
     # ── Recent audit events ───────────────────────────────────────────────────
     try:
@@ -4371,7 +4273,9 @@ def ops_panel_view(request):
         ctx["recent_security"] = []
 
     ctx["active_section"] = "ops_panel"
-    return render(request, "simulator/ops_panel.html", ctx)
+    response = render(request, "simulator/ops_panel.html", ctx)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 # ──────────────────────────────────────────────────────────────

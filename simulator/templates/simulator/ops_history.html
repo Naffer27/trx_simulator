@@ -1,0 +1,36 @@
+<section class="ops-section" id="sec-history">
+ <div class="ops-section-header" onclick="toggleSection('sec-history')">
+  <div class="section-title-group"><span class="section-title">Historial · {{ scope_label }}</span>
+    <span class="section-desc">Desde el inicio · abre cada cifra en Admin</span></div>
+  <span class="section-toggle" id="toggle-sec-history">▼</span>
+ </div>
+ <div class="ops-section-body" id="body-sec-history">
+  <div class="kpi-grid">
+   {% for group in history %}
+    <div class="kpi-card">
+     <div class="kpi-label">{{ group.label }}</div>
+     {% if group.error %}<strong role="alert">Datos no disponibles</strong>
+     {% elif group.restricted %}<span class="kpi-sub">Requiere permiso de Admin</span>
+     {% else %}
+      {% if group.url %}<a href="{{ group.url }}" aria-label="{{ group.label }} · todos" style="text-decoration:none">{% endif %}
+      <div class="kpi-value">{{ group.total }}</div>
+      {% if group.url %}</a><a class="admin-link" href="{{ group.url }}">Historial →</a>{% endif %}
+      {% for label,count,url in group.items %}
+       <div class="ops-pending-label" style="margin:8px 0 0;flex-wrap:nowrap">
+        {% if url %}<a class="admin-link" href="{{ url }}">{{ label }}</a><strong><a href="{{ url }}" aria-label="{{ group.label }} · {{ label }} · {{ count }}">{{ count }}</a></strong>
+        {% else %}<span>{{ label }}</span><strong>{{ count }}</strong>{% endif %}
+       </div>
+      {% endfor %}
+      {% if group.key == "trades" %}
+       {% for total in trade_totals %}
+        <p class="ops-chart-note"><a href="{{ history_links.trades.closed }}">Cerradas · {{ total.account__currency }} · {{ total.volume|floatformat:"-6" }} lotes · {% if total.missing %}Resultado incompleto{% else %}Resultado {{ total.pnl|floatformat:2 }}{% endif %}</a></p>
+       {% endfor %}
+      {% endif %}
+     {% endif %}
+    </div>
+   {% endfor %}
+  </div>
+  <p class="ops-chart-note">Las cifras muestran el estado actual de los registros históricos. Algunos filtros se solapan. Las operaciones y transferencias siguen a su cuenta. Cada usuario, KYC y ticket aparece una vez según las cuentas actuales, con prioridad real, fondeo, demo y otros.</p>
+  <p class="ops-chart-note">La cartera es del usuario. Los pagos de titulares sin cuenta real se consultan en <a href="?account_scope=unassigned#sec-history">Sin cuenta asociada</a>. Las solicitudes sin abono no suman saldo. La conciliación compara el saldo disponible con la suma de asientos. Las devoluciones identificadas son correcciones positivas marcadas como reembolso de retiro en el libro.</p>
+ </div>
+</section>
