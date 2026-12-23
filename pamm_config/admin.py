@@ -59,8 +59,33 @@ class StrategyDraftAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         return [
+            path("detalle/<int:pk>/", self.admin_site.admin_view(self.account_detail), name="pamm_account_detail"),
+            path("revisar-ofertas/", self.admin_site.admin_view(self.review_offers), name="pamm_offer_review"),
+            path("crear-mi-pamm/", self.admin_site.admin_view(self.create_fund), name="pamm_fund_create"),
+            path("solicitudes-y-clientes/", self.admin_site.admin_view(self.fund_access), name="pamm_admissions"),
+            path("contratos-y-reparto/", self.admin_site.admin_view(self.contracts), name="pamm_contracts"),
             path("ensayos/", self.admin_site.admin_view(self.trial_history), name="pamm_trial_history"),
         ] + super().get_urls()
+
+    def account_detail(self, request, pk):
+        from simulator.pamm_account_detail import admin_detail
+        return admin_detail(request, pk, self.admin_site)
+
+    def create_fund(self, request):
+        from simulator.pamm_offer_web import admin_edit
+        return admin_edit(request, self.admin_site)
+
+    def review_offers(self, request):
+        from simulator.pamm_offer_web import admin_review
+        return admin_review(request, self.admin_site)
+
+    def fund_access(self, request):
+        from simulator.pamm_staff_portal import admissions
+        return admissions(request, admin_site=self.admin_site)
+
+    def contracts(self, request):
+        from simulator.pamm_staff_portal import contracts
+        return contracts(request, admin_site=self.admin_site)
 
     def trial_history(self, request):
         from simulator.pamm_owner_trials import owner_trials

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from simulator.pamm_execution import PammReportError, PeriodOrderList, PoolValuation
 
-FEED_DIR = Path("/var/lib/money-pamm-extractos-pruebas")
+FEED_DIR = Path(__file__).resolve().parents[1] / ".local/pamm/extractos"
 
 
 def statement_name(account, period):

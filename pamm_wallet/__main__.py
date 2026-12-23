@@ -57,7 +57,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--verify", action="store_true", help="Prueba un cierre y rescate en una base temporal.")
     modes.add_argument("--persistente", nargs="?", metavar="CARPETA", type=Path,
-                       const=Path.home() / "Library/Application Support/Money Broker/PAMM pruebas",
+                       const=Path(__file__).resolve().parents[1] / ".local/pamm/ejemplos",
                        help="Conserva el ensayo entre reinicios en una carpeta privada.")
     parser.add_argument("--open", action="store_true", help="Abre el panel en el navegador.")
     args = parser.parse_args()

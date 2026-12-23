@@ -12,6 +12,9 @@
 <a class="sb-link {% if page == 'withdraw' %}active{% endif %}" href="{% url 'withdraw' %}">Retirar</a>
 <div class="sb-section-label">PAMM</div>
 <a class="sb-link" href="{% url 'home' %}#fondos">Mis fondos</a>
+{% if not user.is_staff %}{% url 'fund_catalog' as catalog %}{% url 'fund_create' as create %}
+{% if catalog %}<a class="sb-link {% if page == 'catalog' %}active{% endif %}" href="{{ catalog }}">Explorar fondos</a>{% endif %}
+{% if create %}<a class="sb-link {% if page == 'create_fund' %}active{% endif %}" href="{{ create }}">Crear mi fondo</a>{% endif %}{% endif %}
 {% if pool and can_invest %}
 <a class="sb-link {% if page == 'explorar' %}active{% endif %}" href="{% fund_url 'explorar' %}">Explorar</a>
 <a class="sb-link {% if page == 'inversion' %}active{% endif %}" href="{% fund_url 'inversion' %}">Mi inversión</a>

@@ -96,7 +96,7 @@ def main():
     args = parser.parse_args()
     os.environ["DJANGO_SETTINGS_MODULE"] = "pamm_wallet.settings"
     os.umask(0o077)
-    directory = Path.home() / "Library/Application Support/Money Broker/PAMM pruebas/ensayo-oro"
+    directory = Path(__file__).resolve().parents[1] / ".local/pamm/ejemplos/ensayo-oro"
     port = 8776
     with persistent.stage_lock(directory) as owner:
         target = directory / persistent.PROFILE

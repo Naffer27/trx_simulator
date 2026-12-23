@@ -1,0 +1,5 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>{% include "simulator/pamm_demo/adelanto/cuenta.css.html" %}</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › <a href="{% url 'admin:pamm_admissions' %}">Resumen de fondos</a> › Detalle de la cuenta</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}{% include "simulator/pamm_demo/adelanto/cuenta.html" %}{% endblock %}

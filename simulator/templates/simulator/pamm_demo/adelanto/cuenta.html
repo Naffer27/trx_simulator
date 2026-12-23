@@ -1,0 +1,80 @@
+{% load pamm_demo pamm_account %}
+<section class="account-pamm" lang="es" aria-labelledby="account-title">
+  <header class="account-bar">
+    <strong><span class="account-monogram" aria-hidden="true">MB</span> Money Brokers</strong>
+    <span>{% if audit %}ADMIN2 · Consulta{% else %}{{ fund.manager }}{% endif %}</span>
+  </header>
+  <div class="account-body">
+    <nav class="trail" aria-label="Ruta de navegación">{% if audit %}<a href="{% url 'admin:pamm_admissions' %}">PAMM</a> / Resumen de fondos{% else %}<a href="{% url 'simulator:home' %}">Dashboard</a> / <a href="{% url 'simulator:pamm_fondos_catalogo' %}">PAMM</a>{% endif %}</nav>
+    {% if unavailable %}<h1 id="account-title">Cuenta maestra</h1><p role="alert">No se pudo consultar la cuenta de prueba.</p>
+    {% else %}
+    <header class="account-hero">
+      <div class="identity"><h1 id="account-title">{{ fund.name }}</h1><p>Cuenta maestra · USD ficticios</p></div>
+      <figure class="account-chart"><figcaption>Patrimonio · 7 días</figcaption>
+        {% if chart %}<svg viewBox="0 0 248 52" role="img" aria-label="Patrimonio en USD ficticios durante los últimos siete días">
+          <polyline points="{{ chart.points }}"/><circle cx="{{ chart.last_x }}" cy="{{ chart.last_y }}" r="2.6"/>
+        </svg>{% else %}<small>Sin valoraciones recientes</small>{% endif %}
+      </figure>
+      <nav class="account-actions" aria-label="Acciones del fondo">
+        {% if fund.reference and not audit %}<a class="action primary" href="{% url 'simulator:pamm_fondo_crear' %}?oferta={{ fund.reference|urlencode }}">Configurar oferta</a>{% else %}<a class="action primary" href="?vista=condiciones">Ver condiciones</a>{% endif %}
+        {% if fund.reference and not audit %}<a class="action primary" href="{{ charts_base }}{% url 'simulator:pamm_offer_charts' fund.reference %}">Operar en MB Charts</a>{% endif %}
+        <a class="action" href="?vista=cierres#cierres">Informe de comisiones</a>
+        {% if share_url %}<a class="action" href="?vista=compartir#compartir">Compartir</a>{% endif %}
+      </nav>
+    </header>
+    <dl class="account-stats surface">
+      <div><dt>Saldo</dt><dd>{{ fund.balance|money }}</dd></div>
+      <div><dt>Patrimonio {% if fund.daily %}actual{% else %}al cierre{% endif %}</dt><dd>{{ fund.equity|money }}</dd></div>
+      <div><dt>Resultado realizado hoy</dt><dd class="{{ fund.closed|tone }}">{{ fund.closed|result }}</dd></div>
+      <div><dt>Resultado abierto</dt><dd class="{{ fund.open|tone }}">{{ fund.open|result }}</dd></div>
+      <div><dt>Comisiones cobradas</dt><dd title="Total abonado al gestor en los cierres">{{ fees_received|money }}</dd></div>
+      <div><dt>Clientes activos</dt><dd>{{ fund.count }}</dd></div>
+    </dl>
+    <nav class="account-tabs" aria-label="Secciones de la cuenta">
+      <a href="?vista=resumen" {% if section == 'resumen' %}aria-current="page"{% endif %}>Resumen</a>
+      {% if not audit and fund.listing %}<a href="{% url 'simulator:pamm_fondo_clientes' fund.id %}">Solicitudes de acceso</a>{% endif %}
+      <a href="?vista=posiciones" {% if section == 'posiciones' %}aria-current="page"{% endif %}>Posiciones abiertas</a>
+      <a href="?vista=cierres" {% if section == 'cierres' %}aria-current="page"{% endif %}>Historial de cierres</a>
+    </nav>
+    {% if section == 'resumen' %}
+    <section class="surface roster"><header class="section-heading"><h2>{% if audit %}Clientes del fondo{% else %}Mis clientes{% endif %}</h2></header>
+      <div class="table-scroll"><table><thead><tr><th>Cliente</th><th>Participación</th><th>Saldo</th><th>Patrimonio</th><th>Estado</th></tr></thead>
+      <tbody>{% for row in fund.investors %}{% if row.active and not row.own %}
+        <tr><th scope="row">{{ row.name|default:row.wallet }}</th><td>{{ row.share|pamm_number }} %</td><td>{{ row.balance|money }}</td><td>{{ row.equity|money }}</td><td><span class="pill green">Activa</span></td></tr>
+      {% endif %}{% endfor %}{% if not fund.count %}<tr><td colspan="5" class="empty">Todavía no hay clientes con una inversión activa.</td></tr>{% endif %}</tbody></table></div>
+    </section>
+    <section class="surface"><header class="section-heading"><div><h2>Aportes y rescates pendientes</h2></div></header>
+    {% if fund.pending %}<div class="table-scroll"><table><thead><tr><th>Tipo</th><th>Inversionista</th><th>Monto</th><th>Estado</th><th>Creado · UTC</th></tr></thead>
+    <tbody>{% for move in fund.pending %}<tr><td>{{ move.kind }}</td><td>{{ move.name|default:move.wallet }}</td>
+    <td>{% if move.amount != None %}{{ move.amount|money }}{% if move.percent %}<small>{{ move.percent|pamm_number }} %</small>{% endif %}{% else %}{{ move.percent|pamm_number }} %<small>Importe al cierre</small>{% endif %}</td>
+    <td><span class="pill {% if move.kind == 'Rescate' %}amber{% else %}blue{% endif %}">{{ move.state }}</span><small>Período {{ move.number }}</small></td><td>{{ move.date|default:"—" }}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="empty">Sin aportes ni rescates pendientes.</p>{% endif %}</section>
+    <details class="surface breakdown"><summary>Detalle por cuenta y condiciones</summary>
+      <div class="table-scroll"><table><thead><tr><th>Cuenta</th><th>Resultado realizado hoy</th><th>Resultado abierto</th><th>Comisiones pagadas</th><th>Estado</th><th>Desde</th></tr></thead>
+      <tbody>{% for row in fund.investors %}<tr><th scope="row">{% if row.own %}Cuenta propia · {{ fund.manager }}{% else %}{{ row.name|default:row.wallet }}{% endif %}</th><td>{{ row.closed|result }}</td><td>{{ row.open|result }}</td><td>{{ row.fee|money }}</td><td>{{ row.state }}</td><td>{{ row.since|default:"—" }}</td></tr>{% endfor %}</tbody></table></div>
+      <p><a href="?vista=condiciones">Consultar las condiciones</a>{% if not audit and fund.listing %} · <a href="{% url 'simulator:pamm_fondo_clientes' fund.id %}">Gestionar clientes y solicitudes</a>{% endif %}</p>
+    </details>
+    {% elif section == 'posiciones' %}
+    <section class="surface"><header class="section-heading"><h2>Posiciones abiertas</h2>{% if fund.daily %}<span>Valoración {{ fund.as_of }} UTC</span>{% endif %}</header>
+    {% if fund.positions %}<div class="table-scroll"><table><thead><tr><th>Instrumento</th><th>Operación</th><th>Unidades</th><th>Entrada</th><th>Precio actual</th><th>Resultado abierto</th></tr></thead>
+    <tbody>{% for pos in fund.positions %}<tr><td>{{ pos.symbol }}</td><td>{{ pos.side }}</td><td>{{ pos.quantity|pamm_number }}</td><td>{{ pos.price|pamm_number:5 }}</td><td>{{ pos.mark|pamm_number:5 }}</td><td class="{{ pos.result|tone }}">{{ pos.result|result }}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="empty">{% if fund.daily %}No hay posiciones abiertas.{% else %}Este fondo informa su patrimonio al cierre. La valoración intradía y sus posiciones no están disponibles en esta vista.{% endif %}</p>{% endif %}</section>
+    {% elif section == 'cierres' %}
+    <section id="cierres" class="surface"><header class="section-heading"><div><h2>Cierres y comisiones</h2><p>Período {{ fund.period }} · {{ fund.status }}{% if fund.cutoff %} · Corte {{ fund.cutoff }} UTC{% endif %}</p></div></header>
+    {% if fund.closes %}<div class="table-scroll history"><table><thead><tr><th>Período</th><th>Valoración · UTC</th><th>Valor por unidad</th><th>Comisión total</th><th>Abonado al trader</th><th>Abonado al bróker</th></tr></thead>
+    <tbody>{% for close in fund.closes %}<tr><td>{{ close.number }}</td><td>{{ close.date }}</td><td>{% if close.nav != None %}{{ close.nav|pamm_number:6 }}{% else %}—{% endif %}</td><td>{{ close.fee|money }}</td><td>{{ close.trader|money }}</td><td>{{ close.broker|money }}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="empty">Todavía no hay cierres liquidados.</p>{% endif %}</section>
+    {% elif section == 'condiciones' %}
+    <section id="contrato" class="surface"><header class="section-heading"><h2>Condiciones de la cuenta</h2></header>
+      <dl class="terms"><div><dt>Gestor</dt><dd>{{ fund.manager }}</dd></div>
+        {% if fund.minimum != None %}<div><dt>Aporte mínimo</dt><dd>{{ fund.minimum|money }}</dd></div>{% endif %}
+        {% if fund.terms.fee != None %}<div><dt>Tarifa de éxito de la oferta</dt><dd>{{ fund.terms.fee|pamm_number }} %</dd></div>{% endif %}
+        {% if fund.trader_share != None %}<div><dt>Parte del trader sobre la comisión</dt><dd>{{ fund.trader_share|pamm_number }} %</dd></div>{% endif %}
+        {% if fund.terms.symbols %}<div><dt>Instrumentos</dt><dd>{{ fund.terms.symbols|join:" · " }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% elif section == 'compartir' and share_url %}<section id="compartir" class="surface invite"><label for="share-fund">Compartir enlace de la oferta</label><input id="share-fund" type="url" value="{{ share_url }}" readonly><p>Copia este enlace para invitar a un inversionista.</p></section>{% endif %}
+
+    {% endif %}
+  </div>
+</section>

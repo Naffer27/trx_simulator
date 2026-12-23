@@ -37,6 +37,7 @@ class Market:
 
 MARKETS = {
     "EURUSD": Market("Euro / dólar", 100000, D("1.10000"), D("1.10010")),
+    "BTCUSD": Market("Bitcoin / dólar de prueba", 1, D("65000.00"), D("65010.00")),
     "GBPUSD": Market("Libra / dólar", 100000, D("1.25000"), D("1.25012")),
     "XAUUSD": Market("Oro / dólar", 100, D("2500.00"), D("2500.20")),
 }
@@ -77,6 +78,9 @@ class TerminalVenue:
             "ticket", "closes__ticket").order_by("pk")
 
     def balances(self):
+        if hasattr(self.pool, "offer"):
+            from .daily_offers import book
+            return book(self.pool, self.minute)
         fills = list(self.fills(self.pool.next_period))
         closed = {f.closes_id for f in fills if f.closes_id}
         positions = [f for f in fills if not f.rejected and not f.closes_id and f.pk not in closed]
@@ -109,7 +113,8 @@ class TerminalVenue:
         if TerminalFill.objects.filter(ticket=row).exists():
             return self.lookup_order(self.account, order.client_order_id)
         require_open(self.pool, row.period)
-        original = self.fills(row.period).filter(exit_key=key, closes__isnull=True, rejected=False).first()
+        scope = TerminalFill.objects.filter(ticket__pool=self.pool) if hasattr(self.pool, "offer") else self.fills(row.period)
+        original = scope.filter(exit_key=key, closes__isnull=True, rejected=False).first()
         market = MARKETS[row.symbol]
         price = market.price(row.side, self.minute)
         rejected = False

@@ -1,0 +1,9 @@
+<section class="card"><h2>Solicitudes de acceso</h2>
+{% if fund.requests %}<div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Solicitud (UTC)</th><th>Estado</th><th>Decisión</th></tr></thead><tbody>
+{% for row in fund.requests %}<tr><td>{{ row.name }}</td><td>{{ row.requested }}</td><td>{{ row.status }}</td><td>
+{% if row.pending and editable %}<form method="post">{% csrf_token %}<input type="hidden" name="admission" value="{{ row.id }}"><button name="decision" value="approved">Aceptar</button> <button name="decision" value="rejected">Rechazar</button></form>
+{% elif row.by %}{{ row.by }} · {{ row.decided }} UTC{% else %}Pendiente de la decisión del gestor{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>Todavía no hay solicitudes de acceso.</p>{% endif %}</section>
+<section class="card"><h2>Clientes con acceso</h2>{% if fund.clients %}<div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Inversión en este fondo</th></tr></thead>
+<tbody>{% for row in fund.clients %}<tr><td>{{ row.name }}</td><td>{{ row.position }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Todavía no hay clientes con acceso.</p>{% endif %}</section>

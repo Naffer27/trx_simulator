@@ -1,0 +1,13 @@
+{% load ui_language %}{% ui_language as ui_lang %}
+{% for fund in funds %}
+<div class="hx-pamm-card">
+  <div class="hx-pamm-identity">
+    <span class="hx-pamm-icon" aria-hidden="true"><i class="fa-solid fa-chart-column"></i></span>
+    <div><span class="hx-lbl">{% if ui_lang == "en" %}PAMM master account{% else %}Cuenta maestra PAMM{% endif %}</span>
+      <strong class="hx-pamm-name">{{ fund.name }}</strong></div>
+  </div>
+  <a class="hx-btn gold hx-pamm-open" target="_blank" rel="noopener" href="{{ charts_base }}{% url 'simulator:pamm_offer_charts' fund.reference %}" aria-label="MB Charts PAMM · {{ fund.name }}">
+    <i class="fa-solid fa-chart-line" aria-hidden="true"></i> MB Charts PAMM <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+  </a>
+</div>
+{% endfor %}

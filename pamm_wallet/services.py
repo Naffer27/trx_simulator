@@ -13,7 +13,8 @@ from django.utils import timezone
 from simulator.models import BrokerLedger, Wallet, WalletTransaction
 from simulator.pamm_execution import PoolValuation
 from simulator.permission_levels import is_ops_admin
-from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet
+from simulator.wallet_ledger import credit_wallet, debit_wallet
+from .control.ledger import reconcile_wallet
 from . import allocation, certification, gold_valuation, redemption_pricing, watermarks
 from . import weekly_calendar
 from .gold_settlement import open_statement
@@ -25,6 +26,9 @@ from .settlement import split_commission, statement
 
 
 def local_only():
+    if connection.vendor == "postgresql":
+        from .control.pgtrial import require_trial
+        return require_trial(connection)
     directory = getattr(settings, "PAMM_LOCAL_DATABASE_DIR", None)
     if (not directory or settings.APP_ENV != "development" or settings.PAMM_ENABLED
             or connection.vendor != "sqlite"
@@ -91,10 +95,16 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
         if kind == "aporte" and (existing.fee_version_id or 0, existing.client_fee_id or 0) != (int(accepted_version), int(accepted_client_fee)):
             raise ValueError("Esta referencia ya identifica un aporte con otras condiciones.")
         return existing
+    listing = getattr(pool, "listing", None)
+    if listing:
+        listing.validate_movement(kind, amount)
     accepted_at = timezone.now()
     rules = weekly_calendar.rules_for(pool)
     target, deadline = weekly_calendar.receiving_period(rules, pool.next_period, accepted_at)
     if kind == "rescate" and deadline:
+        if hasattr(pool, "offer") and pool.offer.terms.get("redemption") == "request":
+            target += 1
+            deadline = weekly_calendar.cutoff(rules, target)
         number = target
         if pool.periods.filter(number=number).exists():
             raise ValueError("Este período ya está en revisión.")
@@ -143,7 +153,10 @@ def request_movement(pool_id, actor, number, kind, value, key, *, accepted_versi
         m.entry = debit_wallet(wallet.pk, amount, WalletTransaction.TX_TRANSFER_OUT,
                                note=f"Reserva PAMM {pool.pk}/{m.pk}", initiated_by=actor)
         m.save(update_fields=["entry"])
-        if opening:
+        if hasattr(pool, "offer"):
+            from .daily_offers import invest_confirmed
+            invest_confirmed(pool, m, accepted_at)
+        elif opening:
             allocation.issue(pool, m, *opening)
     return m
 
@@ -213,6 +226,8 @@ def prepare_valuation(pool_id, actor, number, valuation: PoolValuation, *, revis
     pool = locked_pool(pool_id)
     if not ops(actor):
         raise PermissionDenied
+    if hasattr(pool, "offer"):
+        raise ValueError("Esta oferta se liquida en el cierre diario automático.")
     path = certification.adapter_path(pool)
     if path or certified is not None or pool.instructions.filter(period=number).exists():
         if (not path or certified is None or certified.receipt["adapter"] != path
@@ -331,6 +346,18 @@ def _post_approval(pool_id, actor, number, revision, checked):
     report = cutoff_statement(pool, number, period.gross, period.free_cash, movements, period.fictitious_execution)
     if pool.next_period != number or report != period.statement:
         raise ValueError("El libro ya no coincide con el cierre preparado.")
+    posted = post_reconciled(pool, period, actor, report, movements, checked)
+    # Check saved rows, not the in-memory values. A mismatch rolls back this entire approval.
+    from .control.reconcile import verify_posting
+    saved = pool.periods.select_related("fee_entry", "broker_fee_entry").get(pk=posted.pk)
+    booked = pool.movements.filter(period=number, cancelled=False).select_related("entry")
+    verify_posting(pool, saved, booked)
+    return posted
+
+
+def post_reconciled(pool, period, actor, report, movements, checked):
+    """Post the verified statement in the caller's locked atomic transaction."""
+    number = period.number
     for row in report["lots"]:
         lot = pool.lots.get(pk=row["lot"])
         if row["units"] == "0":

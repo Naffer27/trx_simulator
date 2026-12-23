@@ -1,0 +1,77 @@
+{% extends "simulator/base_app.html" %}{% load pamm_demo %}
+{% block title %}Explorar fondos · Money Brokers{% endblock %}
+{% block page_title %}PAMM{% endblock %}
+{% block extra_styles %}
+{% include "simulator/pamm_demo/adelanto/tema.css.html" %}
+.funds-page{overflow:hidden;background:var(--pamm-page);color:var(--pamm-ink);border:1px solid var(--pamm-line);border-radius:12px;font-family:Inter,system-ui,sans-serif;line-height:1.5}
+.funds-page *{box-sizing:border-box}.funds-page h1,.funds-page h2,.funds-page p,.funds-page dl,.funds-page dd{margin:0;color:inherit}.funds-page a,.funds-page button{font:inherit}.funds-page .funds-banner{padding:clamp(24px,4vw,48px);display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:24px;background:var(--pamm-well);color:var(--pamm-ink)}
+.funds-page .trial-note{display:inline-flex;align-items:center;gap:9px;color:var(--pamm-warning);font-size:.82rem;font-weight:650}.funds-page .trial-note:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--pamm-warning)}
+.funds-page .funds-banner h1{font-size:clamp(1.6rem,3vw,2rem);letter-spacing:-.055em;line-height:1.08;margin:.65rem 0 .45rem}.funds-page .funds-banner p{color:var(--pamm-muted);max-width:45ch}
+.funds-page .funds-wallet{padding-left:20px;border-left:2px solid var(--pamm-link);font-size:.86rem;color:var(--pamm-muted)}.funds-page .funds-wallet b{display:block;color:var(--pamm-ink);font-size:clamp(1.6rem,2.6vw,2.35rem);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.funds-page .funds-body{max-width:1280px;margin-inline:auto;padding:clamp(18px,3.5vw,40px)}.funds-page .funds-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.funds-page .funds-tools h2{font-size:1.25rem;letter-spacing:-.025em}.funds-page .funds-link{color:var(--pamm-link);text-decoration:underline;text-underline-offset:3px;font-weight:650}
+.funds-page .funds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:18px;align-items:stretch}.funds-page .fund-card{display:flex;flex-direction:column;border:1px solid var(--pamm-line);background:var(--pamm-card);border-radius:12px;overflow:hidden;min-width:0}.funds-page .fund-card header{padding:22px 24px 0}.funds-page .fund-kind{font-size:.8rem;font-weight:680;letter-spacing:.02em;color:var(--pamm-muted)}.funds-page .fund-card h3{margin:5px 0 6px;font-size:clamp(1.45rem,2.5vw,2rem);letter-spacing:-.045em;color:var(--pamm-ink);line-height:1.15}.funds-page .fund-card p{color:var(--pamm-muted);font-size:.93rem;overflow-wrap:anywhere}
+.funds-page .fund-stats{margin:auto 24px 0;padding-top:20px;color:var(--pamm-ink)}.funds-page .fund-stats>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--pamm-line)}.funds-page dt{color:var(--pamm-muted);font-size:.86rem}.funds-page dd{font-size:.96rem;font-weight:720;text-align:right;font-variant-numeric:tabular-nums}
+.funds-page .fund-actions{margin:12px 24px 22px}.funds-page .fund-action{display:block;width:100%;border:1px solid var(--pamm-action);background:var(--pamm-action);color:var(--pamm-on-action);text-decoration:none;text-align:center;padding:10px 16px;border-radius:7px;font-size:.95rem;font-weight:700;cursor:pointer}.funds-page .fund-action:hover{background:var(--pamm-action-hover)}.funds-page .fund-action.alt{background:var(--pamm-tint);border-color:var(--pamm-field-line);color:var(--pamm-link)}.funds-page .fund-action.alt:hover{background:var(--pamm-tint)}
+.funds-page .fund-form{max-width:640px}.funds-page .fund-form label{display:grid;gap:5px;margin:0 0 16px;font-size:.9rem;font-weight:660}.funds-page .fund-form input,.funds-page .fund-form textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--pamm-field-line);border-radius:6px;color:var(--pamm-ink);background:var(--pamm-field)}.funds-page .fund-form p,.funds-page .empty{color:var(--pamm-muted);font-size:.9rem;margin-bottom:15px}.funds-page .notice{margin:0 0 16px;padding:12px;background:var(--pamm-warning-bg);color:var(--pamm-warning);border-radius:6px}.funds-page :focus-visible{outline:3px solid var(--pamm-link);outline-offset:2px}
+.funds-page .fund-actions {display:grid;gap:.55rem;}.funds-page .fund-actions small {color:var(--pamm-muted);}
+.funds-page .catalog-nav {display:flex;gap:.65rem 1.25rem;flex-wrap:wrap;margin-bottom:1.25rem;}
+.funds-page .fund-retire {border-top:1px solid var(--pamm-line);padding-top:.75rem}
+.funds-page .fund-retire button {width:100%;min-height:44px;padding:.55rem .9rem;border:1px solid var(--pamm-negative);border-radius:7px;background:var(--pamm-card);color:var(--pamm-negative);font-weight:700;cursor:pointer}
+.funds-page .fund-retire button:hover {background:var(--pamm-negative-bg)}
+.funds-page .fund-retire p {margin:0 0 .65rem}
+.funds-page .fund-retire .confirm-retire {color:white;background:#84362f}
+.funds-page .fund-retire .confirm-retire:hover {background:#672a24}
+.funds-page .fund-retire .funds-link {display:inline-block;margin-top:.5rem}
+@media(max-width:600px){.funds-page .funds-banner{align-items:start;flex-direction:column}.funds-page .funds-wallet{padding-left:12px}.funds-page .fund-card header{padding:18px 18px 0}.funds-page .fund-stats,.funds-page .fund-actions{margin-left:18px;margin-right:18px}}
+{% endblock %}
+{% block content %}
+<section class="funds-page" aria-labelledby="funds-title">
+<header class="funds-banner"><div><span class="trial-note">Demo privada · USD ficticios</span>
+<h1 id="funds-title">Explorar fondos</h1>
+<p>Elige un fondo del bróker o de un trader para invertir desde tu billetera de prueba.</p></div>
+{% if balance != None %}<div class="funds-wallet">Disponible en tu billetera<b>{{ balance|usd }}</b></div>{% endif %}</header>
+<div class="funds-body">
+{% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+{% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
+<nav class="catalog-nav" aria-label="PAMM"><a class="funds-link" href="{% url 'simulator:pamm_fondo_crear' %}">Crear mi fondo</a><a class="funds-link" href="{% url 'simulator:pamm_fondo_crear' %}?tab=closes">Cierres diarios</a>{% if not scoped %}<a class="funds-link" href="{% url 'simulator:pamm_cliente_piloto' %}">Mi inversión en Atlas FX</a><a class="funds-link" href="{% url 'simulator:pamm_adelanto' %}?vista=estrategias">Explorar estrategias</a>{% endif %}</nav>
+{% if scoped %}<details class="funds-tools"><summary>Depositar USD ficticios</summary><form method="post" class="fund-form">{% csrf_token %}<input type="hidden" name="action" value="deposit"><input type="hidden" name="key" value="{{ reference }}"><label>Importe de prueba<input name="value" type="number" min=".01" step=".01" required></label><button class="fund-action">Confirmar depósito ficticio</button></form></details>{% endif %}
+<div class="funds-tools"><h2>Fondos disponibles</h2></div><div class="funds-grid">
+{% if atlas %}<article class="fund-card"><header><span class="fund-kind">Fondo del bróker · Money Brokers</span><h3>Atlas FX</h3><p>Consulta tu participación y el último cierre de {{ atlas.fund }}.</p></header>
+<dl class="fund-stats"><div><dt>Comisión de éxito para ti</dt><dd>{{ atlas.rate|pamm_number }} %</dd></div><div><dt>Tu inversión al cierre</dt><dd>{{ atlas.value|usd }}</dd></div><div><dt>Período actual</dt><dd>{{ atlas.period }}</dd></div></dl>
+<div class="fund-actions">
+{% if not atlas.can_subscribe %}<small>{% if not atlas.can_redeem %}Cierre del período {{ atlas.period }} en revisión · {% endif %}Aportes en pausa</small>{% endif %}
+<a class="fund-action" href="{% url 'simulator:pamm_cliente_piloto' %}#aporte-billetera">Invertir en Atlas FX</a>
+<a class="funds-link" href="{% url 'simulator:pamm_cliente_piloto' %}">Ver mi inversión en Atlas FX</a></div></article>{% endif %}
+{% for fund in funds %}<article class="fund-card" id="fondo-{{ fund.id }}"><header><span class="fund-kind">Fondo de trader · {{ fund.manager }}</span><h3>{{ fund.name }}</h3><p>{{ fund.description }}</p>{% if fund.offer_terms %}<p>Riesgo {{ fund.offer_terms.risk|lower }} · {{ fund.offer_terms.symbols|join:", " }} · Cierre diario 5:00 p. m. (Nueva York)</p>{% endif %}</header>
+<dl class="fund-stats"><div><dt>Comisión de éxito para ti</dt><dd>{{ fund.rate|pamm_number }} %</dd></div><div><dt>Aporte mínimo</dt><dd>{{ fund.minimum|usd }}</dd></div><div><dt>Rescate mínimo al cierre</dt><dd>{{ fund.redemption|pamm_number }} %</dd></div></dl>
+<div class="fund-actions">
+{% if fund.own %}<a class="funds-link" href="{% url 'simulator:pamm_account_detail' fund.id %}">Detalle de la cuenta</a><a class="funds-link" href="{% url 'simulator:pamm_fondo_clientes' fund.id %}">Mis clientes y solicitudes</a>{% endif %}
+{% if fund.joined %}{% if not fund.accepting %}<small>Aportes en pausa</small>{% endif %}
+<a class="fund-action" href="{% url 'simulator:pamm_fondo_inversion' fund.id %}#aporte-billetera">Invertir en {{ fund.name }}</a>
+<a class="funds-link" href="{% url 'simulator:pamm_fondo_inversion' fund.id %}">Ver mi participación</a>
+{% if fund.membership and not fund.own %}<details><summary>Salir del fondo</summary><p>Podrás salir cuando tus unidades estén a cero y tus movimientos se hayan liquidado.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="leave"><input type="hidden" name="membership" value="{{ fund.membership }}">
+<input type="hidden" name="fund" value="{{ fund.id }}"><button type="submit" class="fund-action alt">Confirmar mi salida</button></form></details>{% endif %}
+{% elif fund.admission == "pending" %}<small>Solicitud pendiente de aprobación</small>
+{% elif fund.accepting %}{% if fund.admission == "rejected" %}<small>Solicitud rechazada</small>{% endif %}<form method="post">{% csrf_token %}<input type="hidden" name="fund" value="{{ fund.id }}"><input type="hidden" name="attempt" value="{{ fund.attempt }}"><button class="fund-action">{% if fund.approval_required %}Solicitar acceso a {{ fund.name }}{% else %}Invertir en {{ fund.name }}{% endif %}</button></form>
+{% else %}<small>Aportes en pausa</small>{% endif %}
+{% if fund.own %}
+<div class="fund-retire" id="baja-fondo-{{ fund.id }}">
+  {% if request.GET.eliminar == fund.id|stringformat:"s" %}
+    <p>¿Eliminar «{{ fund.name }}» del catálogo? Se conservará su historial. El fondo debe estar vacío y sin solicitudes u operaciones pendientes.</p>
+    <form method="post" action="{% url 'simulator:pamm_fondo_clientes' fund.id %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="retire">
+      <button class="confirm-retire" type="submit" name="confirm" value="{{ fund.id }}">Confirmar eliminación de {{ fund.name }}</button>
+    </form>
+    <a class="funds-link" href="{% url 'simulator:pamm_fondos_catalogo' %}#baja-fondo-{{ fund.id }}">Cancelar</a>
+  {% else %}
+    <form method="get" action="{% url 'simulator:pamm_fondos_catalogo' %}#baja-fondo-{{ fund.id }}">
+      <button type="submit" name="eliminar" value="{{ fund.id }}">Eliminar mi fondo</button>
+    </form>
+  {% endif %}
+</div>
+{% endif %}
+</div></article>{% endfor %}
+</div></div></section>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>{% include "simulator/pamm_demo/adelanto/diseno_pamm.css.html" %}</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Resumen de fondos</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<section class="pd" lang="es" aria-labelledby="overview-title">
+  <header class="pd-top"><nav class="pd-nav" aria-label="PAMM">
+    <span aria-current="page">Resumen de fondos</span><a href="{% url 'admin:pamm_offer_review' %}">Revisar ofertas</a><a href="{% url 'admin:pamm_fund_create' %}">Crear mi PAMM</a><a href="{% url 'admin:pamm_contracts' %}">Contratos y reparto</a>
+  </nav><span class="pd-demo">USD ficticios</span></header>
+  <div class="pd-body"><header class="pd-head"><h1 id="overview-title">Resumen de fondos</h1><p class="pd-muted">Gestores y clientes con acceso a cada fondo de prueba.</p></header>
+    {% if unavailable %}<p role="alert" class="pd-notice">No se pudo consultar el ensayo.</p>
+    {% elif funds %}<section class="card"><h2>Fondos activos · {{ funds|length }}</h2>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Fondo</th><th scope="col">Gestor</th><th scope="col">Clientes con acceso</th></tr></thead>
+      <tbody>{% for fund in funds %}<tr><td><a href="{% url 'admin:pamm_account_detail' fund.id %}"><strong>{{ fund.name }}</strong> · Detalle de la cuenta</a></td><td>{{ fund.manager }}</td><td>{{ fund.client_count }}</td></tr>{% endfor %}</tbody></table></div>
+    </section>{% else %}<p class="pd-notice">Todavía no hay fondos.</p>{% endif %}
+  </div>
+</section>
+{% endblock %}

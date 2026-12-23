@@ -117,3 +117,27 @@ python -m pamm_wallet.oanda_practice --portal "$PORTAL_PRIVADO" --pool "$FONDO" 
 ```
 
 El diario y los extractos quedan dentro del directorio privado del portal. Reanuda con el mismo fondo y período si se pierde un acuse. Una vez conciliado el extracto, el operador prepara el cierre y otro usuario autorizado lo confirma en Ops. Este recorrido cubre una cuenta plana de Tesorería y el primer aporte individual. Los períodos posteriores con varios inversores o posiciones abiertas requieren su propia conciliación.
+
+## Conciliación interna y PostgreSQL de prueba
+
+En el portal de ensayo, el personal autorizado puede abrir **Ops → Libro de comisiones → Conciliar** y elegir el cierre de un fondo. La vista es de solo lectura. Permite contrastar la apertura, los aportes, los rescates y la comisión del gestor y del bróker con las participaciones y los asientos registrados. El control distingue los cierres automáticos de las aprobaciones con dos personas.
+
+Los cierres manuales y diarios del simulador vuelven a comprobar los movimientos contabilizados dentro de la misma transacción. Una diferencia anula la aprobación. Un aporte que ya compró unidades antes del corte forma parte de la apertura y queda fuera de las altas al cierre. Los repartos especiales a cartera marcados con `wallet_profits` requieren revisión separada.
+
+Para simular 60 períodos y la salida total, ejecuta desde la raíz de Money en una sesión sin ajustes externos de Django
+
+```sh
+./.venv/bin/python -B -m pamm_wallet.control
+```
+
+El ensayo produce un resumen JSON con USD ficticios. Parte de una base vacía y usa el proveedor simulado. Comprueba cada cierre y cada reintento, incluidos cuatro supuestos en los que falta una valoración válida. La diferencia global coteja el saldo de las carteras, el fondo y los ingresos del bróker con el capital inicial más los resultados acumulados.
+
+Para ejecutar la batería completa con PostgreSQL, añade a PATH las herramientas de PostgreSQL 16 y usa un usuario sin privilegios
+
+```sh
+./.venv/bin/python -B -m pamm_wallet.control.postgres
+```
+
+El lanzador crea una instancia temporal sin puerto de red. En macOS se puede usar la opción `--mac-local` con un servidor de desarrollo ya iniciado en el socket local de `/tmp`. En ese caso crea y retira exclusivamente una base de prueba aleatoria del usuario local. El ensayo comprueba su identidad, propietario y conexión local. El portal ordinario sigue usando SQLite. La prueba con PostgreSQL no habilita operaciones reales.
+
+Quedan fuera de este ensayo la conciliación con un extracto auténtico de la contraparte, el pago externo y la habilitación de capital real.

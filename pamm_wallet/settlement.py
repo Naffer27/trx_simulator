@@ -38,7 +38,7 @@ def distribute_cents(amounts):
     return floors
 
 
-def statement(pool, gross, free_cash, movements, *, lots=None):
+def statement(pool, gross, free_cash, movements, *, lots=None, floating_by_lot=None):
     if lots is None:
         lots = list(pool.lots.select_related("fee_version", "client_fee").order_by("pk"))
     stakes = [Stake(str(lot.pk), Fraction(lot.units), Fraction(lot.high_water), lot.wallet_id == pool.master_id)
@@ -55,9 +55,20 @@ def statement(pool, gross, free_cash, movements, *, lots=None):
     shared = watermarks.investor_method(pool)
     previous = watermarks.previous_nav(pool) if shared else 0
     bases = [Fraction()] * len(lots)
+    exit_fee = [0] * len(lots)
     if stakes and gross:
         nav = Fraction(gross) / sum(stake.units for stake in stakes)
-        bases = watermarks.fee_bases(lots, [stake.units for stake in stakes], nav, previous, shared=shared)
+        if floating_by_lot is None:
+            bases = watermarks.fee_bases(lots, [stake.units for stake in stakes], nav, previous, shared=shared)
+        else:
+            from .wallet_distribution import realized_bases
+            bases = realized_bases(stakes, lots, nav, floating_by_lot)
+            marked_bases = realized_bases(stakes, lots, nav, {}) if exits else bases
+            realized = bases.copy()
+            for wallet, movement in exits.items():
+                part = Fraction(movement.value) / 100
+                for i in by_wallet[wallet]:
+                    bases[i] = part * marked_bases[i] + (1 - part) * realized[i]
         fees = [0] * len(stakes)
         for indexes in by_wallet.values():
             if not stakes[indexes[0]].master:
@@ -65,6 +76,12 @@ def statement(pool, gross, free_cash, movements, *, lots=None):
                          for i in indexes]
                 for i, amount in zip(indexes, distribute_cents(exact)):
                     fees[i] = amount
+        if floating_by_lot is not None:
+            for wallet, movement in exits.items():
+                part = Fraction(movement.value) / 100
+                for i in by_wallet[wallet]:
+                    if bases[i]:
+                        exit_fee[i] = distribute_cents([fees[i] * part * marked_bases[i] / bases[i]])[0]
         net = distribute_cents([stake.units * nav * 100 - fee for stake, fee in zip(stakes, fees)])
     else:
         nav = Fraction(0) if stakes else OPENING_NAV
@@ -75,9 +92,10 @@ def statement(pool, gross, free_cash, movements, *, lots=None):
     redeemed = [0] * len(lots)
     for wallet, movement in exits.items():
         indexes = by_wallet[wallet]
-        amounts = [Fraction(net[i]) * Fraction(movement.value) / 100 for i in indexes]
+        amounts = [Fraction(net[i] if floating_by_lot is None else net[i] + fees[i]) *
+                   Fraction(movement.value) / 100 for i in indexes]
         for i, value in zip(indexes, distribute_cents(amounts)):
-            redeemed[i] = value
+            redeemed[i] = value - exit_fee[i]
 
     rows = []
     for i, (lot, stake) in enumerate(zip(lots, stakes)):
@@ -101,7 +119,11 @@ def statement(pool, gross, free_cash, movements, *, lots=None):
     report = dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),
                 deposits=str(total_in), withdrawals=str(withdrawn), fee=str(fee), equity=str(ending),
                 lots=rows, subscriptions=incoming, payouts=payouts)
-    if shared:
+    if floating_by_lot is not None:
+        for i, (row, base) in enumerate(zip(rows, bases)):
+            row["realized_base"] = str(realized[i] if stakes and gross else 0)
+            row["fee_base"] = str(base if row["wallet"] != pool.master_id else 0)
+    elif shared:
         for row, base in zip(rows, bases):
             row["fee_base"] = str(base if row["wallet"] != pool.master_id else 0)
         watermarks.closing_basis(report, lots, exits, crystallize=True, previous=previous)

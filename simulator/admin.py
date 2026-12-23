@@ -6597,6 +6597,20 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                 for m in app["models"]:
                     sim_models[m["object_name"].lower()] = m
             elif app["app_label"] == "pamm_config":
+                from .pamm_staff_portal import can_edit
+                if can_edit(request.user):
+                    app["models"].append({
+                        "name": "Crear mi PAMM", "object_name": "PammFundCreate",
+                        "admin_url": reverse("admin:pamm_fund_create"), "add_url": None, "view_only": False,
+                    })
+                    app["models"].append({
+                        "name": "Resumen de fondos", "object_name": "PammAdmissions",
+                        "admin_url": reverse("admin:pamm_admissions"), "add_url": None, "view_only": True,
+                    })
+                    app["models"].append({
+                        "name": "Contratos y reparto", "object_name": "PammContracts",
+                        "admin_url": reverse("admin:pamm_contracts"), "add_url": None, "view_only": False,
+                    })
                 app["models"].append({
                     "name": "Historial de ensayos (pruebas)", "object_name": "PammTrialHistory",
                     "admin_url": reverse("admin:pamm_trial_history"), "add_url": None, "view_only": True,

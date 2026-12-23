@@ -18,8 +18,8 @@ from .terminal_venue import ADAPTER, LEVERAGE, MARKETS, TerminalVenue, opposite
 
 def allowed(user):
     services.local_only()
-    return [p for p in Pool.objects.filter(master__user=user).order_by("name", "pk")
-            if certification.adapter_path(p) == ADAPTER]
+    return [p for p in Pool.objects.filter(master__user=user, retired_at__isnull=True).select_related("offer").order_by("name", "pk")
+            if certification.adapter_path(p) == ADAPTER and (not hasattr(p, "offer") or p.offer.status == "open")]
 
 
 @login_required
@@ -44,14 +44,17 @@ def snapshot(pool):
     def position(f):
         return dict(id=f.pk, sym=f.ticket.symbol, side=f.ticket.side, lots=float(f.ticket.quantity / MARKETS[f.ticket.symbol].contract),
                     book=f.ticket.book, entry=float(f.price), time=int(f.executed_at.timestamp()*1000), sl=None, tp=None, reference=str(f.ticket.key))
+    instruments = ([s.replace("/", "") for s in pool.offer.terms["symbols"]]
+                   if hasattr(pool, "offer") else list(MARKETS))
+    markets = {symbol: MARKETS[symbol] for symbol in instruments}
     quotes = [dict(sym=s, name=m.name, bid=float(m.price("sell", venue.minute)), ask=float(m.price("buy", venue.minute)), badge=s[:3],
                    chg=float((m.price("sell", venue.minute) / m.price("sell", venue.minute-1440) - 1)*100),
                    tape=[float(x) for x in m.marks], spreadUnit=.01 if s == "XAUUSD" else .0001,
                    kind="metal" if s=="XAUUSD" else "forex", digits=-m.bid.as_tuple().exponent, contract=m.contract)
-              for s, m in MARKETS.items()]
+              for s, m in markets.items()]
     history = [dict(position(f.closes), exit=float(f.price), pnl=float(f.realized),
                     time=int(f.executed_at.timestamp()*1000)) for f in reversed(fills) if f.closes_id]
-    return dict(period=pool.next_period, minute=venue.minute, account=dict(id=pool.name, type="PAMM · Pruebas", connected=True, leverage=LEVERAGE,
+    return dict(pool=pool.pk, period=pool.next_period, minute=venue.minute, account=dict(id=pool.name, type="PAMM · Pruebas", connected=True, leverage=LEVERAGE,
                 balance=float(balance), equity=float(equity), margin_used=float(used), free_margin=float(equity-used),
                 margin_level=float(equity*100/used) if used else None),
                 quotes=quotes, positions=[position(f) for f in positions], history=history)
@@ -75,7 +78,9 @@ def data(request, pool_id):
         if payload.get("action") == "close":
             if type(payload.get("id")) is not int:
                 raise ValueError("Selecciona una posición.")
-            f = get_object_or_404(venue.fills(period), pk=payload["id"], closes__isnull=True, rejected=False)
+            from .models import TerminalFill
+            fills = TerminalFill.objects.filter(ticket__pool=pool) if hasattr(pool, "offer") else venue.fills(period)
+            f = get_object_or_404(fills, pk=payload["id"], closes__isnull=True, rejected=False)
             key, symbol, side, units = f.exit_key, f.ticket.symbol, opposite(f.ticket.side), f.ticket.quantity
         elif payload.get("action") == "open":
             key = UUID(str(payload.get("key")))

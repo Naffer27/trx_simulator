@@ -112,8 +112,10 @@ def preview(request, page="explorar"):
     entering_pamm = page == "explorar" and not request.GET
     viewing_atlas = page == "inversion" and request.GET.get("estrategia", "atlas") == "atlas"
     if entering_pamm or viewing_atlas:
-        from .pamm_customer_pilot import account_file
+        from .pamm_customer_pilot import account_file, demo_account
         if account_file(request.user).is_file():
+            if demo_account(request.user).get("scope") == "fondos":
+                return redirect("simulator:pamm_fondos_catalogo")
             return redirect("simulator:pamm_cliente_piloto")
     if page == "ops":
         if not pamm_preview_ops_access(request.user):
@@ -131,10 +133,15 @@ def preview(request, page="explorar"):
 
 @staff_require_2fa
 def _staff_preview(request):
+    from .pamm_staff_portal import config_file
+    if config_file().is_file():
+        return redirect("simulator:pamm_reparto_cierres")
     return _render_preview(request, "ops", request.GET.get("estrategia", "atlas"), set())
 
 
 def _render_preview(request, page, key, master_keys):
+    from .pamm_customer_pilot import catalog_account
+
     catalog = []
     units = sum(stake.units for stake in OPENING)
     for strategy_key, name, initials, market, risk, marks in STRATEGIES:
@@ -151,6 +158,7 @@ def _render_preview(request, page, key, master_keys):
         **selected, "page": page, "active_section": "pamm", "catalog": catalog,
         "catalog_pool": sum(item["close"].pool for item in catalog),
     }
+    context["show_catalog"] = getattr(request, "user", None) is not None and catalog_account(request.user)
     context["master_keys"] = master_keys
     context["master_link_key"] = key if key in master_keys else next(
         (item["key"] for item in catalog if item["key"] in master_keys), None

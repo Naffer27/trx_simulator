@@ -11,6 +11,9 @@ from simulator.pamm_execution import PammReportError, PoolValuation, reconcile_p
 
 
 def adapter_path(pool):
+    if hasattr(pool, "offer"):
+        from .terminal_venue import ADAPTER
+        return ADAPTER
     return getattr(settings, "PAMM_CERTIFICATION_ADAPTERS", {}).get(pool.execution_account)
 
 

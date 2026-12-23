@@ -1,0 +1,43 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}
+{% block content %}{% include "pamm_wallet/ops_nav.html" %}
+<section class="heading">
+  <a href="{% url 'pamm_fee_ledger' pool.pk %}">← Libro de comisiones</a>
+  <h1>Conciliación del cierre {{ period.number }}</h1>
+  <p>{{ pool.name }} · Revisión {{ period.revision }} · USD ficticios · Solo lectura</p>
+</section>
+<section class="card" role="status">
+  <h2>{% if status == 'ok' %}Cierre conciliado{% elif status == 'error' %}Diferencia detectada{% else %}Revisión adicional{% endif %}</h2>
+  <p>{{ reason }}</p>
+</section>
+{% if status == 'ok' %}
+<div class="metrics">
+  <div><span>Apertura</span><strong>{{ report.opening|usd }}</strong></div>
+  <div><span>Valor bruto</span><strong>{{ report.gross|usd }}</strong></div>
+  <div><span>Efectivo libre</span><strong>{{ report.free_cash|usd }}</strong></div>
+  <div><span>Patrimonio final</span><strong>{{ report.equity|usd }}</strong></div>
+</div>
+<section class="card">
+  <h2>Movimientos del cierre</h2>
+  <dl class="details">
+    <dt>Aportes al cierre</dt><dd>{{ report.deposits|usd }}</dd>
+    <dt>Rescates</dt><dd>{{ report.withdrawals|usd }}</dd>
+    <dt>Comisión del gestor</dt><dd>{{ period.fee_entry.amount|default:'0'|usd }}</dd>
+    <dt>Ingreso del bróker</dt><dd>{{ period.broker_fee_entry.amount|default:'0'|usd }}</dd>
+  </dl>
+  <p>El patrimonio final incluye los aportes al cierre y descuenta los rescates y ambas comisiones del valor bruto.</p>
+</section>
+{% if report.investors %}
+<section class="card">
+  <h2>Reparto por participante</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Participante</th><th>Bruto</th><th>Comisión</th><th>Valor final</th></tr></thead>
+    <tbody>{% for key, row in report.investors.items %}
+      <tr><td>{% if key == pool.master_id|stringformat:'s' %}Gestor{% else %}Cartera {{ key }}{% endif %}</td>
+        <td>{{ row.gross|usd }}</td><td>{{ row.fee|usd }}</td><td>{{ row.value|usd }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+<p class="over">El control compara el cierre firmado con el libro interno de pruebas. La conciliación externa queda pendiente.</p>
+{% endblock %}

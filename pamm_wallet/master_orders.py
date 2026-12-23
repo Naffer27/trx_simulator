@@ -35,6 +35,18 @@ def reserve(pool_id, actor, number, key, symbol, side, amount, retry):
                 pool.instructions.filter(pk=ticket.pk, terminalfill__stopoutexecution__isnull=False).exists()):
             raise ValueError("Esta referencia pertenece a otra instrucción.")
         return ticket, False
+    if hasattr(pool, "offer"):
+        from django.utils import timezone
+        from .daily_offers import next_cutoff
+        if next_cutoff(pool) <= timezone.now():
+            from .models import DailyCloseIssue, TerminalFill
+            reducing = (DailyCloseIssue.objects.filter(pool=pool, number=number).exists()
+                        and TerminalFill.objects.filter(ticket__pool=pool, exit_key=key, closes__isnull=True,
+                                                       rejected=False, exit_fill__isnull=True).exists())
+            if not reducing:
+                raise ValueError("El cierre está pendiente. Solo se puede cerrar una posición para liberar margen.")
+        if symbol not in {s.replace("/", "") for s in pool.offer.terms["symbols"]}:
+            raise ValueError("El instrumento no forma parte de la oferta aprobada.")
     if retry:
         raise ValueError("Solo se puede reintentar una instrucción existente.")
     if pool.instructions.filter(period=number, status__in=["unknown", "not_found"]).exists():

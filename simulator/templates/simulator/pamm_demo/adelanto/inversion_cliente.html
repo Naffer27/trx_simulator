@@ -1,61 +1,122 @@
 {% extends "simulator/base_app.html" %}
 {% load pamm_demo %}
-{% block title %}Mi inversión en Atlas FX · Money Broker{% endblock %}
+{% block title %}{{ fund.fund|default:"Mi inversión" }} · Money Brokers{% endblock %}
 {% block page_title %}PAMM{% endblock %}
 {% block extra_styles %}
-.atlas-pane { background:#fafaf8; color:#19191f; border-radius:14px; padding:clamp(16px,3vw,36px); font-family:inherit; }
+{% include "simulator/pamm_demo/adelanto/tema.css.html" %}
+.atlas-pane {
+  container: pamm-investment / inline-size;
+  max-width:1280px; margin-inline:auto; padding:clamp(16px, 2.5vw, 32px);
+  border:1px solid var(--pamm-line); border-radius:12px;
+  color:var(--pamm-ink); background:var(--pamm-page);
+  font:14px/1.5 Inter,system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
 .atlas-pane * { box-sizing:border-box; }
-.atlas-pane h1 { font-size:clamp(1.8rem,4vw,2.6rem); line-height:1.12; margin:.3rem 0 1.15rem; color:#16161c; }
-.atlas-pane h2 { font-size:1.15rem; margin:0 0 .7rem; color:#16161c; }
-.atlas-pane p { margin:.7rem 0; }.atlas-pane .over,.atlas-pane small { color:#53565e; }
-.atlas-pane nav { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:.6rem; margin-bottom:1.4rem; }
-.atlas-pane nav a,.atlas-pane a {color:#785900;text-decoration:underline;}
-.atlas-pane .card,.atlas-pane .metrics>div { color:#19191f; background:white; border:1px solid #e3e3df; border-radius:14px; padding:clamp(16px,2vw,24px); margin-bottom:1rem; }
-.atlas-pane .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); gap:.8rem; }
-.atlas-pane .metrics strong,.atlas-pane .metrics span,.atlas-pane .metrics small {display:block;}
-.atlas-pane .metrics strong { color:#9b7000;font-size:1.6rem;font-variant-numeric:tabular-nums; }
-.atlas-pane .details { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem;margin:.8rem 0; }
-.atlas-pane .details dd { margin:0;text-align:right; }
-.atlas-pane label {display:grid;gap:.35rem;margin:.7rem 0;font-weight:600;}
-.atlas-pane input[type=number] { max-width:100%;width:100%;border:1px solid #797b80;background:#fafaf8;color:#16161c;border-radius:6px;padding:.7rem;font:inherit; }
-.atlas-pane button {background:#efb822;color:#181614;border:0;border-radius:.5rem;padding:.7rem 1rem;margin:.3rem .4rem .15rem 0;font:inherit;font-weight:650;cursor:pointer;}
-.atlas-pane #aporte-billetera,.atlas-pane .rescate { max-width:40rem; }
-.atlas-pane .table-wrap { overflow-x:auto; }.atlas-pane table {width:100%;border-collapse:collapse;text-align:left;}
-.atlas-pane td,.atlas-pane th {padding:.65rem;border-bottom:1px solid #e3e3df;color:inherit;}
-.atlas-pane details { border-bottom:1px solid #e3e3df;padding:.6rem 0; }.atlas-pane summary {cursor:pointer;}
-.atlas-pane :focus-visible {outline:2px solid #936900;outline-offset:2px;}
+.atlas-pane h1,.atlas-pane h2 { color:var(--pamm-ink); margin:0; line-height:1.2; overflow-wrap:anywhere; }
+.atlas-pane h1 { font-size:clamp(25px,3vw,32px); letter-spacing:-.035em; }
+.atlas-pane h2 { font-size:18px; letter-spacing:-.015em; margin-bottom:12px; }
+.atlas-pane p { margin:8px 0; }
+.atlas-pane nav,.atlas-pane .links,.atlas-pane .actions,.atlas-pane .portfolio-head {
+  display:flex; gap:10px 18px; align-items:center; flex-wrap:wrap;
+}
+.atlas-pane nav,.atlas-pane .portfolio-head { justify-content:space-between; }
+.atlas-pane nav { padding-bottom:16px; border-bottom:1px solid var(--pamm-line); color:var(--pamm-muted); font-size:13px; }
+.atlas-pane .portfolio-head { margin-block:24px 16px; }
+.atlas-pane a { color:var(--pamm-link); text-underline-offset:3px; }
+.atlas-pane .over,.atlas-pane small,.atlas-pane .metrics span,.atlas-pane dt { color:var(--pamm-muted); }
+.atlas-pane .over { font-size:13px; margin:0 0 5px; }
+.atlas-pane .card,.atlas-pane .metrics {
+  min-width:0; margin:0 0 20px; background:var(--pamm-card); border:1px solid var(--pamm-line);
+  color:var(--pamm-ink); border-radius:12px; box-shadow:none;
+}
+.atlas-pane .card { display:block; padding:clamp(16px,2vw,24px); }
+.atlas-pane .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:hidden; }
+.atlas-pane .metrics > div { padding:16px clamp(10px,1.5vw,20px); border-inline-start:1px solid var(--pamm-line); }
+.atlas-pane .metrics > div:first-child { border:0; }
+.atlas-pane .metrics :is(strong,small,span) { display:block; }
+.atlas-pane .metrics span { font-size:12px; }
+.atlas-pane .metrics strong { color:var(--pamm-ink); margin:4px 0; line-height:1.25; font-size:clamp(18px,2vw,24px); overflow-wrap:anywhere; }
+.atlas-pane .portfolio-pair { display:grid; gap:0 24px; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); align-items:start; }
+.atlas-pane .portfolio-pair > :only-child { grid-column:1 / -1; }
+.atlas-pane .details { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:8px 16px; margin:12px 0; }
+.atlas-pane .details dd { margin:0; font-weight:600; text-align:end; overflow-wrap:anywhere; }
+.atlas-pane label { display:grid; gap:6px; margin:12px 0; color:var(--pamm-muted); }
+.atlas-pane input[type=number] { width:100%; min-width:0; padding:10px 12px; font:inherit; color:var(--pamm-ink); background:var(--pamm-field); border:1px solid var(--pamm-field-line); border-radius:8px; }
+.atlas-pane :is(button,a.invest) { display:inline-flex; align-items:center; min-height:42px; padding:9px 16px; font:600 14px/1.4 Inter,system-ui,sans-serif; border:0; border-radius:8px; background:var(--pamm-action); color:var(--pamm-on-action); text-decoration:none; cursor:pointer; }
+.atlas-pane button { margin:4px 8px 4px 0; }
+.atlas-pane :is(button:enabled,a.invest):hover { background:var(--pamm-action-hover); }
+.atlas-pane button:disabled { background:var(--pamm-field); color:var(--pamm-muted); cursor:default; }
+.atlas-pane #aporte-billetera,.atlas-pane .rescate { scroll-margin-top:6rem; }
+.atlas-pane .pause,.atlas-pane [role=status],.atlas-pane [role=alert] { padding:10px 14px; border-radius:8px; }
+.atlas-pane .pause { background:var(--pamm-warning-bg); color:var(--pamm-warning); }
+.atlas-pane [role=status] { background:var(--pamm-tint); color:var(--pamm-link); }
+.atlas-pane [role=alert] { background:var(--pamm-negative-bg); color:var(--pamm-negative); }
+.atlas-pane .table-wrap { overflow-x:auto; }
+.atlas-pane table { width:100%; border-collapse:collapse; text-align:start; }
+.atlas-pane td,.atlas-pane th { padding:10px 12px; border-bottom:1px solid var(--pamm-line); text-align:start; color:var(--pamm-ink); }
+.atlas-pane thead th { background:var(--pamm-well); color:var(--pamm-muted); font-size:11px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; }
+.atlas-pane details { border-bottom:1px solid var(--pamm-line); padding:10px 0; }
+.atlas-pane summary { cursor:pointer; }
+.atlas-pane :focus-visible { outline:2px solid var(--pamm-link); outline-offset:2px; }
+@container pamm-investment (max-width:760px) {
+  .atlas-pane .portfolio-pair { grid-template-columns:1fr; }
+  .atlas-pane .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .atlas-pane .metrics > div:nth-child(odd) { border-inline-start:0; }
+  .atlas-pane .metrics > div:nth-child(n+3) { border-top:1px solid var(--pamm-line); }
+}
 {% endblock %}
 {% block content %}
 <article class="atlas-pane" aria-label="Mi inversión">
-<nav aria-label="PAMM"><span>Mi inversión · Demo privada · USD ficticios{% if fund %} · {{ fund.investor }}{% endif %}</span><a href="{% url 'simulator:pamm_adelanto' %}?vista=estrategias">Explorar estrategias</a></nav>
+<nav aria-label="PAMM"><span>Mi inversión · Demo privada · USD ficticios{% if fund %} · {{ fund.investor }}{% endif %}</span><div class="links">
+{% if listing and show_atlas %}<a href="{% url 'simulator:pamm_cliente_piloto' %}">Mi inversión en Atlas FX</a>{% endif %}
+<a href="{% url 'simulator:pamm_adelanto' %}?vista=estrategias">Explorar estrategias</a>
+{% if listing.offer_visible %}<a href="{% url 'simulator:pamm_fondo_crear' %}?tab=closes">Mis cierres diarios</a>{% endif %}
+{% if listing.own %}<a href="{% url 'simulator:pamm_fondo_clientes' listing.id %}">Mis clientes y solicitudes</a>{% endif %}
+{% if show_catalog %}<a href="{% url 'simulator:pamm_fondos_catalogo' %}">Explorar fondos</a> <a href="{% url 'simulator:pamm_fondo_crear' %}">Crear mi fondo</a>{% endif %}
+</div></nav>
 {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if error and not fund or error and request.POST.action != "review" and request.POST.action != "confirm" %}<p role="alert">{{ error }}</p>{% endif %}
 {% if fund %}
-<header><p class="over">Período {{ fund.period }} · Liquidez A-Book pendiente en el ensayo</p><h1>{{ fund.fund }}</h1></header>
+<div class="portfolio-head"><header><p class="over">Período {{ fund.period }} · {% if listing.offer_visible %}Cuenta PAMM de prueba{% else %}Liquidez A-Book pendiente en el ensayo{% endif %}</p><h1>{{ fund.fund }}</h1></header>
+<div class="actions">
+  <a class="invest" href="#aporte-billetera">Invertir en {% if listing %}{{ listing.name }}{% else %}Atlas FX{% endif %}</a>
+  {% if not fund.can_subscribe %}<small>Aportes en pausa · Período {{ fund.period }}</small>{% endif %}
+  <a href="#rescate">Solicitar un rescate</a>
+</div></div>
 <div class="metrics">
-  <div><span>Participación individual</span><strong>{% if fund.share != None %}{{ fund.share|pamm_number }} %{% elif fund.last %}Sin unidades en el fondo{% else %}Pendiente del primer cierre{% endif %}</strong>{% if fund.last %}<small>Del fondo al último cierre firmado · Período {{ fund.last }}</small>{% endif %}</div>
+  <div><span>Participación individual</span><strong>{% if fund.share != None %}{{ fund.share|pamm_number }} %{% elif fund.last %}Sin unidades en el fondo{% else %}Pendiente del primer cierre{% endif %}</strong>{% if listing.offer_visible %}<small>Participación actual del fondo</small>{% elif fund.last %}<small>Del fondo al último cierre firmado · Período {{ fund.last }}</small>{% endif %}</div>
   <div><span>Billetera disponible</span><strong>{{ fund.balance|usd }}</strong></div>
-  <div><span>{% if fund.posted %}Capital invertido con los aportes confirmados{% else %}Valor invertido al último cierre{% endif %}</span><strong>{{ fund.value|usd }}</strong></div>
-  <div><span>{% if fund.posted %}Unidades actuales{% else %}Unidades al último cierre{% endif %}</span><strong>{{ fund.units|pamm_number:6 }}</strong></div>
+  <div><span>{% if listing.offer_visible %}Valor actual de mi inversión{% elif fund.posted %}Capital invertido con los aportes confirmados{% else %}Valor invertido al último cierre{% endif %}</span><strong>{{ fund.value|usd }}</strong></div>
+  <div><span>{% if listing.offer_visible or fund.posted %}Unidades actuales{% else %}Unidades al último cierre{% endif %}</span><strong>{{ fund.units|pamm_number:6 }}</strong></div>
 </div>
-<section class="card" id="aporte-billetera">
-  <h2>{% if review %}Revisar aporte a Atlas FX{% else %}Invertir desde mi billetera{% endif %}</h2>
-  <dl class="details"><dt>Billetera disponible</dt><dd>{{ fund.balance|usd }}</dd><dt>Tarifa de éxito para este aporte</dt><dd>{% if review %}{{ review.rate|pamm_number }}{% else %}{{ fund.rate|pamm_number }}{% endif %} %</dd>
+<div class="portfolio-pair">{% if listing %}<section class="card"><h2>Condiciones del fondo</h2><p>{{ listing.description }}</p><dl class="details">
+{% if listing.offer_visible %}<dt>Instrumentos y riesgo</dt><dd>{{ listing.offer_terms.symbols|join:", " }} · {{ listing.offer_terms.risk }}</dd><dt>Corte diario</dt><dd>5:00 p. m. (Nueva York)</dd><dt>Rescate</dt><dd>{% if listing.offer_terms.redemption == 'request' %}Con solicitud previa · segundo corte posterior{% else %}Al cierre del día{% endif %}</dd>{% endif %}
+<dt>Gestor</dt><dd>{{ listing.manager }}</dd><dt>Aporte mínimo</dt><dd>{{ listing.minimum|usd }}</dd><dt>Rescate mínimo al cierre</dt><dd>{{ listing.redemption|pamm_number }} %</dd></dl></section>{% endif %}
+<section class="card" id="aporte-billetera" tabindex="-1">
+  <h2>{% if review %}Revisar aporte a {{ fund.fund }}{% else %}Invertir desde mi billetera{% endif %}</h2>
+  {% if error and request.POST.action == "review" or error and request.POST.action == "confirm" %}<p role="alert">{{ error }}</p>{% endif %}
+  <dl class="details"><dt>Fondo</dt><dd>{{ fund.fund }}</dd><dt>Billetera disponible</dt><dd>{{ fund.balance|usd }}</dd><dt>Tarifa de éxito para este aporte</dt><dd>{% if review %}{{ review.rate|pamm_number }}{% else %}{{ fund.rate|pamm_number }}{% endif %} %</dd>
   {% if review %}<dt>Importe a invertir</dt><dd>{{ review.amount|usd }}</dd><dt>Disponible al confirmar</dt><dd>{{ review.remaining|usd }}</dd>{% endif %}</dl>
   <p>La tarifa se aplica a la ganancia que supere {% if fund.unique_peak %}tu máximo en {{ fund.fund }}{% else %}el máximo de este aporte{% endif %}.</p>
-  {% if fund.can_subscribe and fund.balance != "0.00" %}
+  {% if listing %}<p>Aporte mínimo por operación: {{ listing.minimum|usd }}.</p>{% endif %}
+  {% if fund.can_subscribe and sufficient_balance %}
   <p>{% if fund.immediate %}El aporte se incorpora al confirmarlo.{% else %}Al confirmar, el importe queda reservado hasta el cierre del período {{ fund.period }}{% if fund.period_deadline %} ({{ fund.period_deadline }}){% endif %}.{% endif %}</p>
-  <form method="post">{% csrf_token %}
-  {% if review %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="review" value="{{ signature }}"><button>Confirmar aporte ficticio</button><a href="{% url 'simulator:pamm_cliente_piloto' %}">Volver sin confirmar</a>
+  <form method="post" action="#aporte-billetera">{% csrf_token %}
+  {% if review %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="review" value="{{ signature }}"><button>Confirmar aporte ficticio</button><a href="{{ request.path }}#aporte-billetera">Volver sin confirmar</a>
   {% else %}<input type="hidden" name="action" value="review"><input type="hidden" name="key" value="{{ form_key }}">
-  <label>Importe a invertir en USD ficticios<input type="number" name="value" min="0.01" max="{{ fund.balance }}" step="0.01" required></label><button>Revisar aporte</button>{% endif %}
-  </form>{% else %}<p>Los aportes requieren saldo disponible y un período abierto.</p>{% endif %}
-</section>
+  <label>Importe a invertir en USD ficticios<input type="number" name="value" min="{{ listing.minimum|default:'0.01' }}" max="{{ fund.balance }}" step="0.01" required></label><button>Revisar aporte</button>{% endif %}
+  </form>
+  {% else %}
+  <p class="pause" id="aporte-estado">{% if not fund.can_subscribe and not fund.can_redeem %}El cierre del período {{ fund.period }} está en revisión. Podrás revisar un aporte cuando se abra el siguiente período y el fondo acepte aportes.{% elif not fund.can_subscribe %}El fondo tiene pausados los aportes del período {{ fund.period }}.{% elif listing %}Tu saldo disponible es inferior al aporte mínimo de {{ listing.minimum|usd }}.{% else %}Necesitas saldo disponible en tu billetera de prueba para aportar.{% endif %}</p>
+  <label>Importe a invertir en USD ficticios<input type="number" disabled aria-describedby="aporte-estado"></label>
+  <button type="button" disabled aria-describedby="aporte-estado">Revisar aporte</button>
+  {% endif %}
+</section></div>
 {% if fund.posted %}<p>Aportes incorporados en este período: {{ fund.posted|usd }}</p>{% endif %}
 <section class="card"><h2>Mi máximo en {{ fund.fund }}</h2><dl class="details"><dt>{% if fund.unique_peak %}Máximo único por inversor{% else %}Máximo de mis aportes{% endif %}</dt><dd>{{ fund.peak|usd }}</dd>
 {% if fund.recovery != None %}<dt>Falta por recuperar al último cierre</dt><dd>{{ fund.recovery|usd }}</dd>{% endif %}</dl></section>
 {% for n,delta,share,capital in fund.practice %}<section class="card"><h2>Mi resultado de OANDA · período {{ n }}</h2><p>Participación en la operación: {{ share }} %</p><p>Resultado del período: {{ delta }} USD</p><p>Capital bruto: {{ capital|usd }}</p></section>{% endfor %}
-<section class="card"><h2>Mis comisiones por cierre</h2>
+<div class="portfolio-pair"><section class="card"><h2>Mis comisiones por cierre</h2>
 {% for r in fund.receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ r.period }} · Comisión {{ r.fee|usd }}</summary>
 <dl class="details"><dt>Valor bruto antes de movimientos</dt><dd>{{ r.gross|usd }}</dd><dt>Máximo al inicio</dt><dd>{{ r.opening_peak|usd }}</dd>
 <dt>Comisión cobrada</dt><dd>{{ r.fee|usd }}</dd><dt>Capital al cierre tras movimientos</dt><dd>{{ r.value|usd }}</dd>
@@ -63,14 +124,14 @@
 <dt>Máximo al cierre</dt><dd>{{ r.peak|usd }}</dd></dl>
 {% if r.parts %}<div class="table-wrap"><table><thead><tr><th>Tarifa aceptada</th><th>Ganancia sujeta a comisión</th><th>Comisión del tramo</th></tr></thead><tbody>{% for part in r.parts %}<tr><td>{{ part.rate|pamm_number }} %</td><td>{{ part.base|usd }}</td><td>{{ part.fee|usd }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </details>{% empty %}<p>Pendiente del primer cierre.</p>{% endfor %}</section>
-<section class="card rescate"><h2>Solicitar un rescate</h2>
-{% if fund.deadline %}<p>Tu próximo rescate corresponde al período {{ fund.receiving }} si llega antes del {{ fund.deadline }}. Después pasa al siguiente. El abono requiere dos firmas y efectivo disponible.</p>{% endif %}
+<section class="card rescate" id="rescate" tabindex="-1"><h2>Solicitar un rescate</h2>
+{% if fund.deadline %}<p>Tu próximo rescate corresponde al período {{ fund.receiving }} si llega antes del {{ fund.deadline }}. Después pasa al siguiente. {% if listing.offer_visible %}El rescate se abona en el cierre correspondiente si hay efectivo disponible.{% else %}El abono requiere dos firmas y efectivo disponible.{% endif %}</p>{% endif %}
 {% if fund.can_redeem %}
 <p>{% if fund.redemption_mode == 'request' %}Al aceptar se fija el precio con el extracto del proveedor. La solicitud es definitiva y se paga al cierre si hay efectivo suficiente y dos firmas.{% else %}El rescate se calcula con el valor de tus unidades al cierre del período.{% endif %} Usa 100 para salir por completo.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="redeem"><input type="hidden" name="key" value="{{ redemption_key }}"><input type="hidden" name="period" value="{{ fund.period }}"><input type="hidden" name="redemption_mode" value="{{ fund.redemption_mode }}">
 <label>Porcentaje a rescatar<input name="value" type="number" min=".01" max="100" step=".01" required></label><button>Registrar solicitud</button></form>
 {% else %}<p>Las solicitudes del período están en revisión hasta la segunda firma.</p>{% endif %}</section>
-<section class="card"><h2>Mis solicitudes</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Movimiento</th><th>Valor</th><th>Tarifa o precio aceptado</th><th>Estado</th></tr></thead>
+</div><section class="card"><h2>Mis solicitudes</h2><div class="table-wrap"><table><thead><tr><th>Período</th><th>Movimiento</th><th>Valor</th><th>Tarifa o precio aceptado</th><th>Estado</th></tr></thead>
 <tbody>{% for m in fund.movements %}<tr><td>{{ m.period }}{% if m.cutoff %}<br><small>Recibido {{ m.accepted }}<br>Corte {{ m.cutoff }}</small>{% endif %}</td><td>{% if m.kind == "rescate" %}Rescate en %{% else %}Aporte en USD{% endif %}</td>
 <td>{{ m.value|pamm_number }}</td><td>{% if m.kind == "aporte" %}{{ m.rate|pamm_number }} %{% elif m.quote %}Neto fijado {{ m.quote|usd }} · {{ m.accepted }}{% else %}Al cierre{% endif %}</td><td>{{ m.status }}
 {% if m.cancel %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="movement" value="{{ m.id }}"><button>Cancelar solicitud</button></form>{% endif %}</td></tr>

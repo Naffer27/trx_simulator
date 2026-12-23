@@ -2,7 +2,6 @@
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.parse import urlencode
 
-from django import forms
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Prefetch, Subquery
@@ -11,21 +10,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from simulator.models import PammSuccessFee, Wallet
-from .fee_settings import ContractForm
+from simulator.pamm_contract_forms import ClientRateForm, TraderShareForm, RateForm
 from .models import ClientFeeRule, Period, Pool
 from .settlement import current_contract
 from .services import local_only
-
-
-class ClientRateForm(forms.Form):
-    previous = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    percent = forms.DecimalField(label="Tarifa particular (%)", required=False, min_value=0,
-                                 max_value=100, max_digits=5, decimal_places=2,
-                                 help_text="Deja el campo vacío para usar la tarifa general en los nuevos aportes.")
-
-
-class TraderShareForm(ContractForm):
-    from_period = forms.IntegerField(label="Desde el período", min_value=1)
 
 
 def selection(request, field):
@@ -75,16 +63,30 @@ def comparison_rows(selected_pool, selected_client):
 
 
 @require_http_methods(["GET", "POST"])
-@transaction.atomic
 def profit_sharing(request, *, admin_site):
     local_only()
     if not admin_site.has_permission(request):
         raise PermissionDenied
+    def display(context):
+        request.current_app = admin_site.name
+        return render(request, "pamm_wallet/admin_profit_sharing.html",
+                      {**admin_site.each_context(request), **context, "title": "Contratos y reparto"},
+                      status=400 if request.method == "POST" else 200)
+    return editor(request, request.user, display)
+
+
+@transaction.atomic
+def editor(request, author, display):
+    local_only()
     traders = Wallet.objects.filter(pool__isnull=False).select_related("user").distinct().order_by("user__username")
     trader_id = selection(request, "trader")
+    pool_id = selection(request, "cuenta")
+    if request.method == "GET" and pool_id is not None and trader_id is None:
+        fund = get_object_or_404(Pool.objects.only("master_id"), pk=pool_id)
+        query = urlencode({"trader": fund.master_id, "cuenta": fund.pk})
+        return redirect(f"{request.path}?{query}")
     trader = get_object_or_404(traders, pk=trader_id) if trader_id is not None else None
     accounts = Pool.objects.filter(master=trader).order_by("name", "execution_account")
-    pool_id = selection(request, "cuenta")
     pool = get_object_or_404(accounts.select_for_update(), pk=pool_id) if pool_id is not None else None
     clients = pool.members.exclude(pk=pool.master_id).select_related("user").order_by("user__username") if pool else Wallet.objects.none()
     client_id = selection(request, "cliente") if request.GET.get("cliente") != "" else None
@@ -98,7 +100,7 @@ def profit_sharing(request, *, admin_site):
                 return redirect(f"{request.path}?{query}")
     ctx = dict(traders=traders, trader=trader, accounts=accounts, pool=pool, clients=clients, client=client)
     action = request.POST.get("action")
-    if request.method == "POST" and (not pool or action not in ("cliente", "contrato") or (action == "cliente" and not client)):
+    if request.method == "POST" and (not pool or action not in ("cliente", "contrato", "tarifa") or (action == "cliente" and not client)):
         raise Http404
     if pool:
         first_open = pool.next_period + int(pool.periods.filter(number=pool.next_period).exists())
@@ -118,10 +120,25 @@ def profit_sharing(request, *, admin_site):
                 contract_form.add_error(None, "El contrato o el período cambió. Actualiza antes de guardar.")
             else:
                 pool.master_contracts.create(master=trader, share_percent=data["percent"], reference=data["reference"],
-                                             from_period=data["from_period"], author=request.user)
+                                             from_period=data["from_period"], author=author)
                 return redirect(request.get_full_path())
-        ctx.update(contract_form=contract_form, contracts=contracts[:20], first_open=first_open,
-                   public_rate=PammSuccessFee.percent_for(PammSuccessFee.current(pool.fee_strategy)))
+        public = PammSuccessFee.current(pool.fee_strategy)
+        rate_form = RateForm(request.POST if action == "tarifa" else None, prefix="public",
+                             initial={"previous": public.pk if public else 0,
+                                      "percent": PammSuccessFee.percent_for(public)})
+        if action == "tarifa":
+            if client:
+                raise Http404
+            if rate_form.is_valid():
+                data = rate_form.cleaned_data
+                if data["previous"] != rate_form.initial["previous"]:
+                    rate_form.add_error(None, "La tarifa general cambió. Actualiza antes de guardar.")
+                else:
+                    if data["percent"] != rate_form.initial["percent"]:
+                        PammSuccessFee.objects.create(strategy=pool.fee_strategy, percent=data["percent"], author=author)
+                    return redirect(request.get_full_path())
+        ctx.update(rate_form=rate_form, contract_form=contract_form, contracts=contracts[:20], first_open=first_open,
+                   public_rate=rate_form.initial["percent"])
     if client:
         history = pool.client_fees.filter(wallet=client).select_related("author").order_by("-pk")
         latest_rate = history.first()
@@ -133,12 +150,9 @@ def profit_sharing(request, *, admin_site):
                 form.add_error(None, "La tarifa del cliente cambió. Actualiza antes de guardar.")
             else:
                 if data["percent"] != initial["percent"]:
-                    pool.client_fees.create(wallet=client, percent=data["percent"], author=request.user)
+                    pool.client_fees.create(wallet=client, percent=data["percent"], author=author)
                 return redirect(request.get_full_path())
         ctx.update(client_form=form, history=history[:20])
     rows = comparison_rows(pool, client)
     ctx.update(rows=rows, preview=next((row for row in rows if row["selected"]), None))
-    request.current_app = admin_site.name
-    return render(request, "pamm_wallet/admin_profit_sharing.html",
-                  {**admin_site.each_context(request), **ctx, "title": "Contratos y reparto"},
-                  status=400 if request.method == "POST" else 200)
+    return display(ctx)

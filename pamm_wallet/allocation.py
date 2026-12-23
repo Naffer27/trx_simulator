@@ -4,7 +4,7 @@ from fractions import Fraction as F
 from django.db import transaction
 
 from simulator.pamm_demo import OPENING_NAV
-from simulator.wallet_ledger import reconcile_wallet
+from .control.ledger import reconcile_wallet
 from .oanda_practice import ADAPTER
 from .models import PracticeOpening, PracticeRule, TreasuryStatement
 

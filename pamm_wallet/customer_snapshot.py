@@ -14,7 +14,7 @@ def investor_movement(m, ctx):
     if m.cancelled:
         status = "Cancelada"
     elif m.settled:
-        status = "Liquidada"
+        status = "Invertido" if m.kind == "aporte" and hasattr(ctx["pool"], "offer") else "Liquidada"
     elif closed:
         status = "En revisión"
     elif m.redemption_quote:

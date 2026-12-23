@@ -3,7 +3,7 @@ from collections import defaultdict
 from decimal import Decimal
 from fractions import Fraction
 
-from simulator.wallet_ledger import reconcile_wallet
+from .control.ledger import reconcile_wallet
 from .allocation import cents, check, exact_display
 from .models import PracticeRule
 

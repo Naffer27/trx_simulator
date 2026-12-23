@@ -1,0 +1,29 @@
+{% extends "simulator/base_app.html" %}{% load pamm_demo %}
+{% block title %}Mis clientes · {{ fund.name }}{% endblock %}{% block page_title %}PAMM{% endblock %}
+{% block extra_styles %}{% include "simulator/pamm_demo/adelanto/diseno_pamm.css.html" %}{% endblock %}
+{% block content %}
+<section class="pd" lang="es" aria-labelledby="manager-title">
+  <header class="pd-top"><nav class="pd-nav" aria-label="PAMM"><a href="{% url 'simulator:pamm_fondos_catalogo' %}">Explorar fondos</a><a href="{% url 'simulator:pamm_account_detail' fund.id %}">Detalle de la cuenta</a><span aria-current="page">Mis clientes</span><a href="{% url 'simulator:pamm_fondo_inversion' fund.id %}">Mi participación</a></nav><span class="pd-demo">USD ficticios</span></header>
+  <div class="pd-body">
+    <header class="pd-head"><h1 id="manager-title">{{ fund.name }}</h1><p class="pd-muted">Panel del gestor · {{ fund.manager }}</p></header>
+    {% for message in messages %}<p class="pd-notice" role="status">{{ message }}</p>{% endfor %}{% if error %}<p class="pd-notice" role="alert">{{ error }}</p>{% endif %}
+    <div class="pd-grid">
+      <div class="pd-stack">
+        {% include "simulator/pamm_demo/adelanto/admission_rows.html" %}
+        <section class="card pd-retire" aria-labelledby="retire-title"><h2 id="retire-title">Eliminar fondo</h2>
+          {% if blockers %}<p>Antes de eliminarlo</p><ul>{% for reason in blockers %}<li>{{ reason }}</li>{% endfor %}</ul>
+          {% else %}<details><summary class="pd-button pd-danger">Eliminar mi fondo</summary>
+          <p>¿Eliminar «{{ fund.name }}» del catálogo? Se conservará el historial.</p>
+          <form method="post">{% csrf_token %}<input type="hidden" name="action" value="retire"><button class="pd-danger" type="submit" name="confirm" value="{{ fund.id }}">Confirmar eliminación de {{ fund.name }}</button></form></details>{% endif %}
+        </section>
+      </div>
+      <aside class="card"><h2>Ficha del fondo</h2><div class="pd-preview">
+        <h3>{{ fund.name }}</h3><p class="pd-muted">{{ listing.description }}</p>
+        <dl><div><dt>Aporte mínimo</dt><dd>{{ listing.minimum|usd }}</dd></div><div><dt>Rescate mínimo</dt><dd>{{ listing.redemption|pamm_number }} %</dd></div>
+        <div><dt>Acceso</dt><dd>{% if listing.approval_required %}Con aprobación{% else %}Abierto{% endif %}</dd></div>
+        <div><dt>Clientes con acceso</dt><dd>{{ fund.clients|length }}</dd></div></dl>
+      </div></aside>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -20,7 +20,7 @@ def cutoff(rules, number):
     rule = rule_for(rules, number)
     if rule is None:
         return None
-    day = rule.first_date + timedelta(weeks=number - rule.from_period)
+    day = rule.first_date + timedelta(days=getattr(rule, "interval_days", 7) * (number - rule.from_period))
     return utc_cutoff(day, rule.local_time, rule.zone_name)
 
 
@@ -58,6 +58,8 @@ def configure(pool_id, author, *, weekday, local_time, zone_name, previous):
     pool = locked_pool(pool_id)
     if not ops(author) or not is_owner_root(author):
         raise PermissionDenied
+    if hasattr(pool, "offer"):
+        raise ValueError("Este fondo tiene cierre diario según su oferta aprobada.")
     rules = rules_for(pool)
     latest = rules[0] if rules else None
     if previous != (latest.pk if latest else 0):

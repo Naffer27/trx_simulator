@@ -1,0 +1,9 @@
+{% extends "pamm_wallet/base.html" %}
+{% block content %}
+<div class="heading"><h1>Crear mi fondo</h1><p>Al publicarlo, los inversores del ensayo podrán encontrarlo y aportar desde su billetera.</p></div>
+<section class="card"><form method="post">{% csrf_token %}
+{{ form.non_field_errors }}{{ form.reference }}{{ form.reference.errors }}
+{% for field in form.visible_fields %}<label for="{{ field.id_for_label }}">{{ field.label }}{{ field }}</label>{{ field.errors }}{% endfor %}
+<p>La comisión se calcula sobre la ganancia que supere el máximo individual de cada inversor. Los aportes y rescates se liquidan al cierre.</p>
+<button class="button">Publicar fondo</button></form></section>
+{% endblock %}

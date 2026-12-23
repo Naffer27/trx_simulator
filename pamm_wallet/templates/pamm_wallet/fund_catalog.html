@@ -1,0 +1,19 @@
+{% extends "pamm_wallet/base.html" %}{% load pamm_demo %}
+{% block content %}
+<div class="heading"><h1>Explorar fondos</h1><p>Billetera disponible · {{ wallet.available_balance|usd }}</p></div>
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% for item in listings %}<article class="card">
+<h2>{{ item.pool.name }}</h2><p>Gestionado por {{ item.pool.master.user.username }}</p>
+<p>{{ item.description }}</p>
+<dl class="details"><dt>Comisión sobre ganancias nuevas por encima de tu máximo</dt><dd>{{ item.fee|pamm_number }} %</dd>
+<dt>Aporte mínimo</dt><dd>{{ item.minimum|usd }}</dd>
+<dt>Rescate mínimo al cierre</dt><dd>{{ item.redemption_minimum|pamm_number }} %</dd></dl>
+{% if item.pool.master_id == wallet.pk %}<a class="button" href="{% url 'master' item.pool_id %}">Gestionar mi fondo</a> · <a href="{% url 'fund_manager_clients' item.pool_id %}">Mis clientes y solicitudes</a>
+{% elif item.joined %}<a class="button" href="{% url 'inversion' item.pool_id %}#aporte-billetera">Invertir en {{ item.pool.name }}</a>
+<details><summary>Salir del fondo</summary><p>Podrás salir cuando tus unidades estén a cero y tus movimientos se hayan liquidado.</p>
+<form method="post" action="{% url 'fund_join' item.pool_id %}">{% csrf_token %}<input type="hidden" name="action" value="leave"><input type="hidden" name="membership" value="{{ item.membership }}">
+<button type="submit" class="fund-action alt">Confirmar mi salida</button></form></details>
+{% elif item.admission.status == "pending" %}<p>Solicitud pendiente de aprobación</p>
+{% elif item.accepting %}{% if item.admission.status == "rejected" %}<p>Solicitud rechazada</p>{% endif %}<form method="post" action="{% url 'fund_join' item.pool_id %}">{% csrf_token %}<button class="button">{% if item.approval_required %}Solicitar acceso{% else %}Invertir desde mi billetera{% endif %}</button><input type="hidden" name="attempt" value="{{ item.admission.attempt|default:0 }}"></form>
+{% else %}<p>Aportes pausados</p>{% endif %}</article>
+{% empty %}<p>Todavía no hay fondos publicados.</p>{% endfor %}{% endblock %}

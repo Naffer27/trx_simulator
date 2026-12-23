@@ -267,13 +267,14 @@ class InvestorWatermarkTests(TestCase):
 from . import test_redemption_pricing as pricing_tests
 
 
-@override_settings(PAMM_INVESTOR_HWM_STRATEGIES=("pool-1",))
 class FixedQuoteInvestorMarkTests(pricing_tests.GoldPortalCase):
     config = pricing_tests.RedemptionPricingTests.config
     mark = pricing_tests.RedemptionPricingTests.mark
     redeem = pricing_tests.RedemptionPricingTests.redeem
 
     def test_signed_receipt_includes_fixed_redemption_and_only_the_retained_peak(self):
+        # PostgreSQL does not rewind sequences on a test rollback.
+        self.enterContext(override_settings(PAMM_INVESTOR_HWM_STRATEGIES=(self.pool.fee_strategy,)))
         self.config("request")
         self.mark(2200,"oro-ensayo")
         self.redeem("request")

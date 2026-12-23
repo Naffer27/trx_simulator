@@ -4,7 +4,8 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from simulator.models import OpsAdminProfile, OwnerRoot, WalletTransaction
-from simulator.wallet_ledger import credit_wallet, get_or_create_wallet, reconcile_wallet
+from simulator.wallet_ledger import credit_wallet, get_or_create_wallet
+from .control.ledger import reconcile_wallet
 from . import services
 from .models import Pool
 from .venue_rehearsal import rehearse

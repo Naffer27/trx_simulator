@@ -6,6 +6,8 @@ from .crm_views import crm_metrics_view
 from .ops_account_view import ops_account_detail_view
 from .trader_analysis_view import trader_analysis_view
 from . import pamm_customer_pilot
+from . import pamm_staff_portal
+from . import pamm_catalog_web
 from . import investor_review_views, pamm_demo_views, pamm_owner_trials
 from .market_session_stats import market_session_stats
 from .login_2fa import login_2fa_view
@@ -126,13 +128,29 @@ app_name = 'simulator'
 
 from .observer_quotes import observer_quotes
 
+from . import pamm_account_detail, pamm_offer_web
+
 urlpatterns = [
+    path("home/mi-pamm/", pamm_account_detail.owner, name="pamm_manager_dashboard"),
+    path("home/mi-pamm/<int:pk>/", pamm_account_detail.owner),
+    path("pamm/adelanto/fondos/<int:pk>/detalle/", pamm_account_detail.owner, name="pamm_account_detail"),
+    path("home/pamm/accesos/", pamm_offer_web.home_charts, name="pamm_home_charts"),
+    path("pamm/adelanto/oferta/<uuid:ref>/mb-charts/", pamm_offer_web.charts, name="pamm_offer_charts"),
+    path("pamm/adelanto/oferta/<uuid:ref>/mb-charts/datos/", pamm_offer_web.charts, {"data": True}, name="pamm_offer_chart_data"),
+    path("pamm/adelanto/mb-charts/grafico.js", pamm_offer_web.charts_asset, {"asset": "library"}, name="pamm_chart_library"),
+    path("pamm/adelanto/mb-charts/terminal.js", pamm_offer_web.charts_asset, {"asset": "adapter"}, name="pamm_chart_adapter"),
+    path("pamm/adelanto/oferta/<uuid:key>/", pamm_offer_web.invite, name="pamm_offer_invite"),
     path("pamm/adelanto/", pamm_demo_views.preview, name="pamm_adelanto"),
+    path("pamm/adelanto/fondos/", pamm_catalog_web.catalog, name="pamm_fondos_catalogo"),
+    path("pamm/adelanto/fondos/<int:manager_id>/clientes/", pamm_catalog_web.catalog, name="pamm_fondo_clientes"),
+    path("pamm/adelanto/fondos/crear/", pamm_offer_web.edit, name="pamm_fondo_crear"),
+    path("pamm/adelanto/fondos/<int:pool_id>/", pamm_customer_pilot.investment, name="pamm_fondo_inversion"),
     path("pamm/adelanto/inversion/atlas/", pamm_customer_pilot.investment, name="pamm_cliente_piloto"),
     path("pamm/adelanto/inversion/", pamm_demo_views.preview, {"page": "inversion"}, name="pamm_adelanto_inversion"),
     path("pamm/adelanto/master/", pamm_demo_views.preview, {"page": "master"}, name="pamm_adelanto_master"),
     path("pamm/adelanto/ops/", pamm_demo_views.preview, {"page": "ops"}, name="pamm_adelanto_ops_legacy"),
     path("staff/ops/pamm/ensayos/", pamm_owner_trials.owner_trials, name="pamm_ensayos_titular"),
+    path("staff/ops/pamm/reparto/", pamm_staff_portal.reports, name="pamm_reparto_cierres"),
     path("staff/ops/pamm/adelanto/", pamm_demo_views.preview, {"page": "ops"}, name="pamm_adelanto_ops"),
     path("pamm/", pamm_demo_views.customer_screen, {"page": "explorar"}, name="pamm_explorar"),
     path("pamm/inversion/", pamm_demo_views.customer_screen, {"page": "inversion"}, name="pamm_inversion"),

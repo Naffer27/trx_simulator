@@ -1,0 +1,16 @@
+{% extends "pamm_wallet/base.html" %}
+{% block content %}
+<p><a href="{% url 'master' fund.id %}">Volver a mi fondo</a></p>
+<h1>{{ fund.name }} · Mis clientes</h1>
+{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% include "pamm_wallet/admission_rows.html" with editable=True %}
+<section class="card" aria-labelledby="retire-title">
+<h2 id="retire-title">Eliminar fondo</h2>
+{% if blockers %}<p>Antes de eliminarlo</p><ul>{% for reason in blockers %}<li>{{ reason }}</li>{% endfor %}</ul>
+{% else %}<details><summary>Eliminar este fondo</summary>
+<p>«{{ fund.name }}» dejará de aparecer en el catálogo. Se conservará su historial.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="retire">
+<button type="submit" name="confirm" value="{{ fund.id }}">Confirmar eliminación</button></form></details>{% endif %}
+</section>
+{% endblock %}

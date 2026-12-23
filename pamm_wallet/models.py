@@ -3,7 +3,16 @@ from django.conf import settings
 from django.db import models
 
 
+class ActivePoolManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retired_at__isnull=True)
+
+
 class Pool(models.Model):
+    trading_account = models.OneToOneField("simulator.TradingAccount", null=True, editable=False,
+                                        on_delete=models.PROTECT, related_name="pamm_master_pool")
+    objects = ActivePoolManager()
+    retired_at = models.DateTimeField(null=True, editable=False)
     name = models.CharField(max_length=80)
     execution_account = models.CharField(max_length=100, unique=True)
     master = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
@@ -19,6 +28,7 @@ class Pool(models.Model):
 
 
 class WeeklyCalendar(models.Model):
+    interval_days = models.PositiveSmallIntegerField(default=7)
     pool = models.ForeignKey(Pool, related_name="weekly_calendars", on_delete=models.PROTECT)
     from_period = models.PositiveIntegerField()
     first_date = models.DateField()
@@ -94,6 +104,29 @@ class ClientFeeRule(models.Model):
         return PammSuccessFee.current(pool.fee_strategy, at=at), None
 
 
+class TotalGainSplit(models.Model):
+    """Percentages accepted by subscriptions to this version of the fund."""
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="total_gain_splits")
+    fee_version = models.OneToOneField("simulator.PammSuccessFee", on_delete=models.PROTECT,
+                                       related_name="total_gain_split")
+    trader_percent = models.DecimalField(max_digits=5, decimal_places=2, default=50, db_default=50)
+
+    ended_at = models.DateTimeField(null=True)
+    ended_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+
+    @property
+    def percentages(self):
+        total_fee = self.fee_version.percent
+        return {"trader": self.trader_percent, "broker": total_fee - self.trader_percent,
+                "client": 100 - total_fee}
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["pool"], condition=models.Q(ended_at__isnull=True),
+                                               name="pamm_one_active_total_split"),
+                       models.CheckConstraint(condition=models.Q(trader_percent__gte=0, trader_percent__lte=100),
+                                              name="pamm_total_trader_range")]
+
+
 class AcceptedFee(models.Model):
     fee_version = models.ForeignKey("simulator.PammSuccessFee", null=True, on_delete=models.PROTECT, related_name="+")
     client_fee = models.ForeignKey(ClientFeeRule, null=True, on_delete=models.PROTECT, related_name="+")
@@ -123,6 +156,7 @@ class Lot(AcceptedFee):
 
 
 class Movement(AcceptedFee):
+    participation = models.JSONField(null=True, editable=False)
     pool = models.ForeignKey(Pool, on_delete=models.PROTECT, related_name="movements")
     wallet = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
     accepted_at = models.DateTimeField(null=True)
@@ -378,3 +412,79 @@ class StopOutExecution(models.Model):
     equity_after = models.DecimalField(max_digits=26, decimal_places=2)
     margin_before = models.DecimalField(max_digits=32, decimal_places=18)
     margin_after = models.DecimalField(max_digits=32, decimal_places=18)
+
+
+class FundListing(models.Model):
+    approval_required = models.BooleanField(default=True)
+    """A fund the manager has explicitly published in the trial catalog."""
+    pool = models.OneToOneField(Pool, on_delete=models.PROTECT, related_name="listing")
+    reference = models.UUIDField(unique=True)
+    initial_fee = models.ForeignKey("simulator.PammSuccessFee", on_delete=models.PROTECT)
+    description = models.CharField(max_length=360)
+    minimum = models.DecimalField(max_digits=16, decimal_places=2)
+    redemption_minimum = models.DecimalField(max_digits=5, decimal_places=2)
+    published_at = models.DateTimeField(auto_now_add=True)
+
+    def validate_movement(self, kind, value):
+        if kind == "aporte" and value < self.minimum:
+            raise ValueError(f"El aporte mínimo de este fondo es de {self.minimum:.2f} USD.")
+        if kind == "rescate" and value < self.redemption_minimum:
+            raise ValueError(f"El rescate mínimo de este fondo es del {self.redemption_minimum:.2f} %.")
+
+
+class FundAccessRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendiente"
+        APPROVED = "approved", "Aceptada"
+        REJECTED = "rejected", "Rechazada"
+
+    pool = models.ForeignKey(Pool, related_name="access_requests", on_delete=models.PROTECT)
+    wallet = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT)
+    attempt = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    decided_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["pool", "wallet", "attempt"], name="unique_pamm_admission_attempt"),
+            models.UniqueConstraint(fields=["pool", "wallet"], condition=models.Q(status="pending"),
+                                    name="one_pending_pamm_admission"),
+        ]
+
+
+class FundOffer(models.Model):
+    """Terms proposed by the trader, separate from invested capital."""
+    reference = models.UUIDField(primary_key=True)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    terms = models.JSONField(default=dict)
+    status = models.CharField(max_length=12, default="draft", db_index=True)
+    version = models.PositiveIntegerField(default=1)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, related_name="+", on_delete=models.PROTECT)
+    trader_share = models.DecimalField(max_digits=5, decimal_places=2, null=True)
+    review_note = models.CharField(max_length=360, blank=True)
+    invite_key = models.UUIDField(unique=True, editable=False)
+    pool = models.OneToOneField(Pool, null=True, related_name="offer", on_delete=models.PROTECT)
+    readers = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    changed = models.DateTimeField(auto_now=True)
+
+
+class DailyCloseIssue(models.Model):
+    pool = models.ForeignKey(Pool, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    reason = models.CharField(max_length=360)
+    changed = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["pool", "number"], name="pamm_daily_issue_once")]
+
+
+class PositionProtection(models.Model):
+    """Exit instructions for an opening trial fill; original levels identify retries."""
+    fill = models.OneToOneField(TerminalFill, primary_key=True, on_delete=models.PROTECT)
+    initial_sl = models.DecimalField(max_digits=20, decimal_places=8, null=True)
+    initial_tp = models.DecimalField(max_digits=20, decimal_places=8, null=True)
+    sl = models.DecimalField(max_digits=20, decimal_places=8, null=True)
+    tp = models.DecimalField(max_digits=20, decimal_places=8, null=True)
+    trigger = models.CharField(max_length=2, blank=True)

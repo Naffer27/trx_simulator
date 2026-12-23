@@ -1,0 +1,78 @@
+{% include "simulator/pamm_demo/adelanto/tema.css.html" %}
+.account-pamm {
+  container: pamm-account / inline-size;
+  background: var(--pamm-page);
+  color: var(--pamm-ink);
+  font: 15px/1.45 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.account-pamm *, .account-pamm *::before { box-sizing: border-box; }
+.account-pamm :is(h1,h2,p,figure,dl,dt,dd) { margin: 0; }
+.account-pamm :is(h1,h2,strong,label,table) { color: var(--pamm-ink); }
+.account-pamm h1 { font-size: clamp(28px, 3vw, 32px); letter-spacing: -.045em; line-height: 1.1; overflow-wrap: anywhere; }
+.account-pamm h2 { font-size: clamp(19px, 2vw, 20px); letter-spacing: -.035em; line-height: 1.24; }
+.account-pamm :is(p,small,dt,figcaption) { color: var(--pamm-muted); }
+.account-pamm a { color: var(--pamm-link); }
+.account-pamm :is(a,input,summary):focus-visible { outline: 3px solid var(--pamm-link); outline-offset: 3px; }
+.account-pamm [id] { scroll-margin-top: 90px; }
+.account-pamm .account-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px clamp(16px, 3vw, 40px); background: var(--pamm-well); color: var(--pamm-ink); }
+.account-pamm .account-bar strong { display: flex; align-items: center; gap: 15px; color: var(--pamm-ink); font-size: 16px; }
+.account-pamm .account-monogram { color: var(--pamm-link); letter-spacing: -.1em; font: 600 22px Georgia, serif; }
+.account-pamm .account-body { display: grid; gap: clamp(16px, 2vw, 24px); padding: clamp(14px, 2.3vw, 32px); max-width: 1280px; margin: auto; }
+.account-pamm .account-body > * { min-width: 0; }
+.account-pamm .trail { font-size: 14px; }
+.account-pamm .trail a { font-weight: 650; text-decoration: none; margin-right: 5px; }
+.account-pamm .account-hero { display: flex; align-items: center; gap: clamp(14px, 2.1vw, 32px); flex-wrap: wrap; background: var(--pamm-card); border: 1px solid var(--pamm-line); border-radius: 12px; padding: clamp(16px, 2vw, 24px); }
+.account-pamm .identity { flex: 1 1 240px; min-width: 0; }
+.account-pamm .identity p { font-size: 17px; margin-top: 7px; }
+.account-pamm .account-chart { flex: 0 1 220px; border-left: 1px solid var(--pamm-line); padding-left: 18px; }
+.account-pamm .account-chart figcaption { font-size: 13px; }
+.account-pamm .account-chart svg { width: 100%; height: 48px; display: block; }
+.account-pamm .account-chart polyline { fill: none; stroke: var(--pamm-positive); stroke-width: 2; stroke-linejoin: round; }
+.account-pamm .account-chart circle { fill: var(--pamm-positive); }
+.account-pamm .account-actions, .account-pamm .account-tabs { display: flex; align-items: center; gap: 9px; }
+.account-pamm .account-actions { flex-wrap: wrap; }
+.account-pamm .action { display: inline-block; border: 1px solid var(--pamm-line); background: var(--pamm-card); border-radius: 7px; padding: 10px 14px; font-weight: 550; color: var(--pamm-ink); text-decoration: none; }
+.account-pamm .action.primary { background: var(--pamm-action); border-color: var(--pamm-action); color: var(--pamm-on-action); }
+.account-pamm .action:hover, .account-pamm .account-tabs a:hover { text-decoration: underline; }
+.account-pamm .surface { background: var(--pamm-card); border: 1px solid var(--pamm-line); border-radius: 11px; padding: clamp(14px, 2vw, 26px); }
+.account-pamm .account-stats { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); padding: 16px 0; }
+.account-pamm .account-stats > div { padding: 0 clamp(10px, 1.4vw, 22px); border-inline-end: 1px solid var(--pamm-line); }
+.account-pamm .account-stats > div:last-child { border: 0; }
+.account-pamm .account-stats dt { font-size: 13px; }
+.account-pamm .account-stats dd { font-size: clamp(17px, 1.7vw, 25px); line-height: 1.25; margin-top: 6px; font-weight: 700; overflow-wrap: anywhere; }
+.account-pamm .gain { color: var(--pamm-positive); }
+.account-pamm .loss { color: var(--pamm-negative); }
+.account-pamm .account-tabs { gap: 0; border-bottom: 1px solid var(--pamm-line); overflow-x: auto; }
+.account-pamm .account-tabs a { color: var(--pamm-ink); padding: 11px 16px; white-space: nowrap; text-decoration: none; border-bottom: 3px solid transparent; }
+.account-pamm .account-tabs [aria-current] { color: var(--pamm-link); border-color: currentColor; font-weight: bold; }
+.account-pamm .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 17px; }
+.account-pamm .table-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--pamm-line); border-radius: 7px; }
+.account-pamm table { width: 100%; border-collapse: collapse; font: inherit; }
+.account-pamm :is(td,th) { padding: 12px 15px; border: 0; border-bottom: 1px solid var(--pamm-line); text-align: left; vertical-align: middle; white-space: nowrap; background: var(--pamm-card); color: var(--pamm-ink); }
+.account-pamm thead th { background: var(--pamm-well); color: var(--pamm-muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; font-weight: 600; }
+.account-pamm tbody tr:last-child > * { border-bottom: 0; }
+.account-pamm .pill { display: inline-block; font-size: 12px; border-radius: 999px; padding: 3px 8px; background: var(--pamm-field); }
+.account-pamm .blue { background: var(--pamm-tint); color: var(--pamm-link); }
+.account-pamm .green { background: var(--pamm-positive-bg); color: var(--pamm-positive); }
+.account-pamm .amber { background: var(--pamm-warning-bg); color: var(--pamm-warning); }
+.account-pamm small { display: block; font-size: 12px; }
+.account-pamm summary { cursor: pointer; font-weight: 600; }
+.account-pamm details[open] > summary { margin-bottom: 14px; }
+.account-pamm .terms { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.account-pamm .terms dd { font-weight: 650; }
+.account-pamm .breakdown p, .account-pamm .invite p { margin-top: 11px; }
+.account-pamm .invite label { display: block; font-weight: 600; margin-bottom: 8px; }
+.account-pamm .invite input { width: 100%; color: var(--pamm-ink); background: var(--pamm-page); border: 1px solid var(--pamm-line); border-radius: 6px; padding: 10px; font: inherit; }
+@container pamm-account (max-width: 900px) {
+  .account-pamm .account-stats { grid-template-columns: repeat(3,minmax(0,1fr)); row-gap: 16px; }
+  .account-pamm .account-stats > div:nth-child(3n) { border: 0; }
+}
+@container pamm-account (max-width: 570px) {
+  .account-pamm .account-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .account-pamm .account-stats > div { border: 0; }
+  .account-pamm .account-stats > div:nth-child(odd) { border-inline-end: 1px solid var(--pamm-line); }
+  .account-pamm .account-chart { flex-basis: 100%; border: 0; padding: 0; max-width: 200px; }
+  .account-pamm .account-tabs a { padding: 9px 11px; }
+}

@@ -1,0 +1,14 @@
+{% extends "simulator/pamm_demo/adelanto.html" %}{% load pamm_demo %}
+{% block panel_title %}Reparto de cierres firmados{% endblock %}
+{% block panel %}<h1>Reparto de cierres firmados</h1><p>USD ficticios · Importes registrados al firmar cada período.</p>
+{% if liquidez.stages %}<section class="pamm-card" id="liquidez" aria-labelledby="liquidez-titulo">
+<h2 id="liquidez-titulo">Rescate y margen · Período {{ liquidez.period }}</h2>
+<p>{{ liquidez.pool }} · USD ficticios. Cada fila conserva el efectivo del extracto en el momento del control.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Control de Ops</th><th>Efectivo libre al corte</th><th>Falta para cubrir</th><th>Pendiente de abono</th><th>Abonado a billetera</th></tr></thead><tbody>
+{% for step in liquidez.stages %}<tr><th>{{ step.label }}</th><td>{{ step.free|usd }}</td><td>{{ step.gap|usd }}</td><td>{{ step.pending|usd }}</td><td>{{ step.paid|usd }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% if unavailable %}<p role="alert">No se pudo consultar el historial. Vuelve a abrir esta página.</p>
+{% elif rows %}<div class="pamm-card" style="overflow-x:auto"><table><thead><tr><th>Cuenta</th><th>Período</th><th>Fecha de firma</th><th>Resultado del fondo tras comisión</th><th>Comisión total</th><th>Trader cobra</th><th>Money Broker cobra</th><th>Contrato</th></tr></thead><tbody>
+{% for row in rows %}<tr><th>{{ row.pool }} · {{ row.account }}</th><td>{{ row.period }}</td><td>{{ row.signed|date:"d/m/Y H:i T" }}</td><td>{{ row.client_gain|usd }}</td><td>{{ row.fee|usd }}</td><td>{{ row.trader|usd }}</td><td>{{ row.broker|usd }}</td><td>{% if row.contract %}#{{ row.contract }}{% else %}Sin versión registrada{% endif %} · {{ row.share|pamm_number }} % al trader</td></tr>{% endfor %}
+</tbody></table></div>{% if pages > 1 %}<nav aria-label="Páginas del historial">{% if number > 1 %}<a href="?pagina={{ number|add:'-1' }}">Anterior</a>{% endif %} Página {{ number }} de {{ pages }} {% if number < pages %}<a href="?pagina={{ number|add:'1' }}">Siguiente</a>{% endif %}</nav>{% endif %}
+{% else %}<p>Aún no hay cierres firmados en el ensayo.</p>{% endif %}{% endblock %}

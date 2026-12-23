@@ -1,0 +1,24 @@
+:where(.account-pamm, .pamm-showcase, .pd, .funds-page, .atlas-pane) {
+  color-scheme: dark;
+  --pamm-page: light-dark(#f4f6f9, #0b0f14);
+  --pamm-card: light-dark(#ffffff, #121923);
+  --pamm-well: light-dark(#eef1f5, #0e141b);
+  --pamm-field: light-dark(#eef1f5, #17202c);
+  --pamm-line: light-dark(#d3d9e2, #243040);
+  --pamm-field-line: light-dark(#96a4b8, #53657c);
+  --pamm-ink: light-dark(#16161c, #e6edf5);
+  --pamm-muted: light-dark(#546379, #a0afc2);
+  --pamm-link: light-dark(#244fb8, #97b6ff);
+  --pamm-tint: light-dark(#e1eaff, #17243f);
+  --pamm-action: light-dark(#335fcf, #5b8cff);
+  --pamm-on-action: light-dark(#ffffff, #081225);
+  --pamm-action-hover: light-dark(#284fae, #89abff);
+  --pamm-positive: light-dark(#107345, #3dd68c);
+  --pamm-positive-bg: light-dark(#dcf4e6, #123022);
+  --pamm-negative: light-dark(#ae323e, #ff9198);
+  --pamm-negative-bg: light-dark(#fce7e8, #3c242c);
+  --pamm-warning: light-dark(#815400, #ffc15a);
+  --pamm-warning-bg: light-dark(#fff3d0, #302713);
+}
+html[data-theme="light"] :where(.account-pamm, .pamm-showcase, .pd, .funds-page, .atlas-pane) { color-scheme: light; }
+html[data-theme="auto"] :where(.account-pamm, .pamm-showcase, .pd, .funds-page, .atlas-pane) { color-scheme: light dark; }

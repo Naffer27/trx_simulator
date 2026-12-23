@@ -139,7 +139,7 @@ def dashboard(request, page="explorar", pool_id=None):
         context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
     if page in ("inversion", "aporte"):
         context.update(wallet=wallet, key=uuid4(), investor_hwm=watermarks.investor_method(pool))
-        context["immediate_contribution"] = certification.adapter_path(pool) == OANDA_PRACTICE
+        context["immediate_contribution"] = hasattr(pool, "offer") or certification.adapter_path(pool) == OANDA_PRACTICE
         context["from_investment"] = reviewing or request.POST.get("source") == "investment"
     if reviewing:
         try:
@@ -150,6 +150,9 @@ def dashboard(request, page="explorar", pool_id=None):
                 raise ValueError("Vuelve a abrir Mi inversión para revisar este aporte.") from None
             if not context["subscriptions_open"] or context["contributions_frozen"]:
                 raise ValueError("Los aportes están cerrados en este momento.")
+            listing = getattr(pool, "listing", None)
+            if listing:
+                listing.validate_movement("aporte", amount)
             if amount > wallet.available_balance:
                 raise ValueError("El saldo disponible de tu billetera no alcanza para este aporte.")
             context.update(review_amount=amount, remaining_balance=wallet.available_balance - amount, key=key)
@@ -172,6 +175,15 @@ def dashboard(request, page="explorar", pool_id=None):
                                for row in last.statement.get("lots", []) if row["wallet"] == wallet.pk), Decimal(0))
                 value = closing + posted
                 context["posted_contributions"] = posted
+        if hasattr(pool, "offer"):
+            from .daily_offers import book
+            equity = book(pool, int(now.timestamp() // 60))[3]
+            nav = Fraction(equity) / total if total else OPENING_NAV
+            value = units * nav
+            context["closing_share_percent"] = 100 * units / total if total else 0
+            context["posted_contributions"] = pool.movements.filter(
+                wallet=wallet, period=pool.next_period, kind="aporte", settled=True, cancelled=False
+            ).aggregate(total=Sum("value"))["total"]
         owned = [lot for lot in lots if lot.wallet_id == wallet.pk]
         peak = sum((Fraction(lot.units) * Fraction(lot.high_water) for lot in owned), Fraction())
         closes = pool.periods.filter(approved_at__isnull=False).order_by("-number").values_list("number", "statement")
@@ -339,3 +351,20 @@ def provider_cutoff_view(request, pool, pool_id):
         "pool": pool, "page": "ops", "is_ops": True, "scoped_pool_id": pool.pk, "revision": revision,
         "draft_pending": frozen, "cutoff": cutoff, "error": error,
     }, status=400 if error else 200)
+
+
+@never_cache
+@login_required
+@require_safe
+def signed_close_review(request, pool_id, number):
+    """Internal reconciliation in the isolated PAMM portal. No account actions."""
+    from .control.reconcile import inspect_close
+    services.local_only()
+    pool = select_pool(request.user, "ops", pool_id, review=True)
+    period = get_object_or_404(pool.periods.select_related("fee_entry", "broker_fee_entry"),
+                               number=number, approved_at__isnull=False)
+    status, reason = inspect_close(pool, period)
+    return render(request, "pamm_wallet/signed_close.html", {
+        "pool": pool, "period": period, "report": period.statement, "status": status, "reason": reason,
+        "page": "ops", "is_ops": services.ops(request.user), "can_review": True, "scoped_pool_id": pool.pk,
+    })

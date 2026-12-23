@@ -7,6 +7,12 @@
 <select name="policy" required><option value="">Elige la modalidad</option><option value="prorrata" {% if practice_rule.policy == "prorrata" %}selected{% endif %}>Tesorería e inversor a prorrata</option>
 <option value="solo-inversor" {% if practice_rule.policy == "solo-inversor" %}selected{% endif %}>Solo inversor · Tesorería facilita margen</option></select></label><button>Guardar modalidad</button></form>{% endif %}</section>{% endif %}{% endif %}
 <div class="heading"><p class="over">Período {{ pool.next_period }} · Liquidez A-Book pendiente</p><h1>{{ pool.name }}</h1></div>
+{% if page == "master" and pool.listing %}<p><a class="button" href="{% url 'fund_manager_clients' pool.pk %}">Mis clientes y solicitudes</a></p>{% endif %}
+{% if page == "master" %}{% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}{% endif %}
+{% if pool.listing %}<section class="card"><h2>Condiciones del fondo</h2><p>{{ pool.listing.description }}</p>
+<dl class="details"><dt>Aporte mínimo</dt><dd>{{ pool.listing.minimum|usd }}</dd>
+<dt>Rescate mínimo</dt><dd>{{ pool.listing.redemption_minimum|pamm_number }} %</dd>
+{% if page == "master" %}<dt>Comisión de éxito al publicar</dt><dd>{{ pool.listing.initial_fee.percent|pamm_number }} %</dd>{% endif %}</dl></section>{% endif %}
 {% if error %}<p class="result" role="alert">{{ error }}</p>{% endif %}
 {% if page == 'explorar' %}
 <section class="card"><h2>Cuenta común</h2><dl class="details"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>{{ fee_percent|pamm_number }} %</dd></dl>{% if subscriptions_open and not contributions_frozen %}<a class="button" href="{% fund_url 'aporte' %}">Invertir desde mi billetera</a>{% endif %} <a href="{% fund_url 'inversion' %}">Ver mi inversión</a></section>

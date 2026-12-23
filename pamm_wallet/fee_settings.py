@@ -11,17 +11,12 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from simulator.pamm_contract_forms import RateForm, ContractForm
 from simulator.models import PammSuccessFee
 from simulator.pamm_demo_views import STRATEGIES
 from simulator.permission_levels import is_owner_root
 from . import watermarks
 from .models import Pool, RedemptionPolicy, SubscriptionPolicy, WatermarkRule
-
-
-class RateForm(forms.Form):
-    previous = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    percent = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2,
-                                 label="Porcentaje", widget=forms.NumberInput(attrs={"step": ".01"}))
 
 
 class ScheduledRateForm(RateForm):
@@ -46,10 +41,6 @@ class WatermarkForm(forms.Form):
     previous = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     period = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
     mode = forms.ChoiceField(choices=WatermarkRule.Mode.choices, label="Máximo de referencia")
-
-
-class ContractForm(RateForm):
-    reference = forms.CharField(max_length=120, label="Referencia del acuerdo interno")
 
 
 @never_cache
