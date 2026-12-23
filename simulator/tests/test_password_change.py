@@ -113,7 +113,9 @@ class PasswordChangeFormTests(TestCase):
     def test_done_page_loads(self):
         resp = self.client.get(DONE_URL)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Contraseña Actualizada")
+        self.assertContains(resp, "Contraseña actualizada")
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(DONE_URL), "Password updated")
 
 
 class PasswordChangeSidebarTests(TestCase):

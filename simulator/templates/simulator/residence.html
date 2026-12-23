@@ -1,0 +1,40 @@
+{% load ui_language %}
+<section class="kyc-card" aria-labelledby="residence-title">
+  <h2 class="kyc-title" id="residence-title">{% ui "Verificación de domicilio" %}</h2>
+  <p class="kyc-sub">{% ui "Este paso es opcional. Adjunta un comprobante a tu nombre que muestre tu dirección y la fecha de emisión." %}</p>
+  {% if expired %}
+    <p class="kyc-reason">{% ui "El comprobante venció. Envía uno nuevo." %}</p>
+  {% elif latest.state == "rejected" %}
+    <p class="kyc-reason">{% ui residence_reason %}</p>
+  {% elif latest.state == "approved" %}
+    <span class="kyc-status-badge badge-approved">{% ui "Domicilio verificado" %}</span>
+    <p>{% ui "Válido hasta" %} {{ latest.valid_until|date:"d/m/Y" }}</p>
+  {% elif latest.state == "pending" %}
+    <span class="kyc-status-badge badge-pending">{% ui "En revisión" %}</span>
+    <p>{% ui "Recibimos tu comprobante de domicilio." %}</p>
+  {% endif %}
+  {% if residence_form %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'simulator:kyc' %}?paso=domicilio">
+      {% csrf_token %}
+      {{ residence_form.previous }}
+      {% if residence_form.errors %}<p role="alert" class="form-alert">{% ui "Revisa los datos y vuelve a adjuntar el comprobante." %}</p>{% endif %}
+      <div class="field">
+        <label for="id_address">{% ui "Dirección completa" %} · {{ kyc.country }}</label>
+        {{ residence_form.address }}
+        <div class="field-error">{% ui_errors residence_form.address.errors %}</div>
+      </div>
+      <div class="field">
+        <label for="id_issued">{% ui "Fecha de emisión" %}</label>
+        {{ residence_form.issued }}
+        <p class="field-hint">{% ui "Vigencia desde la fecha de emisión, en días" %} · {{ residence_days }}</p>
+        <div class="field-error">{% ui_errors residence_form.issued.errors %}</div>
+      </div>
+      <div class="field">
+        <label for="id_image">{% ui "Comprobante de domicilio" %} · JPG / PNG · 5 MB</label>
+        {{ residence_form.image }}
+        <div class="field-error">{% ui_errors residence_form.image.errors %}</div>
+      </div>
+      <button type="submit" class="btn-kyc">{% ui "Enviar comprobante" %}</button>
+    </form>
+  {% endif %}
+</section>

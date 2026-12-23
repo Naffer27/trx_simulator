@@ -4242,5 +4242,77 @@
   "Abre Authy y escribe el código de 6 dígitos.": {
     "es": "Abre Authy y escribe el código de 6 dígitos.",
     "en": "Open Authy and enter the 6-digit code."
+  },
+  "Verificación de domicilio": {
+    "es": "Verificación de domicilio",
+    "en": "Proof of address"
+  },
+  "Este paso es opcional. Adjunta un comprobante a tu nombre que muestre tu dirección y la fecha de emisión.": {
+    "es": "Este paso es opcional. Adjunta un comprobante a tu nombre que muestre tu dirección y la fecha de emisión.",
+    "en": "This step is optional. Upload a document showing your name, address and issue date."
+  },
+  "El comprobante venció. Envía uno nuevo.": {
+    "es": "El comprobante venció. Envía uno nuevo.",
+    "en": "Your proof of address has expired. Please submit a new one."
+  },
+  "Domicilio verificado": {
+    "es": "Domicilio verificado",
+    "en": "Address verified"
+  },
+  "Válido hasta": {
+    "es": "Válido hasta",
+    "en": "Valid until"
+  },
+  "Recibimos tu comprobante de domicilio.": {
+    "es": "Recibimos tu comprobante de domicilio.",
+    "en": "We received your proof of address."
+  },
+  "Revisa los datos y vuelve a adjuntar el comprobante.": {
+    "es": "Revisa los datos y vuelve a adjuntar el comprobante.",
+    "en": "Check your information and reattach the document."
+  },
+  "Dirección completa": {
+    "es": "Dirección completa",
+    "en": "Full address"
+  },
+  "Fecha de emisión": {
+    "es": "Fecha de emisión",
+    "en": "Issue date"
+  },
+  "Vigencia desde la fecha de emisión, en días": {
+    "es": "Vigencia desde la fecha de emisión, en días",
+    "en": "Validity from the issue date in days"
+  },
+  "Comprobante de domicilio": {
+    "es": "Comprobante de domicilio",
+    "en": "Proof of address"
+  },
+  "Enviar comprobante": {
+    "es": "Enviar comprobante",
+    "en": "Submit proof of address"
+  },
+  "El comprobante no se lee bien.": {
+    "es": "El comprobante no se lee bien.",
+    "en": "The document is not legible."
+  },
+  "Los datos no coinciden con el comprobante.": {
+    "es": "Los datos no coinciden con el comprobante.",
+    "en": "The details do not match the document."
+  },
+  "No se pudo confirmar la fecha de emisión.": {
+    "es": "No se pudo confirmar la fecha de emisión.",
+    "en": "The issue date could not be confirmed."
+  },
+  "Comprueba la fecha de emisión y la vigencia del documento.": {
+    "es": "Comprueba la fecha de emisión y la vigencia del documento.",
+    "en": "Check the issue date and document validity."
+  },
+  "El archivo supera los 5 MB.": {
+    "es": "El archivo supera los 5 MB.",
+    "en": "The file exceeds 5 MB."
+  },
+  "Usa una imagen JPG o PNG válida de hasta 5 MB.": {
+    "es": "Usa una imagen JPG o PNG válida de hasta 5 MB.",
+    "en": "Use a valid JPG or PNG image up to 5 MB."
   }
 }

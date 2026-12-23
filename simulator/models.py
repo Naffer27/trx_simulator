@@ -3079,6 +3079,43 @@ class KYCProfile(models.Model):
         return self.status == self.STATUS_PENDING
 
 
+class ResidenceProof(models.Model):
+    """One immutable submission per attempt. Identity verification is separate."""
+    class State(models.TextChoices):
+        PENDING = "pending", "En revisión"
+        APPROVED = "approved", "Aprobado"
+        REJECTED = "rejected", "Rechazado"
+
+    profile = models.ForeignKey(KYCProfile, on_delete=models.PROTECT, related_name="residence_proofs")
+    issued = models.DateField()
+    valid_until = models.DateField()
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    # Keep personal details and images out of public media, audit logs and list views.
+    evidence = models.BinaryField(editable=False)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    reviewer = models.ForeignKey(User, null=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True)
+    reason = models.CharField(max_length=24, blank=True)
+
+    class Meta:
+        verbose_name = "comprobante de domicilio"
+        verbose_name_plural = "comprobantes de domicilio"
+        ordering = ["-id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(valid_until__gte=models.F("issued")),
+                                   name="residence_date_order"),
+            models.CheckConstraint(
+                condition=(models.Q(state="pending", reviewer=None, reviewed_at=None, reason="") |
+                           (models.Q(reviewer__isnull=False, reviewed_at__isnull=False) &
+                            (models.Q(state="approved", reason="") |
+                             models.Q(state="rejected", reason__in=["unclear", "mismatch", "date"])))),
+                name="residence_decision_fields"),
+        ]
+
+    def __str__(self):
+        return f"Domicilio #{self.pk}"
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Support Tickets
 # ─────────────────────────────────────────────────────────────────────────────

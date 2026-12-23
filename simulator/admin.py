@@ -5669,6 +5669,9 @@ class FundedConfigAdmin(admin.ModelAdmin):
 # KYC
 # ─────────────────────────────────────────────
 
+from . import residence_admin  # noqa: F401  Register the separate residence review.
+
+
 @admin.register(KYCProfile)
 class KYCProfileAdmin(admin.ModelAdmin):
     list_display   = ("user", "status", "legal_name", "country",
@@ -5678,6 +5681,10 @@ class KYCProfileAdmin(admin.ModelAdmin):
     readonly_fields = ("user", "created_at", "updated_at", "submitted_at",
                        "reviewed_at", "reviewed_by")
     ordering       = ("-submitted_at", "-created_at")
+
+    def has_change_permission(self, request, obj=None):
+        return (super().has_change_permission(request, obj)
+                and (obj is None or obj.user_id != request.user.pk))
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         # O.5e-1 — the stock ClearableFileInput widget links straight to
@@ -5705,7 +5712,7 @@ class KYCProfileAdmin(admin.ModelAdmin):
         }),
     )
 
-    @admin.action(description="Approve selected KYC profiles")
+    @admin.action(permissions=["change"], description="Approve selected KYC profiles")
     def approve_kyc(self, request, queryset):
         """
         AUDIT-03 — one transaction.atomic()+select_for_update() per row,
@@ -5723,7 +5730,7 @@ class KYCProfileAdmin(admin.ModelAdmin):
         from django.utils import timezone
         from . import broker_audit as _audit
 
-        ids = list(queryset.values_list("pk", flat=True))
+        ids = list(queryset.exclude(user=request.user).values_list("pk", flat=True))
         approved = []
         _now = timezone.now()
         for kyc_id in ids:
@@ -5757,13 +5764,13 @@ class KYCProfileAdmin(admin.ModelAdmin):
                 _wlog.warning("[admin] kyc approved email failed kyc=%d: %s", kyc.pk, mail_exc)
         self.message_user(request, f"{len(approved)} KYC profile(s) approved.")
 
-    @admin.action(description="Reject selected KYC profiles")
+    @admin.action(permissions=["change"], description="Reject selected KYC profiles")
     def reject_kyc(self, request, queryset):
         """AUDIT-03 — same per-row locking discipline as approve_kyc() above."""
         from django.utils import timezone
         from . import broker_audit as _audit
 
-        ids = list(queryset.values_list("pk", flat=True))
+        ids = list(queryset.exclude(user=request.user).values_list("pk", flat=True))
         rejected = []
         _now = timezone.now()
         for kyc_id in ids:
@@ -6514,6 +6521,7 @@ class MoneyBrokerAdminSite(admin.AdminSite):
     _SECTIONS = [
         ("CORE OPERATIONS", "core_ops", [
             "kycprofile",
+            "residenceproof",
             "supportticket",
             "auditlog",
         ]),

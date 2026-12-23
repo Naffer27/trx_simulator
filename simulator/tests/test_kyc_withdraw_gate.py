@@ -34,7 +34,9 @@ from django.contrib.auth import get_user_model
 
 from simulator.models import KYCProfile, WithdrawalEmailOTPChallenge, WithdrawalRequest, TOTPDevice
 from simulator.tests.factories import make_user, make_wallet, make_verified_withdrawal_wallet
-from simulator.tests.withdrawal_flow_helpers import PATCH_EMAIL as _PATCH_OTP_EMAIL, full_withdraw_flow
+from simulator.tests.withdrawal_flow_helpers import (
+    PATCH_EMAIL as _PATCH_OTP_EMAIL, configure_kyc_withdrawal_trial, full_withdraw_flow,
+)
 
 User = get_user_model()
 
@@ -81,6 +83,7 @@ class KYCGateBlockedTests(TestCase):
         _PATCH_EMAIL.start()
         self.user   = make_user()
         self.wallet = make_wallet(self.user, initial_balance=Decimal("5000"))
+        configure_kyc_withdrawal_trial(self, self.user)
         _make_device(self.user)
         self.vw = make_verified_withdrawal_wallet(self.user)
         self.client.force_login(self.user)
@@ -149,6 +152,7 @@ class KYCGateApprovedTests(TestCase):
         _PATCH_EMAIL.start()
         self.user   = make_user()
         self.wallet = make_wallet(self.user, initial_balance=Decimal("5000"))
+        configure_kyc_withdrawal_trial(self, self.user)
         _make_device(self.user)
         _set_kyc(self.user, KYCProfile.STATUS_APPROVED)
         self.vw = make_verified_withdrawal_wallet(self.user)
@@ -174,6 +178,36 @@ class KYCGateApprovedTests(TestCase):
         self.assertEqual(wr.status, WithdrawalRequest.STATUS_PENDING)
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.available_balance, Decimal("3500.00"))
+
+
+    def test_recheck_before_final_debit(self):
+        from simulator.tests.withdrawal_flow_helpers import (
+            fixed_otp_code, submit_withdraw_request, submit_withdraw_otp,
+        )
+        with fixed_otp_code() as otp:
+            _, challenge = submit_withdraw_request(self.client, self.user,
+                verified_wallet=self.vw, amount_usd=Decimal("25.00"))
+        self.assertIsNotNone(challenge)
+        _set_kyc(self.user, KYCProfile.STATUS_REJECTED)
+        with patch("simulator.payout_routing.new_withdrawal_adapter") as adapter:
+            submit_withdraw_otp(self.client, challenge, otp)
+            adapter.assert_not_called()
+        self.wallet.refresh_from_db()
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.status, WithdrawalEmailOTPChallenge.STATUS_EXPIRED)
+        self.assertEqual(self.wallet.available_balance, Decimal("5000"))
+        _set_kyc(self.user, KYCProfile.STATUS_APPROVED)
+        self.client.get("/withdraw/otp/")
+        self.assertFalse(WithdrawalRequest.objects.filter(user=self.user).exists())
+
+    def test_pilot_blocks_without_permission_or_over_limit_even_if_approved(self):
+        import os
+        for who, amount in [("", "25.00"), (str(self.user.pk), "25.01")]:
+            with patch.dict(os.environ, {"LUMA_PILOT_USER_IDS": who, "LUMA_PILOT_MAX_USDT": "25"}):
+                response = self.client.post(WITHDRAW_URL, _wr_payload(amount, self.vw.pk))
+                self.assertRedirects(response, WITHDRAW_URL, fetch_redirect_response=False)
+        self.assertFalse(WithdrawalEmailOTPChallenge.objects.filter(user=self.user).exists())
+        self.assertFalse(WithdrawalRequest.objects.filter(user=self.user).exists())
 
 
 class KYCBannerTests(TestCase):

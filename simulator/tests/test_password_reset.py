@@ -47,7 +47,9 @@ class ForgotPasswordLinkTests(TestCase):
         resp = self.client.get(LOGIN_URL)
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode()
-        self.assertIn("Forgot password", content)
+        self.assertIn("¿Olvidaste tu contraseña?", content)
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(LOGIN_URL), "Forgot password?")
         self.assertIn(PASSWORD_RESET_URL, content)
 
 
@@ -58,7 +60,9 @@ class PasswordResetFormTests(TestCase):
     def test_form_page_loads(self):
         resp = self.client.get(PASSWORD_RESET_URL)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Reset Password")
+        self.assertContains(resp, "Restablecer contraseña")
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(resp.wsgi_request.path), "Reset Password")
 
     def test_submit_valid_email_sends_email(self):
         user = make_user(email="reset_me@example.com")
@@ -82,7 +86,9 @@ class PasswordResetFormTests(TestCase):
     def test_done_page_loads(self):
         resp = self.client.get(PASSWORD_RESET_DONE)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Check Your Email")
+        self.assertContains(resp, "Revisa tu correo")
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(resp.wsgi_request.path), "Check Your Email")
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -110,7 +116,9 @@ class PasswordResetConfirmTests(TestCase):
         # Django redirects the initial GET to a session-based URL
         resp = self.client.get(url, follow=True)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Set New Password")
+        self.assertContains(resp, "Establecer nueva contraseña")
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(resp.wsgi_request.path), "Set New Password")
 
     def test_confirm_sets_new_password(self):
         user = make_user(email="new_pass@example.com")
@@ -156,12 +164,16 @@ class PasswordResetConfirmTests(TestCase):
     def test_invalid_token_shows_link_expired(self):
         resp = self.client.get("/password-reset/confirm/bad-uid/bad-token/")
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Link Expired")
+        self.assertContains(resp, "Enlace caducado")
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(resp.wsgi_request.path), "Link Expired")
 
     def test_complete_page_loads(self):
         resp = self.client.get("/password-reset/complete/")
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Password Updated")
+        self.assertContains(resp, "Contraseña actualizada")
+        self.client.cookies["django_language"] = "en"
+        self.assertContains(self.client.get(resp.wsgi_request.path), "Password Updated")
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")

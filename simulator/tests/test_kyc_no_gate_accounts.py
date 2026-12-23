@@ -28,7 +28,9 @@ from simulator.models import (
     WithdrawalEmailOTPChallenge, WithdrawalRequest,
 )
 from simulator.tests.factories import make_user, make_wallet, make_verified_withdrawal_wallet
-from simulator.tests.withdrawal_flow_helpers import PATCH_EMAIL as _PATCH_OTP_EMAIL, full_withdraw_flow
+from simulator.tests.withdrawal_flow_helpers import (
+    PATCH_EMAIL as _PATCH_OTP_EMAIL, configure_kyc_withdrawal_trial, full_withdraw_flow,
+)
 
 User = get_user_model()
 
@@ -187,6 +189,7 @@ class WithdrawalKYCGateRegressionTests(TestCase):
         _PATCH_EMAIL.start()
         self.user   = make_user()
         self.wallet = make_wallet(self.user, initial_balance=Decimal("5000"))
+        configure_kyc_withdrawal_trial(self, self.user)
         _make_device(self.user)
         self.vw = make_verified_withdrawal_wallet(self.user)
         self.client.force_login(self.user)

@@ -44,6 +44,7 @@
   margin-bottom: 24px;
   line-height: 1.5;
 }
+.field input { box-sizing: border-box; max-width: 100%; }
 .field { margin-bottom: 18px; }
 .field label {
   display: block;
@@ -52,6 +53,7 @@
   color: var(--muted-2); margin-bottom: 7px;
 }
 .field-hint { font-size: .68rem; color: var(--muted); margin-top: 4px; }
+.field input[type="date"],
 .field input[type="text"],
 .field select {
   width: 100%;
@@ -130,7 +132,7 @@
       <h1 class="kyc-title">{% ui "Identidad Verificada" %}</h1>
       <p class="kyc-sub">
         {% ui "Tu identidad ha sido verificada exitosamente." %}<br>
-        {% ui "Puedes realizar retiros y abrir cuentas reales sin restricciones." %}
+        {% if not residence %}{% ui "Puedes realizar retiros y abrir cuentas reales sin restricciones." %}{% endif %}
       </p>
 
     {# ── PENDING ── #}
@@ -242,6 +244,9 @@
       </form>
     {% endif %}
   </div>
+  {% if residence %}
+    {% include "simulator/residence.html" %}
+  {% endif %}
 
 </div>
 {% endblock %}

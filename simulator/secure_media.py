@@ -131,7 +131,11 @@ def secure_kyc_media_view(request, kyc_id, field):
     if not (is_owner or _kyc_staff_authorized(request.user)):
         raise Http404("File not found.")
 
-    return _stream_field_file(getattr(kyc, field))
+    response = _stream_field_file(getattr(kyc, field))
+    response["Cache-Control"] = "private, no-store"
+    response["Content-Security-Policy"] = "sandbox"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 def _treasury_staff_authorized(user):

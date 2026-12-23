@@ -113,3 +113,18 @@ def full_withdraw_flow(
             return r1, None, None
         r2 = submit_withdraw_otp(client, challenge, otp_code)
     return r1, r2, challenge
+
+
+def configure_kyc_withdrawal_trial(case, user):
+    """Synthetic two-approval case only. Never contact a payout provider."""
+    import os
+    from django.test import override_settings
+
+    case.enterContext(patch.dict(os.environ, {
+        "LUMA_PILOT_USER_IDS": str(user.pk), "LUMA_PILOT_MAX_USDT": "1500.00",
+    }))
+    case.enterContext(override_settings(
+        NEW_WITHDRAWAL_PROVIDER="luma_manual", LUMA_USD_PER_USDT="1",
+        LUMA_API_BASE="", LUMA_API_KEY=""))
+    case.submission = case.enterContext(patch("simulator.payout_orchestrator.submit_withdrawal_to_provider"))
+    case.addCleanup(case.submission.assert_not_called)

@@ -1,0 +1,32 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+  <p>Esta revisión solo afecta al comprobante de domicilio. La vigencia es de 90 días desde la emisión.</p>
+  <h2>{{ proof.profile.legal_name }} · {{ country }}</h2>
+  <p>{{ address }}</p>
+  <p>Emisión {{ proof.issued|date:"d/m/Y" }} · Válido hasta {{ proof.valid_until|date:"d/m/Y" }}</p>
+  <p>{{ proof.get_state_display }}{% if expired %} · Documento vencido{% endif %}</p>
+  <img src="{% url 'admin:simulator_residenceproof_image' proof.pk %}" alt="Comprobante de domicilio"
+       style="width:100%;max-width:720px;height:auto">
+  {% if reviewable %}
+    {% if discrepancy %}
+      <p>El país del expediente cambió. Solicita otro comprobante.</p>
+    {% else %}
+      <form method="post">
+        {% csrf_token %}
+        <p><label><input type="checkbox" name="checked" value="yes" required>
+          Revisé el titular, el domicilio, el país y la fecha del documento.</label></p>
+        <button class="button" name="decision" value="approved">Aprobar domicilio</button>
+      </form>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <p><label>Motivo del rechazo
+        <select name="reason" required>
+          <option value="">Selecciona el motivo</option>
+          {% for code, label in reasons.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label></p>
+      <button class="button" name="decision" value="rejected">Rechazar comprobante</button>
+    </form>
+  {% endif %}
+{% endblock %}

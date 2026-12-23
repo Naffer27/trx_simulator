@@ -3097,6 +3097,25 @@ def withdraw_otp_verify_view(request):
             with transaction.atomic():
                 wallet_locked = Wallet.objects.select_for_update().get(pk=wallet.id)
 
+                # Re-read both authorizations in the same transaction as the debit.
+                # The prior KYC decision may have changed since the email was sent.
+                verified_challenge = WithdrawalEmailOTPChallenge.objects.select_for_update().filter(
+                    pk=verified_challenge.pk, user=request.user,
+                    purpose=WithdrawalEmailOTPChallenge.PURPOSE_WITHDRAWAL,
+                    status=WithdrawalEmailOTPChallenge.STATUS_VERIFIED,
+                ).first()
+                if verified_challenge is None:
+                    request.session.pop("withdraw_otp_challenge_id", None)
+                    return None, "Vuelve a iniciar la solicitud de retiro."
+                current_kyc = KYCProfile.objects.select_for_update().only("status").filter(
+                    user=request.user,
+                ).first()
+                if not current_kyc or not current_kyc.is_approved:
+                    verified_challenge.status = WithdrawalEmailOTPChallenge.STATUS_EXPIRED
+                    verified_challenge.save(update_fields=["status"])
+                    request.session.pop("withdraw_otp_challenge_id", None)
+                    return None, _KYC_GATE_MSG
+
                 if WithdrawalRequest.objects.filter(
                     user=request.user, status=WithdrawalRequest.STATUS_PENDING,
                 ).exists():
@@ -5236,7 +5255,13 @@ def profile_view(request):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @login_required
+@never_cache
 def kyc_view(request):
+    # Keep both uploads on the KYC endpoint with its existing body-size limit.
+    if request.GET.get("paso") == "domicilio":
+        from .residence import submit_proof
+        return submit_proof(request)
+
     kyc, _ = KYCProfile.objects.get_or_create(user=request.user)
 
     editable = kyc.status in (KYCProfile.STATUS_NOT_STARTED, KYCProfile.STATUS_REJECTED)
@@ -5291,7 +5316,9 @@ def kyc_view(request):
         else:
             form = KYCProfileForm(instance=kyc)
 
+    from .residence import residence_context
     return render(request, "simulator/kyc.html", {
+        **residence_context(kyc),
         "kyc":            kyc,
         "form":           form,
         "editable":       editable,

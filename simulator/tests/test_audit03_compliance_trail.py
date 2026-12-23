@@ -603,6 +603,9 @@ class PostgresRealConcurrencyTests(TransactionTestCase):
                 _run_approve(qs, self.admin)
             except Exception as exc:  # pragma: no cover
                 errors.append(exc)
+            finally:
+                # Connections are thread-local. Release each before DB teardown.
+                connection.close()
 
         t1 = threading.Thread(target=_worker)
         t2 = threading.Thread(target=_worker)
