@@ -1,0 +1,55 @@
+{% load ui_language %}
+<section class="kyc-card" aria-labelledby="aml-title">
+  <h2 class="kyc-title" id="aml-title">{% ui "Información de cumplimiento" %}</h2>
+  <p class="kyc-sub">{% ui "Esta declaración complementa tu verificación de identidad. Nuestro equipo revisará el origen de los fondos y los datos declarados." %}</p>
+  {% if last_declaration %}
+    {% if id_expired %}<p class="kyc-reason">{% ui "El documento venció. Adjunta el documento vigente." %}</p>
+    {% elif declaration_form %}<p class="kyc-reason">{% ui "Actualiza tu declaración para una nueva revisión." %}</p>
+    {% else %}
+      <span class="kyc-status-badge badge-pending">{% ui "Declaración recibida" %}</span>
+      <p>{{ last_declaration.submitted_at|date:"d/m/Y" }}</p>
+    {% endif %}
+  {% endif %}
+  {% if declaration_form %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'simulator:kyc' %}?paso=cumplimiento" autocomplete="off">
+      {% csrf_token %}
+      {{ declaration_form.previous }}
+      {% if declaration_form.errors %}<p role="alert" class="form-alert">{% ui "Revisa tu declaración y vuelve a enviarla." %}</p>{% endif %}
+      <div class="field">
+        <label for="aml_birth">{% ui "Fecha de nacimiento" %}</label>
+        {{ declaration_form.birth }}
+        <div class="field-error">{% ui_errors declaration_form.birth.errors %}</div>
+      </div>
+      <div class="field">
+        <label for="aml_expires">{% ui "Vencimiento del documento de identidad" %}</label>
+        {{ declaration_form.expires }}
+        <label style="margin-top:.7rem">{{ declaration_form.indefinite }} {% ui "Mi documento no tiene fecha de vencimiento" %}</label>
+        <div class="field-error">{% ui_errors declaration_form.expires.errors %}</div>
+      </div>
+      {% if renew_image %}
+        <div class="field">
+          <label for="aml_image">{% ui "Documento renovado · JPG o PNG de hasta 5 MB" %}</label>
+          {{ declaration_form.image }}
+          <div class="field-error">{% ui_errors declaration_form.image.errors %}</div>
+        </div>
+      {% endif %}
+      <div class="field">
+        <label for="aml_source">{% ui "Origen principal de los fondos" %}</label>
+        {{ declaration_form.source }}
+        <div class="field-error">{% ui_errors declaration_form.source.errors %}</div>
+      </div>
+      <div class="field">
+        <label for="aml_purpose">{% ui "Uso previsto de la cuenta" %}</label>
+        {{ declaration_form.purpose }}
+        <div class="field-error">{% ui_errors declaration_form.purpose.errors %}</div>
+      </div>
+      <div class="field">
+        <label for="aml_pep">{% ui "¿Eres una persona políticamente expuesta (PEP)?" %}</label>
+        {{ declaration_form.pep }}
+        <p class="field-hint">{% ui "Indica si desempeñas o has desempeñado una función pública destacada." %}</p>
+        <div class="field-error">{% ui_errors declaration_form.pep.errors %}</div>
+      </div>
+      <button type="submit" class="btn-kyc">{% ui "Enviar declaración" %}</button>
+    </form>
+  {% endif %}
+</section>

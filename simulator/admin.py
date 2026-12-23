@@ -5669,6 +5669,7 @@ class FundedConfigAdmin(admin.ModelAdmin):
 # KYC
 # ─────────────────────────────────────────────
 
+from . import aml_admin  # noqa: F401
 from . import residence_admin  # noqa: F401  Register the separate residence review.
 
 
@@ -6526,6 +6527,7 @@ class MoneyBrokerAdminSite(admin.AdminSite):
             "auditlog",
         ]),
         ("COMPLIANCE", "compliance", [
+            "duediligence", "compliancealert", "countryrule",
             "emailverification",
             "termsacceptance",
             "totpdevice",

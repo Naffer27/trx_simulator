@@ -110,6 +110,12 @@
   box-shadow: 0 6px 20px rgba(255,215,0,.22);
 }
 .btn-kyc:active { transform: translateY(0); }
+@media (max-width: 480px) {
+  .kyc-card { padding: 22px 16px; overflow-wrap: anywhere; }
+  .kyc-card .field input:not([type="checkbox"]), .kyc-card .field select {
+    max-width: 100%; min-width: 0; min-height: 44px; font-size: 16px;
+  }
+}
 .kyc-info-icon { font-size: 2rem; margin-bottom: 14px; }
 {% endblock %}
 
@@ -131,8 +137,7 @@
       <div class="kyc-info-icon" style="color:var(--bull);">✔</div>
       <h1 class="kyc-title">{% ui "Identidad Verificada" %}</h1>
       <p class="kyc-sub">
-        {% ui "Tu identidad ha sido verificada exitosamente." %}<br>
-        {% if not residence %}{% ui "Puedes realizar retiros y abrir cuentas reales sin restricciones." %}{% endif %}
+        {% ui "Tu identidad ha sido verificada exitosamente." %}
       </p>
 
     {# ── PENDING ── #}
@@ -160,8 +165,8 @@
         <div class="kyc-info-icon" style="color:var(--gold);">&#x1F4CB;</div>
         <h1 class="kyc-title">{% ui "Verificación de Identidad" %}</h1>
         <p class="kyc-sub">
-          {% ui "Para acceder a retiros y cuentas reales, debemos verificar tu identidad." %}<br>
-          {% ui "Sube un documento de identidad válido y un selfie. Tus datos están protegidos y se usan solo para cumplimiento regulatorio." %}
+          {% ui "Para retirar fondos necesitas tener la identidad verificada." %}<br>
+          {% ui "Adjunta un documento de identidad válido. La selfie es opcional." %}
         </p>
       {% endif %}
 
@@ -186,12 +191,11 @@
 
         <div class="field">
           <label for="{{ form.country.id_for_label }}">{% ui "País de residencia" %}</label>
-          <input type="text"
-                 id="{{ form.country.id_for_label }}"
-                 name="country"
-                 value="{{ form.country.value|default:'' }}"
-                 placeholder="{% ui "Ej: Venezuela" %}"
-                 required>
+          <select name="country" id="{{ form.country.id_for_label }}" required>
+            {% for key, label in countries %}
+              <option value="{{ key }}"{% if key == selected_country %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
           {% for err in form.country.errors %}<p class="field-error">{{ err }}</p>{% endfor %}
         </div>
 
@@ -244,6 +248,7 @@
       </form>
     {% endif %}
   </div>
+  {% if show_aml %}{% include "simulator/aml_profile.html" %}{% endif %}
   {% if residence %}
     {% include "simulator/residence.html" %}
   {% endif %}

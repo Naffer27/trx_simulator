@@ -1,0 +1,22 @@
+[Unit]
+Description=Money Broker internal compliance review signals
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=trx_sim
+Group=trx_sim
+WorkingDirectory=/opt/trx_sim
+EnvironmentFile=/opt/trx_sim/.env
+EnvironmentFile=/etc/money-luma.env
+EnvironmentFile=/etc/money-crypto-v2.env
+EnvironmentFile=/etc/money-gold-real.env
+EnvironmentFile=/etc/money-session-security.env
+ExecStart=/opt/trx_sim/venv-security-a9243aa/bin/python -B /opt/trx_sim/manage.py scan_compliance --apply
+TimeoutStartSec=120
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+Nice=10

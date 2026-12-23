@@ -1,0 +1,11 @@
+[Unit]
+Description=Money Broker compliance monitor every 15 minutes
+
+[Timer]
+OnActiveSec=15min
+OnUnitActiveSec=15min
+AccuracySec=30s
+Unit=money-aml.service
+
+[Install]
+WantedBy=timers.target

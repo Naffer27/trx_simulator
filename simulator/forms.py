@@ -421,6 +421,13 @@ class UserProfileForm(forms.ModelForm):
 
 
 class KYCProfileForm(forms.ModelForm):
+    def clean_country(self):
+        from .aml import COUNTRIES, country_code
+        code = country_code(self.cleaned_data["country"])
+        if not code:
+            raise forms.ValidationError("Selecciona un país válido.")
+        return COUNTRIES[code][0]
+
     class Meta:
         model  = KYCProfile
         fields = [

@@ -1258,6 +1258,11 @@ def create_account_view(request):
             request.session["acct_error"] = _TERMS_GATE_MSG
             return redirect("simulator:accounts")
 
+        from .aml import entry_restricted, BLOCKED
+        if entry_restricted(request.user):
+            request.session["acct_error"] = BLOCKED
+            return redirect("simulator:accounts")
+
     # ── Validate amount for REAL ───────────────────────────────────────────────
     if not is_demo:
         raw_amount = request.POST.get("amount", "").strip()
@@ -1407,6 +1412,11 @@ def fund_account_view(request, account_id):
     amount = form.cleaned_data["amount"]
     wallet, _ = get_or_create_wallet(request.user)
 
+    from .aml import entry_restricted, BLOCKED
+    if account.account_type in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES and entry_restricted(request.user):
+        request.session["acct_error"] = BLOCKED
+        return redirect("simulator:accounts")
+
     try:
         transfer_to_account(
             wallet.id, account.id, amount,
@@ -1520,6 +1530,10 @@ def transfer_funds_view(request):
 
     try:
         if src[0] == "wallet":
+            from .aml import entry_restricted, BLOCKED
+            if entry_restricted(request.user):
+                request.session["acct_error"] = BLOCKED
+                return back
             transfer_to_account(
                 wallet.id, account.id, amount,
                 note=f"Fund account #{account.id}",
@@ -2076,6 +2090,9 @@ def deposit_view(request):
 
     Wallet-first: no trading account needed. Funds land in Wallet.
     """
+    from .aml import entry_restricted, BLOCKED
+    if request.method == "POST" and entry_restricted(request.user):
+        return HttpResponse(BLOCKED, status=403)
     # The active Luma pilot owns new deposits; never fall through to NOWPayments.
     from .luma_payments import enabled as luma_enabled
     from .luma_pilot import deposit_allowed as luma_allowed
@@ -5257,6 +5274,9 @@ def profile_view(request):
 @login_required
 @never_cache
 def kyc_view(request):
+    from . import aml
+    if request.GET.get("paso") == "cumplimiento":
+        return aml.submit(request)
     # Keep both uploads on the KYC endpoint with its existing body-size limit.
     if request.GET.get("paso") == "domicilio":
         from .residence import submit_proof
@@ -5319,6 +5339,9 @@ def kyc_view(request):
     from .residence import residence_context
     return render(request, "simulator/kyc.html", {
         **residence_context(kyc),
+        **aml.customer_context(request, kyc),
+        "countries": aml.options(aml.COUNTRIES, aml.language(request)),
+        "selected_country": aml.country_code(form["country"].value()) if form else "",
         "kyc":            kyc,
         "form":           form,
         "editable":       editable,

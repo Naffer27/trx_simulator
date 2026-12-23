@@ -3079,6 +3079,12 @@ class KYCProfile(models.Model):
         return self.status == self.STATUS_PENDING
 
 
+# Separate tables; Django discovers their migrations and permissions here.
+from .aml_models import (  # noqa: E402, F401
+    ComplianceAlert, ComplianceEntry, ComplianceRun, CountryRule, DueDiligence,
+)
+
+
 class ResidenceProof(models.Model):
     """One immutable submission per attempt. Identity verification is separate."""
     class State(models.TextChoices):

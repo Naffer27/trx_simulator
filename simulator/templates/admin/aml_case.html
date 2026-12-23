@@ -1,0 +1,33 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div style="max-width:52rem">
+  <p>Cliente #{{ owner }} · {{ obj.get_state_display }}</p>
+  {% block details %}
+    <h2>{{ obj.get_rule_display }}</h2>
+    <p>Referencia {{ obj.source }} · Detectada el {{ obj.created_at|date:"d/m/Y H:i" }}</p>
+    <p>Último control del monitor · {{ last_run|date:"d/m/Y H:i"|default:"Pendiente" }}</p>
+    <p>Esta señal requiere evaluación humana. No modifica saldos ni determina por sí sola una infracción.</p>
+  {% endblock %}
+  {% if form %}
+  <form method="post">{% csrf_token %}
+    <fieldset class="module aligned">
+      <h2>Registrar revisión</h2>
+      {% for item in form.visible_fields %}
+        <div class="form-row"><div class="flex-container">{{ item.label_tag }} {{ item }}</div></div>
+      {% endfor %}
+      {{ form.revision }}
+    </fieldset>
+    <p>Usa referencias internas. Omite datos de documentos, números de cuenta y claves.</p>
+    <input type="submit" value="Guardar decisión">
+  </form>
+  {% endif %}
+  <h2>Historial reciente</h2>
+  {% for event, data in entries %}
+    <div class="module">
+      <p>{{ event.created_at|date:"d/m/Y H:i" }} · Revisor #{{ event.author_id }} · {{ data.previous }} → {{ data.state }}</p>
+      <p>{{ data.reason }}</p>
+      {% if data.risk %}<p>Riesgo {{ data.risk }} · PEP {{ data.pep }} · Sanciones {{ data.sanctions }} · {{ data.source }} {{ data.checked }} · Próxima revisión {{ data.next_check }}</p>{% endif %}
+    </div>
+  {% empty %}<p>Sin decisiones previas.</p>{% endfor %}
+</div>
+{% endblock %}

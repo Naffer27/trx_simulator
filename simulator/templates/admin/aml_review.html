@@ -1,0 +1,9 @@
+{% extends "admin/aml_case.html" %}
+{% block details %}
+<h2>{{ obj.profile.legal_name }} · {{ obj.country|default:"País por confirmar" }}</h2>
+<p><a href="{% url 'admin:simulator_kycprofile_change' obj.profile_id %}">Ver expediente de identidad</a></p>
+<p>Nacimiento {{ info.birth }} · {{ age }} años · Vencimiento declarado {{ obj.expires|date:"d/m/Y"|default:"Sin vencimiento" }}</p>
+<p>Fondos · {{ funds }} &nbsp; Finalidad · {{ purpose }} &nbsp; PEP declarada · {{ pep }}</p>
+{% if image %}<p><a href="{% url 'admin:simulator_aml_image' obj.pk %}" target="_blank" rel="noopener noreferrer">Ver documento de renovación</a></p>{% endif %}
+<p>Las consultas de listas son manuales. Registra una fuente verificable y su fecha. La decisión se conserva por separado de la aprobación de identidad.</p>
+{% endblock %}

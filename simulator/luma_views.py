@@ -12,6 +12,9 @@ from .luma_payments import deposit_routes,enabled,create_quote,activate_quote,au
 def checkout(request,quote_id=None):
     from .luma_pilot import deposit_allowed as allowed
     if not enabled() or not allowed(request.user):raise Http404
+    from .aml import entry_restricted, BLOCKED
+    if request.method == "POST" and entry_restricted(request.user):
+        return HttpResponse(BLOCKED, status=403)
     from .views import _is_email_verified,_has_accepted_terms
     if not _is_email_verified(request.user) or not _has_accepted_terms(request.user):
         return HttpResponse('Verifica tu correo y acepta las condiciones antes de depositar.',status=403)

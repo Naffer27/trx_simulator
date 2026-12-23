@@ -4314,5 +4314,89 @@
   "Usa una imagen JPG o PNG válida de hasta 5 MB.": {
     "es": "Usa una imagen JPG o PNG válida de hasta 5 MB.",
     "en": "Use a valid JPG or PNG image up to 5 MB."
+  },
+  "Información de cumplimiento": {
+    "es": "Información de cumplimiento",
+    "en": "Compliance information"
+  },
+  "Esta declaración complementa tu verificación de identidad. Nuestro equipo revisará el origen de los fondos y los datos declarados.": {
+    "es": "Esta declaración complementa tu verificación de identidad. Nuestro equipo revisará el origen de los fondos y los datos declarados.",
+    "en": "This declaration supplements your identity check. Our team will review your source of funds and the details you provide."
+  },
+  "El documento venció. Adjunta el documento vigente.": {
+    "es": "El documento venció. Adjunta el documento vigente.",
+    "en": "Your document has expired. Attach a valid document."
+  },
+  "Actualiza tu declaración para una nueva revisión.": {
+    "es": "Actualiza tu declaración para una nueva revisión.",
+    "en": "Update your declaration for a new review."
+  },
+  "Declaración recibida": {
+    "es": "Declaración recibida",
+    "en": "Declaration received"
+  },
+  "Revisa tu declaración y vuelve a enviarla.": {
+    "es": "Revisa tu declaración y vuelve a enviarla.",
+    "en": "Check your declaration and resubmit it."
+  },
+  "Fecha de nacimiento": {
+    "es": "Fecha de nacimiento",
+    "en": "Date of birth"
+  },
+  "Vencimiento del documento de identidad": {
+    "es": "Vencimiento del documento de identidad",
+    "en": "Identity document expiry date"
+  },
+  "Mi documento no tiene fecha de vencimiento": {
+    "es": "Mi documento no tiene fecha de vencimiento",
+    "en": "My document has no expiry date"
+  },
+  "Documento renovado · JPG o PNG de hasta 5 MB": {
+    "es": "Documento renovado · JPG o PNG de hasta 5 MB",
+    "en": "Renewed document · JPG or PNG up to 5 MB"
+  },
+  "Origen principal de los fondos": {
+    "es": "Origen principal de los fondos",
+    "en": "Primary source of funds"
+  },
+  "Uso previsto de la cuenta": {
+    "es": "Uso previsto de la cuenta",
+    "en": "Intended account use"
+  },
+  "¿Eres una persona políticamente expuesta (PEP)?": {
+    "es": "¿Eres una persona políticamente expuesta (PEP)?",
+    "en": "Are you a politically exposed person (PEP)?"
+  },
+  "Indica si desempeñas o has desempeñado una función pública destacada.": {
+    "es": "Indica si desempeñas o has desempeñado una función pública destacada.",
+    "en": "Indicate if you hold or have held a prominent public function."
+  },
+  "Enviar declaración": {
+    "es": "Enviar declaración",
+    "en": "Submit declaration"
+  },
+  "Selecciona un país válido.": {
+    "es": "Selecciona un país válido.",
+    "en": "Select a valid country."
+  },
+  "Revisa la fecha de nacimiento.": {
+    "es": "Revisa la fecha de nacimiento.",
+    "en": "Check your date of birth."
+  },
+  "Indica el vencimiento o marca que el documento no vence.": {
+    "es": "Indica el vencimiento o marca que el documento no vence.",
+    "en": "Enter the expiry date or check that your document has no expiry date."
+  },
+  "El documento ya venció.": {
+    "es": "El documento ya venció.",
+    "en": "Your document has expired."
+  },
+  "Para retirar fondos necesitas tener la identidad verificada.": {
+    "es": "Para retirar fondos necesitas tener la identidad verificada.",
+    "en": "You need a verified identity to withdraw funds."
+  },
+  "Adjunta un documento de identidad válido. La selfie es opcional.": {
+    "es": "Adjunta un documento de identidad válido. La selfie es opcional.",
+    "en": "Attach a valid identity document. A selfie is optional."
   }
 }

@@ -1,0 +1,128 @@
+"""Separate due diligence records. No accounting or trading state lives here."""
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+
+USER = settings.AUTH_USER_MODEL
+
+
+class CountryRule(models.Model):
+    code = models.CharField("País", unique=True, max_length=2)
+    min_age = models.PositiveSmallIntegerField(
+        "Edad mínima", null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(120)])
+    restricted = models.BooleanField("Jurisdicción restringida", default=False)
+    enforce = models.BooleanField(
+        "Aplicar a nuevas entradas reales", default=False,
+        help_text="Solo para país identificado. Limita nuevas altas reales, depósitos y fondeo. "
+                  "Se conservan registro, demo, salida de fondos y posiciones existentes.")
+    reference = models.CharField("Referencia de la política aprobada", max_length=120)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "regla territorial"
+        verbose_name_plural = "reglas de país y edad"
+
+    def __str__(self):
+        return self.code
+
+
+class DueDiligence(models.Model):
+    """Each declaration is immutable. Review state is separate from identity approval."""
+    class State(models.TextChoices):
+        NEW = "new", "Por revisar"
+        REVIEW = "review", "Revisión reforzada"
+        UPDATE = "update", "Actualización solicitada"
+        DONE = "done", "Revisada"
+
+    class Risk(models.TextChoices):
+        LOW = "low", "Bajo"
+        MEDIUM = "medium", "Medio"
+        HIGH = "high", "Alto"
+
+    class Result(models.TextChoices):
+        PENDING = "pending", "Sin comprobar"
+        NEGATIVE = "negative", "Sin coincidencias documentadas"
+        POSSIBLE = "possible", "Posible coincidencia"
+        MATCH = "match", "Coincidencia confirmada"
+
+    profile = models.ForeignKey("simulator.KYCProfile", on_delete=models.PROTECT, related_name="declarations")
+    country = models.CharField("País", max_length=2)
+    data = models.BinaryField(editable=False)
+    expires = models.DateField("Vencimiento del documento", null=True)
+    submitted_at = models.DateTimeField("Envío", auto_now_add=True)
+    state = models.CharField("Estado", max_length=10, choices=State.choices, default=State.NEW)
+    risk = models.CharField("Riesgo", max_length=10, choices=Risk.choices, blank=True)
+    pep = models.CharField("PEP", max_length=12, choices=Result.choices, default=Result.PENDING)
+    sanctions = models.CharField("Sanciones", max_length=12, choices=Result.choices, default=Result.PENDING)
+    reviewer = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True)
+    next_check = models.DateField("Próxima revisión", null=True)
+    revision = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "expediente de cumplimiento"
+        verbose_name_plural = "expedientes de cumplimiento"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"Expediente #{self.pk}"
+
+
+class ComplianceAlert(models.Model):
+    class State(models.TextChoices):
+        NEW = "new", "Abierta"
+        CHECK = "check", "En investigación"
+        ESCALATE = "escalate", "Escalada"
+        CLOSED = "closed", "Resuelta"
+
+    class Rule(models.TextChoices):
+        FLOW = "flow", "Retiro solicitado tras depósito"
+        REPEATED = "repeated", "Frecuencia de movimientos"
+        PEP = "pep", "Revisión de declaración PEP"
+        MATCH = "match", "Revisión de coincidencia"
+        COUNTRY = "country", "Revisión territorial"
+        AGE = "age", "Revisión de edad"
+        EXPIRING = "expiring", "Documento próximo a vencer"
+        EXPIRED = "expired", "Documento vencido"
+        REVIEW = "review", "Revisión periódica pendiente"
+        MISSING = "missing", "Faltan datos de cumplimiento"
+
+    user = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    rule = models.CharField("Señal", choices=Rule.choices, max_length=12)
+    source = models.CharField(max_length=100)
+    created_at = models.DateTimeField("Detección", auto_now_add=True)
+    state = models.CharField("Estado", choices=State.choices, max_length=12, default=State.NEW)
+    reviewer = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, related_name="+")
+    revision = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "alerta de cumplimiento"
+        verbose_name_plural = "alertas de cumplimiento"
+        ordering = ["-id"]
+        constraints = [models.UniqueConstraint(fields=["user", "rule", "source"], name="aml_event_once")]
+
+    def __str__(self):
+        return f"Alerta #{self.pk}"
+
+
+class ComplianceEntry(models.Model):
+    """Private, append-only via the application. Free text is always sealed."""
+    review = models.ForeignKey(DueDiligence, null=True, related_name="entries", on_delete=models.PROTECT)
+    alert = models.ForeignKey(ComplianceAlert, null=True, related_name="entries", on_delete=models.PROTECT)
+    author = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    record = models.BinaryField(editable=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(
+            condition=(models.Q(review__isnull=False, alert__isnull=True) |
+                       models.Q(review__isnull=True, alert__isnull=False)), name="aml_single_parent")]
+
+
+class ComplianceRun(models.Model):
+    """Durable watermark, exclusively for the local monitor."""
+    last_success = models.DateTimeField(null=True)
+    class Meta:
+        default_permissions = ()
