@@ -1,0 +1,309 @@
+{% load ui_language %}{% ui_language as chart_lang %}
+<style>
+.mb-pick,.mb-list,.mb-note {
+  --pick-panel:var(--surface,#11161e);--pick-line:var(--border,#252d39);
+  --pick-text:var(--text,#e8ecf2);--pick-muted:var(--muted,#8a94a6);
+  --pick-gold:var(--brand-text,#f5c518);--pick-active:rgba(245,197,24,.09);
+  --pick-green:#37ca99;--pick-violet:#b79aff;
+  font:inherit;color:var(--pick-text);box-sizing:border-box;letter-spacing:normal;
+}
+[data-theme="dia"] :is(.mb-pick,.mb-list,.mb-note),[data-mb-theme="dia"] :is(.mb-pick,.mb-list,.mb-note) {
+  --pick-gold:#866000;--pick-green:#087552;--pick-violet:#7450bd;--pick-active:#fff6d7;
+}
+.mb-pick {display:flex;align-items:center;gap:7px;flex:none}
+.mb-pick button,.mb-list button {font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.mb-pick button:focus-visible,.mb-list button:focus-visible {outline:2px solid var(--pick-gold);outline-offset:-2px}
+.mb-pick #mb-current {
+  display:inline-flex;align-items:center;gap:7px;white-space:nowrap;flex:none;height:34px;
+  color:var(--pick-text);border:1px solid rgba(245,197,24,.36);border-radius:30px;
+  background:var(--pick-panel);padding:0 11px;font-size:12px;font-weight:550;line-height:1.2
+}
+.mb-pick #mb-current:hover,.mb-pick #mb-current[aria-expanded=true]{background:var(--pick-active);border-color:var(--pick-gold)}
+#mb-current svg{color:var(--pick-gold);transition:transform .12s}
+#mb-current[aria-expanded=true] svg{transform:rotate(180deg)}
+.mb-kind{font-size:10px;font-weight:750;letter-spacing:.07em;color:var(--pick-gold)}
+[data-kind="pamm"] .mb-kind,.mb-list .mb-set[data-kind="pamm"]{color:var(--pick-violet)}
+[data-kind="demo"] .mb-kind,.mb-list .mb-set[data-kind="demo"]{color:var(--pick-green)}
+.mb-pick--mobile #mb-current {
+  height:38px;gap:6px;font-size:13px;color:var(--summary-accent,#f5c518);
+  background:rgba(245,197,24,.09);border-color:rgba(245,197,24,.4);font-weight:650
+}
+.mb-pick--mobile #mb-current svg{color:inherit}
+@media(max-width:365px){.mba-top:has(.mb-pick--mobile){gap:7px}.mb-pick--mobile #mb-current{padding:0 8px;font-size:12px}}
+.mb-list {
+  position:fixed;inset:auto;margin:0;padding:0;width:min(370px,calc(100vw - 20px));
+  max-width:none;max-height:min(540px,80dvh);border-radius:17px;overflow:hidden;
+  background:var(--pick-panel);border:1px solid var(--pick-line);box-shadow:0 16px 54px #0005;
+  font-size:14px;text-align:left;white-space:normal;line-height:1.4
+}
+.mb-list[open]{display:flex;flex-direction:column}
+.mb-list::backdrop{background:rgba(3,6,12,.18)}
+.mb-list .mb-cap{display:flex;gap:8px;align-items:center;flex:none;padding:13px 13px 12px 18px;border-bottom:1px solid var(--pick-line)}
+.mb-list h2{margin:0 auto 0 0;font:inherit;font-size:16px;font-weight:700;color:inherit}
+.mb-list .mb-icon{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;min-height:32px;min-width:32px;color:var(--pick-muted);font-size:12px}
+.mb-icon:hover,.mb-list .mb-row:hover{background:var(--pick-active)}
+.mb-list #mb-groups{padding:5px 8px 12px;overflow-y:auto;overscroll-behavior:contain}
+.mb-list .mb-set{margin:0;padding:0;color:var(--pick-gold)}
+.mb-list h3{display:flex;align-items:center;gap:7px;padding:12px 10px 5px;margin:0;color:inherit;font-size:11px;letter-spacing:.07em;text-transform:uppercase;font-weight:700}
+.mb-list .mb-row {
+  width:100%;min-height:48px;display:flex;align-items:center;gap:9px;text-align:left;
+  padding:9px 11px;border-radius:10px;font-weight:550;color:var(--pick-text);font-size:14px
+}
+.mb-list .mb-row[aria-current]{background:var(--pick-active);box-shadow:inset 0 0 0 1px rgba(245,197,24,.29)}
+.mb-row .mb-title{overflow-wrap:anywhere;flex:1;min-width:0}
+.mb-row .mb-amount{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.mb-row .mb-tick{color:var(--pick-gold);font-size:16px;font-weight:700;width:15px}
+.mb-list .mb-help{display:block;margin:0;padding:12px 10px;font-size:13px;color:var(--pick-muted)}
+.mb-list a{color:var(--pick-gold)}
+.mb-note{position:fixed;top:72px;left:50%;transform:translateX(-50%);font-size:14px;border-radius:12px;box-shadow:0 4px 25px #0004;background:var(--pick-panel);border:1px solid var(--pick-gold);padding:13px 16px;z-index:101;width:max-content;max-width:88vw;white-space:normal}
+.mb-list[aria-busy=true] #mb-groups{pointer-events:none;opacity:.55}
+@media(max-width:1180px){.v2-topbar.v2-topbar--one:has(.mb-pick){gap:8px}.v2-topbar:has(.mb-pick) .v2-hinst{overflow:hidden}}
+@media(max-width:900px){.v2-topbar.v2-topbar--one:has(.mb-pick){overflow-x:auto}.v2-topbar .mb-pick{order:-1}.v2-topbar .v2-back,.v2-topbar .v2-logo{order:-2}}
+@media(max-width:640px),(pointer:coarse) and (max-height:520px){
+  .mb-list,.mb-list[open]{inset:auto 0 0;width:100%;border-radius:20px 20px 0 0;max-height:88dvh;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .mb-list::backdrop{background:#04081085}
+  .mb-list .mb-row{min-height:54px}
+  .mb-list .mb-icon{min-width:40px;min-height:40px}
+  .mb-list .mb-cap{padding:9px 10px 9px 18px}
+}
+</style>
+<div class="mb-pick{% if phone %} mb-pick--mobile{% endif %}">
+  <button type="button" id="mb-current" aria-haspopup="dialog" aria-controls="mb-list" aria-expanded="false"
+          data-id="{{ account_id|stringformat:'s' }}" data-type="{{ account.account_type }}" data-language="{{ chart_lang }}">
+    {% if not phone %}<span class="v2-dot" id="v2-conn"></span><span hidden id="v2-account-label"></span>{% endif %}
+    {% if phone %}<span>{% if chart_lang == "en" %}Switch{% else %}Cambiar{% endif %}</span>
+    {% else %}<span class="mb-kind"></span><span id="mb-label">#{{ account_id }} · {{ account.account_type }}</span>{% endif %}
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</div>
+<dialog id="mb-list" class="mb-list" aria-labelledby="mb-heading">
+  <div class="mb-cap">
+    <h2 id="mb-heading">{% if chart_lang == "en" %}My accounts{% else %}Mis cuentas{% endif %}</h2>
+    <button type="button" class="mb-icon" id="mb-privacy" aria-pressed="false">
+      {% if chart_lang == "en" %}Balance{% else %}Saldo{% endif %} (USD)
+      <svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.5" fill="none" aria-hidden="true">
+        <path d="M1 10Q10 -3 19 10Q10 23 1 10Z"/><circle cx="10" cy="10" r="3"/><path id="mb-slash" d="M3 3L17 17" visibility="hidden"/>
+      </svg>
+    </button>
+    <button type="button" class="mb-icon" id="mb-close" aria-label="{% if chart_lang == 'en' %}Close{% else %}Cerrar{% endif %}">
+      <svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M3 13L13 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div id="mb-groups" aria-live="polite"></div>
+</dialog>
+<div id="mb-note" class="mb-note" hidden role="status"></div>
+<script>
+(function () {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const trigger = byId('mb-current'), dialog = byId('mb-list'), groups = byId('mb-groups');
+  const en = trigger.dataset.language === 'en';
+  const t = (es, english) => en ? english : es;
+  const offerPath = /^\/pamm\/adelanto\/oferta\/([a-f0-9-]{36})\/mb-charts\/(?:nativo\/)?$/i;
+  const offer = (location.pathname.match(offerPath) || [])[1];
+  const id = trigger.dataset.id, type = trigger.dataset.type;
+  const kind = offer ? 'pamm' : type === 'DEMO' ? 'demo' :
+    ['RETAIL','ECN','STANDARD','CRYPTO'].includes(type) ? 'real' : '';
+  trigger.dataset.kind = kind;
+
+  const title = (num, product) => t('Cuenta ', 'Account ') + num + (product === 'DEMO' ? '' : ' · ' + product);
+  const activeName = offer ? t('Maestra', 'Master') + ' #' + id : title(id, type);
+  trigger.setAttribute('aria-label', t('Cambiar de cuenta. ', 'Switch account. ') + kind.toUpperCase() + ' ' + activeName);
+  {% if phone %}
+  // Keep the chart free of controls. Only a temporary status belongs outside Cuenta.
+  trigger.closest('.mob-foundation').append(byId('mb-note'));
+  {% else %}
+  trigger.querySelector('.mb-kind').textContent = kind.toUpperCase();
+  byId('mb-label').textContent = activeName;
+  {% endif %}
+
+  // The fragment belongs to this navigation, including the native PAMM redirect.
+  // It carries no account credentials, positions, balances or order inputs.
+  const compact = s => String(s || '').toUpperCase().replace('/', '');
+  const validTF = /^(?:1m|5m|15m|1h|4h|1d)$/;
+  const incoming = location.hash.match(/^#mb-chart=([A-Z0-9]{2,18})?,(1m|5m|15m|1h|4h|1d)$/);
+  if (incoming) {
+    try { history.replaceState(history.state, '', location.pathname + location.search); } catch (_) {}
+    {% if phone %}
+    const notice = byId('mb-note');
+    notice.textContent = kind.toUpperCase() + ' · ' + activeName;
+    notice.hidden = false;
+    setTimeout(() => { if (!notice.dataset.warning) notice.hidden = true; }, 2400);
+    {% endif %}
+  }
+  const chart = {
+    tf: incoming ? incoming[2] : null,
+    match(symbols) {
+      if (!incoming || !incoming[1]) return null;
+      const found = symbols.find(s => compact(s) === incoming[1]);
+      if (!found) {
+        const note = byId('mb-note');
+        note.dataset.warning = '1';
+        note.textContent = incoming[1] + t(' no está disponible en esta cuenta. Revisa el instrumento antes de operar.',
+          ' is unavailable on this account. Check the instrument before trading.');
+        note.hidden = false;
+        setTimeout(() => { note.hidden = true; }, 9000);
+      }
+      return found;
+    },
+    read() { return {symbol:incoming?.[1], tf:this.tf}; }
+  };
+  window.mbChartAccounts = chart;
+  let request, switching = false, privateMode = false;
+  try { privateMode = sessionStorage.getItem('mb-charts-hide-balances') === '1'; } catch (_) {}
+  const privacy = byId('mb-privacy');
+  const amounts = new Map();
+  const number = new Intl.NumberFormat({% if phone %}undefined{% else %}'en-US'{% endif %}, {minimumFractionDigits:2, maximumFractionDigits:2});
+  function paintBalances() {
+    privacy.setAttribute('aria-pressed', String(privateMode));
+    privacy.setAttribute('aria-label', privateMode ? t('Mostrar saldos', 'Show balances') : t('Ocultar saldos', 'Hide balances'));
+    byId('mb-slash').setAttribute('visibility', privateMode ? 'visible' : 'hidden');
+    amounts.forEach((value, el) => { el.textContent = privateMode ? '••••••' : value; });
+  }
+  privacy.onclick = () => {
+    privateMode = !privateMode;
+    try { sessionStorage.setItem('mb-charts-hide-balances', privateMode ? '1' : '0'); } catch (_) {}
+    paintBalances();
+  };
+  function element(tag, cls, text) {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function section(key, label, path) {
+    const group = element('section','mb-set');
+    group.dataset.kind = key;
+    const h = element('h3','',label);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const shape = document.createElementNS(svg.namespaceURI,'path');
+    svg.setAttribute('viewBox','0 0 20 20');
+    svg.setAttribute('width','16'); svg.setAttribute('height','16');
+    svg.setAttribute('aria-hidden','true');
+    shape.setAttribute('d',path); shape.setAttribute('fill','none');
+    shape.setAttribute('stroke','currentColor'); shape.setAttribute('stroke-width','1.6');
+    shape.setAttribute('stroke-linejoin','round'); shape.setAttribute('stroke-linecap','round');
+    svg.append(shape); h.prepend(svg); group.append(h);
+    return group;
+  }
+  function row(parent, name, value, active, path) {
+    const button = element('button','mb-row');
+    button.type = 'button';
+    button.append(element('span','mb-title',name));
+    const detail = element('span','mb-amount',value);
+    if (parent.dataset.kind !== 'pamm') amounts.set(detail,value);
+    button.append(detail,element('span','mb-tick',active ? '✓' : ''));
+    if (active) button.setAttribute('aria-current','true');
+    button.onclick = () => {
+      if (switching) return;
+      if (active) { dialog.close(); return; }
+      const state = chart.read(), sym = compact(state.symbol), tf = String(state.tf || '').toLowerCase();
+      const view = validTF.test(tf) && /^[A-Z0-9]{0,18}$/.test(sym) ? '#mb-chart=' + sym + ',' + tf : '';
+      switching = true;
+      request.abort();
+      dialog.setAttribute('aria-busy','true');
+      byId('mb-heading').textContent = t('Cambiando…','Switching…');
+      // Full same-tab navigation creates a fresh ticket and account-bound sockets.
+      location.assign(path + view);
+    };
+    parent.append(button);
+  }
+  async function fetchGroup(url, signal) {
+    return fetch(url, {method:'GET', credentials:'same-origin', mode:'same-origin',
+      redirect:'error', cache:'no-store', signal});
+  }
+  async function loadFunds(url, signal, slot) {
+    try {
+      const resp = await fetchGroup(url, signal);
+      if (signal.aborted) return;
+      if (resp.status === 204) { slot.remove(); return; }
+      if (!resp.ok || resp.headers.get('X-PAMM-Fragment') !== 'home-charts') throw Error();
+      const markup = await resp.text();
+      if (signal.aborted) return;
+      const doc = new DOMParser().parseFromString(markup, 'text/html');
+      const funds = section('pamm','PAMM','M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4');
+      for (const card of doc.querySelectorAll('.hx-pamm-card')) {
+        const name = card.querySelector('.hx-pamm-name')?.textContent.trim();
+        const href = card.querySelector('.hx-pamm-open')?.getAttribute('href');
+        if (!href || !name) continue;
+        const path = new URL(href, location.origin).pathname;
+        const match = path.match(offerPath);
+        if (!match || path.endsWith('nativo/')) continue;
+        row(funds, name, t('Gestor','Manager'), match[1] === offer, path);
+      }
+      if (funds.childElementCount === 1) throw Error();
+      slot.replaceWith(funds);
+    } catch (_) {
+      if (!signal.aborted) slot.textContent = t('PAMM no disponible. Vuelve a abrir el selector.', 'PAMM unavailable. Reopen the selector to retry.');
+    }
+  }
+  async function loadAccounts(signal) {
+    const status = element('span','mb-help',t('Cargando cuentas…','Loading accounts…'));
+    groups.replaceChildren(status);
+    try {
+      const resp = await fetchGroup('/dashboard/v2/cuentas/', signal);
+      if (!resp.ok) throw Error();
+      const data = await resp.json();
+      if (signal.aborted) return;
+      const real = section('real', t('Reales','Real'), 'M17 7V4H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h13V7H3m14 4h-4v3h4');
+      const demo = section('demo','Demo','M7 2h6m-5 0v6L3 16q-1 2 2 2h10q3 0 2-2l-5-8V2M6 12h8');
+      for (const a of data.accounts) {
+        if (!/^\/dashboard\/v2\/[1-9]\d*\/$/.test(a.url) || a.url !== '/dashboard/v2/' + a.id + '/') continue;
+        const group = a.type === 'DEMO' ? demo : real;
+        row(group, title(a.id,a.type), '$' + number.format(Number(a.balance)), !offer && a.id === id, a.url);
+      }
+      const pamm = element('span','mb-help',t('Consultando PAMM…','Checking PAMM…'));
+      groups.replaceChildren();
+      if (real.childElementCount > 1) groups.append(real);
+      if (data.pamm) groups.append(pamm);
+      if (demo.childElementCount > 1) groups.append(demo);
+      if (!amounts.size) groups.append(element('span','mb-help',t('Sin cuentas personales activas.','No active personal accounts.')));
+      paintBalances();
+      if (data.pamm) await loadFunds(data.pamm,signal,pamm);
+    } catch (_) {
+      if (signal.aborted) return;
+      status.textContent = t('No se pudieron consultar tus cuentas. ', 'Unable to load your accounts. ');
+      const retry = element('a','',t('Verificar acceso','Check access'));
+      retry.href = location.pathname;
+      status.append(retry);
+    }
+  }
+  function position() {
+    if (!dialog.open) return;
+    if (matchMedia('(max-width:640px),(pointer:coarse) and (max-height:520px)').matches) {
+      dialog.style.cssText = '';
+      return;
+    }
+    const rect = trigger.getBoundingClientRect();
+    dialog.style.top = (rect.bottom + 9) + 'px';
+    dialog.style.left = Math.max(10,Math.min(innerWidth - dialog.offsetWidth - 10,rect.right - dialog.offsetWidth)) + 'px';
+  }
+  trigger.onclick = () => {
+    if (dialog.open || switching) return;
+    amounts.clear();
+    request = new AbortController();
+    trigger.setAttribute('aria-expanded','true');
+    paintBalances();
+    dialog.showModal();
+    position();
+    loadAccounts(request.signal);
+  };
+  byId('mb-close').onclick = () => { if (!switching) dialog.close(); };
+  dialog.addEventListener('click', event => {
+    if (switching || event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+  });
+  dialog.addEventListener('cancel', event => { if (switching) event.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    request?.abort();
+    amounts.clear(); groups.replaceChildren();
+    trigger.setAttribute('aria-expanded','false');
+    trigger.focus({preventScroll:true});
+  });
+  window.addEventListener('resize',position);
+  window.addEventListener('pagehide', () => { request?.abort(); amounts.clear(); groups.replaceChildren(); });
+  window.addEventListener('pageshow', event => { if (event.persisted && (switching || dialog.open)) location.reload(); });
+})();
+</script>

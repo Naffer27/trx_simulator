@@ -1605,6 +1605,7 @@
             <span class="mba-id-row"><b>Cuenta <span class="num" id="mobAcctIdText">{{ account_id }}</span></b><span class="mba-type" id="mobAcctType">{{ account.account_type }}</span></span>
             <span class="mba-sub">Mobile Trading · Apalancamiento <span class="num" id="mobAcctLevTop">{% if account.leverage %}{{ account.leverage }}x{% else %}—{% endif %}</span></span>
           </div>
+          {% include "simulator/trade/chart_accounts.html" with phone=True %}
         </div>
         <div class="mba-eq-row">
           <div class="mba-eq-cell"><span class="label">Equity</span><span class="num mba-eq-big" id="mobAcctEquityBig">—</span></div>
@@ -4158,7 +4159,20 @@ window.__TRADE_CONFIG__ = {
   document.addEventListener('visibilitychange',()=>{if(document.hidden)watchQuotes.pause();else watchQuotes.resume();});
   window.addEventListener('pagehide',()=>watchQuotes.pause());
   window.addEventListener('pageshow',()=>{if(!document.hidden)watchQuotes.resume();});
+  const chartChoice = window.mbChartAccounts;
+  if (chartChoice && chartChoice.tf) {
+    session.selectTimeframe(chartChoice.tf);
+    renderTfSelector(session.currentTF);
+  }
   session.connect();
+  if (chartChoice) {
+    chartChoice.read = () => ({symbol: session.currentSymbol, tf: session.currentTF});
+    const symbol = chartChoice.match(MOBILE_SYMBOLS.map(item => item.symbol));
+    if (symbol && symbol !== session.currentSymbol) {
+      session.selectSymbol(symbol);
+      renderFavoriteStar();
+    }
+  }
   recomputeDailyStats();
   let statsTimer=setInterval(recomputeDailyStats,15000);
   document.addEventListener('visibilitychange',()=>{

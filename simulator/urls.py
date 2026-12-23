@@ -1,6 +1,7 @@
 # simulator/urls.py
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
+from .chart_accounts import chart_accounts
 from .crm_views import crm_metrics_view
 from .ops_account_view import ops_account_detail_view
 from .trader_analysis_view import trader_analysis_view
@@ -171,6 +172,7 @@ urlpatterns = [
     path("dashboard/",                  require_trading_unlock(trading_dashboard), name="dashboard"),
     path("dashboard/alt/",              require_trading_unlock(trading_dashboard), name="dashboard_alt"),
     # DESKTOP-V2 (vista previa) — ruta nueva; /dashboard/ sigue igual
+    path("dashboard/v2/cuentas/", chart_accounts, name="chart_accounts"),
     path("dashboard/v2/",                    require_trading_unlock(trading_dashboard_v2), name="dashboard_v2"),
     path("dashboard/v2/<int:account_id>/",   require_trading_unlock(trading_dashboard_v2), name="dashboard_v2_account"),
     path("trading/unlock/",                  trading_unlock_view, name="trading_unlock"),

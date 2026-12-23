@@ -86,7 +86,11 @@
     <div class="v2-hstat"><span>Margen usado</span><b class="num" id="v2-h-used">—</b></div>
     <div class="v2-hstat"><span>Margen libre</span><b class="num" id="v2-h-free">—</b></div>
     <span class="v2-spacer"></span>
+    {% if pamm_terminal and not broker_offer %}
     <span class="v2-status"><span class="v2-dot" id="v2-conn"></span><span id="v2-account-label">{% if account %}Cuenta {{ account_id }} · {{ account.account_type }}{% else %}Cuenta{% endif %}</span></span>
+    {% else %}
+      {% include "simulator/trade/chart_accounts.html" with phone=False %}
+    {% endif %}
     {% if pamm_terminal %}
     <form method="get" action="{% url 'terminal' %}"><select name="cuenta" aria-label="Cuenta de trading" onchange="this.form.submit()">{% for a in accounts %}<option value="{{ a.pk }}"{% if a.pk == pool.pk %} selected{% endif %}>{{ a.name }} · Master</option>{% endfor %}</select></form>
     <a class="v2-text-btn" href="{% url 'master' pool.pk %}">Registro del fondo</a>
@@ -185,7 +189,7 @@ const CONTRACT_SIZE = {{ contract_size_json|default:"{}"|safe }};</script>
 {% if pamm_terminal %}
 <script id="pamm-terminal" data-endpoint="{{ endpoint }}" src="{% static 'pamm_wallet/terminal.js' %}"></script>
 {% else %}<script src="{% static 'simulator/desktop_v2/adapter_ws.js' %}?v=margin-notice-20261128"></script>{% endif %}
-<script src="{% static 'simulator/desktop_v2/desktop-v2.js' %}?v=margin-clean-20261128"></script>
+<script src="{% static 'simulator/desktop_v2/desktop-v2.js' %}?v=accounts-1-margin-clean-20261128"></script>
 {% if not pamm_terminal %}{% include "simulator/includes/session_lock.html" %}{% endif %}
 </body>
 </html>

@@ -935,6 +935,15 @@
     document.documentElement.setAttribute('data-theme', getTheme());
     API.getQuotes().then(function (qs) {
       D.quotes = qs; qs.forEach(function (q) { D.q[q.sym] = q; });
+      // Apply the view before the first candle subscription. Orders and
+      // account state always start from the new terminal's own adapter.
+      var choice = window.mbChartAccounts;
+      if (choice) {
+        var symbol = choice.match(qs.map(function (q) { return q.sym; }));
+        if (symbol) S.sym = symbol;
+        TFS.forEach(function (tf) { if (tf.toLowerCase() === choice.tf) S.tf = tf; });
+        choice.read = function () { return { symbol: S.sym, tf: S.tf }; };
+      }
       if (qs.length && !D.q[S.sym]) S.sym = qs[0].sym;
       return Promise.all(qs.map(function (q) { return API.getCandles(q.sym, '1H', 30).then(function (c) { D.spark[q.sym] = c; }); }));
     }).then(refreshTrading).then(function () {
