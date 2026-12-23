@@ -58,14 +58,14 @@ def _find_user(ident):
     return qs.first() if qs.count() == 1 else None
 
 
-def _verify_totp(user, code) -> bool:
+def _verify_totp(user, code) -> TOTPDevice | None:
     if not re.fullmatch(r"[0-9]{6}", code or ""):
-        return False
+        return None
     with transaction.atomic():
         device = (TOTPDevice.objects.select_for_update()
                   .filter(user=user, confirmed=True).first())
         if not device:
-            return False
+            return None
         try:
             totp = pyotp.TOTP(_decrypt_secret(device.secret))
             step = int(timezone.now().timestamp()) // totp.interval
@@ -74,10 +74,10 @@ def _verify_totp(user, code) -> bool:
                         totp.generate_otp(candidate), code):
                     device.login_last_step = candidate
                     device.save(update_fields=["login_last_step"])
-                    return True
+                    return device
         except Exception:
-            return False
-    return False
+            return None
+    return None
 
 
 @never_cache
@@ -97,7 +97,8 @@ def charts_login_view(request):
             error, status = LOCKED_ERROR, 429
         else:
             user = _find_user(ident)
-            if user is not None and _verify_totp(user, code):
+            device = _verify_totp(user, code) if user is not None else None
+            if device is not None:
                 cache.delete(k_ip)
                 cache.delete(k_id)
                 login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
@@ -106,7 +107,7 @@ def charts_login_view(request):
                 if active:
                     request.session["account_id"] = active.id
                 from .trading_lock import unlock_after_totp_login
-                unlock_after_totp_login(request)
+                unlock_after_totp_login(request, device=device)
                 security_log("auth.charts_login_success", level="info", ip=ip,
                              username=user.username, user_id=user.pk)
                 return redirect(nxt or "simulator:dashboard_v2")

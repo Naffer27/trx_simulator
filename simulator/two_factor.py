@@ -210,7 +210,8 @@ def staff_require_2fa(view_fn):
         if enforce and not totp_session_verified(request):
             from .models import TOTPDevice
             device = TOTPDevice.objects.filter(user=request.user, confirmed=True).first()
-            if device:
+            from .trading_lock import pamm_chart_verified
+            if device and not pamm_chart_verified(request, device):
                 request.session["2fa_next"] = request.path
                 return redirect("simulator:totp_verify")
 

@@ -99,7 +99,44 @@ def is_unlocked(request) -> bool:
     return (now - seen) < idle_seconds() and (now - at) < max_seconds()
 
 
-def unlock_after_totp_login(request) -> None:
+# Only a successful TOTP check can bind the trading session to a device.
+# This is deliberately independent of staff, treasury and withdrawal 2FA.
+_CHARTS_AUTHY = "charts_authy_device"
+
+
+def _device_binding(device):
+    from .login_2fa import fingerprint
+    return [str(device.user_id), str(device.pk), fingerprint(device)]
+
+
+def _unlock_totp(request, device):
+    request.session.pop(_CHARTS_AUTHY, None)
+    request.session[SESSION_KEY] = request.user.pk
+    if device is not None and request.user.is_staff:
+        from .charts_login import is_charts_host
+        if is_charts_host(request) and device.confirmed and device.user_id == request.user.pk:
+            request.session[_CHARTS_AUTHY] = _device_binding(device)
+    request.session.modified = True
+
+
+def pamm_chart_verified(request, device) -> bool:
+    """Reuse the current Charts TOTP for these manager views only."""
+    match = getattr(request, "resolver_match", None)
+    if getattr(match, "view_name", None) not in {
+        "simulator:pamm_home_charts", "simulator:pamm_offer_charts",
+        "simulator:pamm_offer_chart_data",
+    }:
+        return False
+    from .charts_login import is_charts_host
+    return (
+        is_charts_host(request) and _tfa_enabled() and not email_mode()
+        and is_unlocked(request) and device.confirmed
+        and device.user_id == request.user.pk
+        and request.session.get(_CHARTS_AUTHY) == _device_binding(device)
+    )
+
+
+def unlock_after_totp_login(request, *, device=None) -> None:
     """CHARTS-LINK DIC-2026: en el link aparte de MB Charts el login ya pidio
     Authy, asi que no se pide un segundo codigo para el candado. Solo aplica
     en la direccion de CHARTS_BASE_URL y con el candado de Authy encendido;
@@ -110,8 +147,7 @@ def unlock_after_totp_login(request) -> None:
     from .context_processors import _charts_base
     charts_host = urlparse(_charts_base()).netloc.lower()
     if charts_host and request.get_host().lower() == charts_host:
-        request.session[SESSION_KEY] = request.user.pk
-        request.session.modified = True
+        _unlock_totp(request, device)
 
 
 def _touch(request) -> None:
@@ -156,6 +192,7 @@ def _email_unlock(request):
             ok, error = eu.verify_code(user, request.POST.get("code", ""))
             if ok:
                 now = time.time()
+                request.session.pop(_CHARTS_AUTHY, None)
                 request.session[SESSION_KEY] = user.pk
                 request.session[AT_KEY] = now
                 request.session[SEEN_KEY] = now
@@ -206,8 +243,7 @@ def trading_unlock_view(request):
             if matched is not None:
                 cache.set(k_step, matched, 3600)
                 cache.delete(k_fail)
-                request.session[SESSION_KEY] = uid
-                request.session.modified = True
+                _unlock_totp(request, device)
                 return redirect(_safe_next(request))
             fails = int(cache.get(k_fail, 0)) + 1
             cache.set(k_fail, fails, 300)
