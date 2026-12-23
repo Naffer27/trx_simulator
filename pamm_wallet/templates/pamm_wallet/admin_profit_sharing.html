@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}{% load pamm_demo l10n static %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'pamm_wallet/profit_admin.css' %}">{% endblock %}
-{% block extrahead %}{{ block.super }}<script defer src="{% static 'pamm_wallet/profit_admin.js' %}"></script>{% endblock %}
+{% block extrahead %}{{ block.super }}<script defer src="{% static 'pamm_wallet/profit_admin.js' %}?v=3"></script>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'local_risk:index' %}">Operaciones · PAMM</a> › Contratos y reparto</div>{% endblock %}
 {% block content %}{% include "simulator/pamm_demo/contract_editor.html" %}{% endblock %}

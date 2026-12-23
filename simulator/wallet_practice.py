@@ -15,28 +15,33 @@ def _amount(value):
 
 def practice_funds(wallet):
     receipt = wallet.practice_deposits.first()
-    if receipt is None:
-        return None
     portal = None
     logged_in = False
     try:
         profile = pilot.catalog_profile(wallet.user)
-        if profile["user"] != receipt.ledger_user:
+        if receipt is None and str(profile.get("site_user_id", "")) != str(wallet.user_id):
+            return None
+        if receipt and profile["user"] != receipt.ledger_user:
             raise pilot.Unavailable
         portal = pilot.TrialPortal(profile)
         logged_in = portal.login(existing_only=True)
         if not logged_in:
+            if receipt is None:
+                return None
             raise pilot.Unavailable
         response = portal.request("/pamm/fondos/?vista=wallet", api=True)
         if response.status_code != 200 or not response.headers.get("Content-Type", "").startswith("application/json"):
             raise pilot.Unavailable
         data = response.json()
-        if data["investor"] != receipt.ledger_user:
+        if data["investor"] != profile["user"]:
             raise pilot.Unavailable
         reservations = [{"fund": row["fund"], "amount": _amount(row["amount"])} for row in data["reserved"]]
-        return {"available": _amount(data["available"]), "reserved": reservations}
+        balance = _amount(data["available"])
+        if receipt is None and data.get("has_profit_credit") is not True:
+            return None
+        return {"available": balance, "reserved": reservations}
     except (requests.RequestException, PermissionDenied, pilot.Unavailable, InvalidOperation, KeyError, TypeError, ValueError):
-        return {"unavailable": True}
+        return {"unavailable": True} if receipt else None
     finally:
         if portal:
             try:

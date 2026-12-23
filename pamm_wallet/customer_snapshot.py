@@ -37,21 +37,23 @@ def customer_snapshot(ctx):
         "balance": str(ctx["wallet"].available_balance), "rate": str(ctx["fee_percent"]),
         "can_subscribe": ctx["subscriptions_open"] and not ctx["contributions_frozen"],
         "immediate": ctx["immediate_contribution"], "error": ctx["error"],
-        "public_fee": ctx["fee_version"], "personal_fee": ctx["client_fee"],
+        "total_gain_split": ctx["total_gain_split"], "gain_percentages": ctx["gain_percentages"], "public_fee": ctx["fee_version"], "personal_fee": ctx["client_fee"],
         "investor": ctx["wallet"].user.username,
     }
     if ctx["page"] == "inversion":
         receipts = []
         for period, record in ctx["investor_receipts"]:
             item = {key: record[key] for key in ("gross", "opening_peak", "value", "peak", "fee")}
+            if "wallet_profit" in record:
+                item["wallet_profit"] = record["wallet_profit"]
             item.update(period=period, estimated_net=record.get("estimated_net"),
                         parts=[{k: p[k] for k in ("rate", "base", "fee")} for p in record.get("parts", [])])
             receipts.append(item)
         payload.update(
             last=ctx["last"].number if ctx["last"] else None,
-            value=str(ctx["value"]), peak=str(ctx["investor_peak"]), units=str(ctx["units"]),
+            value=str(ctx["value"]) if ctx["value"] is not None else None, peak=str(ctx["investor_peak"]), units=str(ctx["units"]),
             share=str(ctx["closing_share_percent"]) if ctx["closing_share_percent"] is not None else None,
-            unique_peak=ctx["investor_hwm"], recovery=str(ctx["recovery"]),
+            unique_peak=ctx["investor_hwm"], recovery=str(ctx["recovery"]) if ctx["recovery"] is not None else None,
             posted=str(ctx["posted_contributions"]) if ctx.get("posted_contributions") else None,
             receipts=receipts, practice=[list(row) for row in ctx["practice_receipts"]],
             movements=[investor_movement(m, ctx) for m in ctx["movements"]],

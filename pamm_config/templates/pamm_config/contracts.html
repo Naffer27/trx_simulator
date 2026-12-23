@@ -1,6 +1,6 @@
 {% extends "admin/base_site.html" %}{% load static %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% get_static_prefix %}pamm_wallet/profit_admin.css?v=1">{% endblock %}
-{% block extrahead %}{{ block.super }}<script defer src="{% get_static_prefix %}pamm_wallet/profit_admin.js?v=1"></script>{% endblock %}
+{% block extrahead %}{{ block.super }}<script defer src="{% get_static_prefix %}pamm_wallet/profit_admin.js?v=3"></script>{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Contratos y reparto</div>{% endblock %}
 {% block content %}<p>USD ficticios · Los cierres firmados conservan el reparto registrado. <a href="{% url 'simulator:pamm_reparto_cierres' %}">Ver reparto de cada cierre en Ops</a> · <a href="{% url 'admin:pamm_admissions' %}">Resumen de fondos</a></p>
 {% if unavailable %}<p role="alert">No se pudo consultar el ensayo. Recarga para comprobar las condiciones vigentes.</p>{% else %}{% include "simulator/pamm_demo/contract_editor.html" %}{% endif %}{% endblock %}

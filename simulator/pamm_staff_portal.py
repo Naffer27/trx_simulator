@@ -58,7 +58,7 @@ def contracts(request, *, admin_site):
     request.current_app = admin_site.name
     context = {**admin_site.each_context(request), "title": "Contratos y reparto"}
     query = {k: request.GET[k] for k in ("trader", "cuenta", "cliente") if k in request.GET}
-    fields = ("action", "public-previous", "public-percent", "client-previous", "client-percent",
+    fields = ("action", "split_pool", "split_revision", "split_mode", "split_trader", "split_broker", "public-previous", "public-percent", "client-previous", "client-percent",
               "contract-previous", "contract-percent", "contract-reference", "contract-from_period")
     data = {k: request.POST[k] for k in fields if k in request.POST} if request.method == "POST" else None
     try:

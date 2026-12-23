@@ -96,6 +96,7 @@
   <h2>{% if review %}Revisar aporte a {{ fund.fund }}{% else %}Invertir desde mi billetera{% endif %}</h2>
   {% if error and request.POST.action == "review" or error and request.POST.action == "confirm" %}<p role="alert">{{ error }}</p>{% endif %}
   <dl class="details"><dt>Fondo</dt><dd>{{ fund.fund }}</dd><dt>Billetera disponible</dt><dd>{{ fund.balance|usd }}</dd><dt>Tarifa de éxito para este aporte</dt><dd>{% if review %}{{ review.rate|pamm_number }}{% else %}{{ fund.rate|pamm_number }}{% endif %} %</dd>
+  {% if review and review.total_gain_split or not review and fund.total_gain_split %}<dt>Reparto de la ganancia sobre el máximo</dt><dd>{% if review %}{{ review.gain_percentages.trader|pamm_number }} % trader · {{ review.gain_percentages.client|pamm_number }} % para ti · {{ review.gain_percentages.broker|pamm_number }} % Money{% else %}{{ fund.gain_percentages.trader|pamm_number }} % trader · {{ fund.gain_percentages.client|pamm_number }} % para ti · {{ fund.gain_percentages.broker|pamm_number }} % Money{% endif %}</dd>{% endif %}
   {% if review %}<dt>Importe a invertir</dt><dd>{{ review.amount|usd }}</dd><dt>Disponible al confirmar</dt><dd>{{ review.remaining|usd }}</dd>{% endif %}</dl>
   <p>La tarifa se aplica a la ganancia que supere {% if fund.unique_peak %}tu máximo en {{ fund.fund }}{% else %}el máximo de este aporte{% endif %}.</p>
   {% if listing %}<p>Aporte mínimo por operación: {{ listing.minimum|usd }}.</p>{% endif %}
@@ -117,7 +118,7 @@
 {% if fund.recovery != None %}<dt>Falta por recuperar al último cierre</dt><dd>{{ fund.recovery|usd }}</dd>{% endif %}</dl></section>
 {% for n,delta,share,capital in fund.practice %}<section class="card"><h2>Mi resultado de OANDA · período {{ n }}</h2><p>Participación en la operación: {{ share }} %</p><p>Resultado del período: {{ delta }} USD</p><p>Capital bruto: {{ capital|usd }}</p></section>{% endfor %}
 <div class="portfolio-pair"><section class="card"><h2>Mis comisiones por cierre</h2>
-{% for r in fund.receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ r.period }} · Comisión {{ r.fee|usd }}</summary>
+{% for r in fund.receipts %}<details{% if forloop.first %} open{% endif %}><summary>Período {{ r.period }} · Comisión {{ r.fee|usd }}</summary>{% if r.wallet_profit %}<p>Ganancia abonada a tu Wallet · {{ r.wallet_profit|usd }}</p>{% endif %}
 <dl class="details"><dt>Valor bruto antes de movimientos</dt><dd>{{ r.gross|usd }}</dd><dt>Máximo al inicio</dt><dd>{{ r.opening_peak|usd }}</dd>
 <dt>Comisión cobrada</dt><dd>{{ r.fee|usd }}</dd><dt>Capital al cierre tras movimientos</dt><dd>{{ r.value|usd }}</dd>
 {% if r.estimated_net %}<dt>Valor estimado tras la comisión provisional</dt><dd>{{ r.estimated_net|usd }}</dd>{% endif %}

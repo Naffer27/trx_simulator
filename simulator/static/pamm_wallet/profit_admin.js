@@ -3,6 +3,9 @@
     const preview = document.getElementById("profit-preview");
     if (!preview) return;
 
+    const fundSelector = document.getElementById("pamm-fondo");
+    if (fundSelector) fundSelector.addEventListener("change", () => fundSelector.form.requestSubmit());
+
     const gain = document.getElementById("profit-gain");
     const fee = document.getElementById("profit-fee");
     const retained = document.getElementById("profit-retained");
@@ -38,14 +41,40 @@
         return rate !== null && rate <= basis ? rate : null;
     }
 
-    function distribute(cents, rate, traderShare) {
+    function distribute(cents, rate, traderShare, direct) {
         if (cents === null || rate === null || traderShare === null) {
             return {net: null, traderFee: null, brokerFee: null};
         }
         // Round the success fee first, then the trader's part. The broker gets the remainder.
         const commission = (cents * rate + basis / 2n) / basis;
-        const traderFee = (commission * traderShare + basis / 2n) / basis;
+        const traderBase = direct ? cents : commission;
+        const traderFee = (traderBase * traderShare + basis / 2n) / basis;
         return {net: cents - commission, traderFee, brokerFee: commission - traderFee};
+    }
+
+    const splitTrader = document.getElementById("split-trader");
+    if (splitTrader) {
+        const splitBroker = document.getElementById("split-broker");
+        const clientOutput = document.getElementById("split-client");
+        const example = document.getElementById("split-example");
+        const renderSplit = () => {
+            const trader = validRate(splitTrader);
+            const brokerRate = validRate(splitBroker);
+            const valid = trader !== null && brokerRate !== null && trader + brokerRate <= basis;
+            splitBroker.setCustomValidity(valid ? "" : "Revisa los porcentajes. La suma máxima es 100 %.");
+            if (!valid) {
+                clientOutput.textContent = "—";
+                example.textContent = "Revisa los porcentajes. La suma máxima es 100 %.";
+                return;
+            }
+            clientOutput.textContent = percentage(basis - trader - brokerRate);
+            const parts = distribute(100000n, trader + brokerRate, trader, true);
+            example.textContent = "Por 1.000 USD de ganancia repartible, el trader cobra " + amount(parts.traderFee)
+                + ", el cliente conserva " + amount(parts.net) + " y Money cobra " + amount(parts.brokerFee) + ".";
+        };
+        splitTrader.addEventListener("input", renderSplit);
+        splitBroker.addEventListener("input", renderSplit);
+        renderSplit();
     }
 
     function render() {
@@ -56,10 +85,13 @@
             const selected = row.hasAttribute("aria-current");
             const rowRate = selected ? rate : hundredths(row.dataset.fee);
             const rowShare = selected ? traderShare : hundredths(row.dataset.share);
-            const parts = distribute(cents, rowRate, rowShare);
+            const direct = row.dataset.direct === "1";
+            const parts = distribute(cents, rowRate, rowShare, direct);
+            const source = direct ? " de la ganancia" : " de la comisión";
+            const brokerShare = rowRate === null || rowShare === null ? null : (direct ? rowRate : basis) - rowShare;
             const values = {
-                rate: percentage(rowRate), share: percentage(rowShare),
-                broker: percentage(rowShare === null ? null : basis - rowShare),
+                rate: percentage(rowRate), share: percentage(rowShare) + source,
+                broker: percentage(brokerShare) + source,
                 net: amount(parts.net), traderFee: amount(parts.traderFee), brokerFee: amount(parts.brokerFee),
             };
             for (const cell of row.querySelectorAll("[data-col]")) cell.textContent = values[cell.dataset.col];
@@ -88,7 +120,7 @@
 
     function enableCopy(buttonId, source, destinationId) {
         const button = document.getElementById(buttonId);
-        if (!button) return;
+        if (!button || preview.dataset.direct === "1") return;
         button.hidden = false;
         button.addEventListener("click", () => {
             if (validRate(source) === null) {
@@ -107,8 +139,10 @@
     enableCopy("copy-contract", share, "id_contract-percent");
     pair(fee, retained);
     pair(retained, fee);
-    pair(share, broker);
-    pair(broker, share);
+    if (preview.dataset.direct !== "1") {
+        pair(share, broker);
+        pair(broker, share);
+    }
     gain.addEventListener("input", render);
     document.getElementById("profit-reset").addEventListener("click", () => {
         for (const input of [gain, fee, retained, share, broker]) input.value = input.defaultValue;

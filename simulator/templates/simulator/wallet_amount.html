@@ -1,0 +1,20 @@
+{% load ui_language %}{% if not ui_lang %}{% ui_language as ui_lang %}{% endif %}
+{% if cash or not practice_funds or practice_funds.unavailable %}
+  <span>${{ cash|floatformat:"2g" }}</span>
+{% endif %}
+{% if practice_funds.unavailable %}
+  <small style="display:block;font-size:.8rem">{% if ui_lang == 'en' %}Test balance unavailable{% else %}Saldo de prueba no disponible{% endif %}</small>
+{% elif practice_funds %}
+  {% if practice_label %}<span class="hx-lbl" style="display:block">{{ practice_label }}</span>{% endif %}
+  <span style="display:block{% if cash %};font-size:.9rem{% endif %}">
+    ${{ practice_funds.available|floatformat:"2g" }}{% if not account_summary and not practice_label %} {% if ui_lang == 'en' %}test USD available{% else %}USD ficticios disponibles{% endif %}{% endif %}
+  </span>
+  {% if account_summary %}
+    <small class="wallet-label" style="display:block;font-size:.8rem">Demo · USD</small>
+  {% endif %}
+  {% for row in practice_funds.reserved %}
+    <small style="display:block;font-size:.8rem;font-weight:500">
+      ${{ row.amount|floatformat:"2g" }} {% if ui_lang == 'en' %}reserved in{% else %}reservados en{% endif %} {{ row.fund }}
+    </small>
+  {% endfor %}
+{% endif %}

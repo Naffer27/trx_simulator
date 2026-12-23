@@ -1036,6 +1036,7 @@ def home_view(request):
     recent_docs       = BrokerDocument.objects.filter(public=True).order_by('-created_at')[:3]
     ea_count          = ExpertAdvisor.objects.filter(active=True).count()
 
+    from .wallet_practice import practice_funds
     from .readiness import get_user_readiness as _get_readiness
     from .dashboard_balance import build_real_balance as _build_real_balance, group_accounts as _group_accounts
     return render(request, 'simulator/home.html', {
@@ -1057,6 +1058,7 @@ def home_view(request):
         'total_deposited': total_deposited,
         'total_withdrawn': total_withdrawn,
         'wallet_available': wallet.available_balance,
+        'practice_funds': practice_funds(wallet),
         'real_balance': _build_real_balance(wallet.available_balance, all_accounts),
         'account_groups': _group_accounts(all_accounts),
         'transfer_options': _dt.transfer_options(wallet.available_balance, all_accounts),
@@ -1170,7 +1172,9 @@ def accounts_view(request):
         pos_count = Position.objects.filter(account=acc).count()
         accounts_data.append({"account": acc, "open_positions": pos_count})
 
+    from .wallet_practice import practice_funds
     return render(request, "simulator/accounts.html", {
+        "practice_funds":  practice_funds(wallet),
         "wallet":          wallet,
         "accounts_data":   accounts_data,
         "active_section":  "accounts",
@@ -2607,8 +2611,16 @@ def deposit_status_json(request, deposit_id):
 @login_required
 def deposit_history_view(request):
     wallet, _ = get_or_create_wallet(request.user)
-    deposits  = Deposit.objects.filter(user=request.user)
+    from itertools import chain
+    from .wallet_practice import practice_funds
+
+    deposits = Deposit.objects.filter(user=request.user)
+    practice_deposits = list(wallet.practice_deposits.all())
+    if practice_deposits:
+        deposits = sorted(chain(deposits, practice_deposits),
+                          key=lambda row: getattr(row, "created_at", None) or row.credited_at, reverse=True)
     return render(request, "simulator/deposit_history.html", {
+        "practice_funds": practice_funds(wallet),
         "wallet":         wallet,
         "deposits":       deposits,
         "active_section": "deposit_history",
@@ -2623,10 +2635,17 @@ def wallet_balance_json(request):
     ).exclude(
         status__in=["failed", "expired", "refunded"]
     ).aggregate(total=Sum("amount_usd"))["total"] or Decimal("0")
-    return JsonResponse({
-        "balance": str(wallet.available_balance),
-        "pending": str(pending),
-    })
+    data = {"balance": str(wallet.available_balance), "pending": str(pending)}
+    if request.GET.get("summary") == "1":
+        from django.template.loader import render_to_string
+        from .wallet_practice import practice_funds
+        data["summary_html"] = render_to_string("simulator/wallet_amount.html", {
+            "account_summary": request.GET.get("view") == "accounts",
+            "cash": wallet.available_balance, "practice_funds": practice_funds(wallet),
+        }, request=request)
+    response = JsonResponse(data)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @login_required

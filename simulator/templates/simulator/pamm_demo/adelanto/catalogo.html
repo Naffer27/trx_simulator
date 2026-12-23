@@ -43,7 +43,8 @@
 <a class="fund-action" href="{% url 'simulator:pamm_cliente_piloto' %}#aporte-billetera">Invertir en Atlas FX</a>
 <a class="funds-link" href="{% url 'simulator:pamm_cliente_piloto' %}">Ver mi inversión en Atlas FX</a></div></article>{% endif %}
 {% for fund in funds %}<article class="fund-card" id="fondo-{{ fund.id }}"><header><span class="fund-kind">Fondo de trader · {{ fund.manager }}</span><h3>{{ fund.name }}</h3><p>{{ fund.description }}</p>{% if fund.offer_terms %}<p>Riesgo {{ fund.offer_terms.risk|lower }} · {{ fund.offer_terms.symbols|join:", " }} · Cierre diario 5:00 p. m. (Nueva York)</p>{% endif %}</header>
-<dl class="fund-stats"><div><dt>Comisión de éxito para ti</dt><dd>{{ fund.rate|pamm_number }} %</dd></div><div><dt>Aporte mínimo</dt><dd>{{ fund.minimum|usd }}</dd></div><div><dt>Rescate mínimo al cierre</dt><dd>{{ fund.redemption|pamm_number }} %</dd></div></dl>
+<dl class="fund-stats"><div><dt>Comisión de éxito para ti</dt><dd>{{ fund.rate|pamm_number }} %</dd></div><div>{% if fund.total_gain_split %}<dt>Reparto sobre la ganancia</dt><dd>{{ fund.gain_percentages.trader|pamm_number }} % trader · {{ fund.gain_percentages.client|pamm_number }} % cliente · {{ fund.gain_percentages.broker|pamm_number }} % Money</dd></div><div>{% endif %}<dt>Aporte mínimo</dt><dd>{{ fund.minimum|usd }}</dd></div><div><dt>Rescate mínimo al cierre</dt><dd>{{ fund.redemption|pamm_number }} %</dd></div>
+{% if fund.offer_terms.profit_mode == "wallet" %}<div><dt>Destino de tu ganancia neta</dt><dd>Wallet personal</dd></div>{% endif %}</dl>
 <div class="fund-actions">
 {% if fund.own %}<a class="funds-link" href="{% url 'simulator:pamm_account_detail' fund.id %}">Detalle de la cuenta</a><a class="funds-link" href="{% url 'simulator:pamm_fondo_clientes' fund.id %}">Mis clientes y solicitudes</a>{% endif %}
 {% if fund.joined %}{% if not fund.accepting %}<small>Aportes en pausa</small>{% endif %}

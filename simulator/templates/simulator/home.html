@@ -583,9 +583,17 @@
     <div class="hx-wal" id="hx-real-balance">
       <div class="hx-wal-left">
         <div>
-          <span class="hx-lbl">{% ui "Balance de la wallet" %}</span>
-          <div class="hx-wal-amt">${{ real_balance.wallet|floatformat:2 }}</div>
-          <div class="hx-real-sub">{% ui "Disponible para mover o retirar" %}</div>
+          {% if ui_lang == 'en' or wallet_available or not practice_funds or practice_funds.unavailable %}
+            <span class="hx-lbl">{% ui "Balance de la wallet" %}</span>
+          {% endif %}
+          <div class="hx-wal-amt">
+            {% if ui_lang == 'en' %}
+              {% include "simulator/wallet_amount.html" with cash=wallet_available account_summary=True %}
+            {% else %}
+              {% include "simulator/wallet_amount.html" with cash=wallet_available practice_label="Saldo de práctica" %}
+            {% endif %}
+          </div>
+          {% if not practice_funds %}<div class="hx-real-sub">{% ui "Disponible para mover o retirar" %}</div>{% endif %}
         </div>
         <div class="hx-wal-total">
           <span class="hx-lbl">{% ui "Balance total real" %}</span>
@@ -594,6 +602,7 @@
         </div>
       </div>
       <div class="hx-wal-btns">
+        {% if practice_funds %}<a class="hx-btn" href="{% url 'simulator:pamm_fondos_catalogo' %}">{% if ui_lang == 'en' %}Invest in PAMM{% else %}Invertir en PAMM{% endif %}</a>{% endif %}
         <a class="hx-btn gold" href="{% url 'simulator:deposit' %}">{% ui "Depositar" %}</a>
         <a class="hx-btn" href="{% url 'simulator:withdraw' %}">{% ui "Retirar" %}</a>
         {% if transfer_options|length > 1 %}<button type="button" class="hx-btn" id="hx-xfer-toggle" aria-expanded="false" aria-controls="hx-xfer">{% ui "Transferir" %}</button>{% endif %}
@@ -894,7 +903,7 @@
     </div>
     <div class="fin-card">
       <div class="fin-card-head"><i class="fa-solid fa-wallet"></i> {% ui "Available Funds" %}</div>
-      <div class="fin-card-val">${{ wallet_available|floatformat:2 }}</div>
+      <div class="fin-card-val">{% include "simulator/wallet_amount.html" with cash=wallet_available %}</div>
     </div>
   </div>
   <!-- /FINANCIAL CARDS -->

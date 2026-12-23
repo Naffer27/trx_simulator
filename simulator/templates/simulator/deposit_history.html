@@ -144,7 +144,7 @@
       {% if wallet %}
       <div style="font-size:.78rem;color:var(--text-muted);margin-top:4px;">
         <i class="fa-solid fa-wallet" style="color:var(--gold);margin-right:5px;"></i>
-        {% ui "Wallet disponible:" %} <strong style="color:var(--gold);">${{ wallet.available_balance|floatformat:2 }}</strong>
+        {% ui "Wallet disponible:" %} <strong style="color:var(--gold);">{% include "simulator/wallet_amount.html" with cash=wallet.available_balance %}</strong>
       </div>
       {% endif %}
     </div>
@@ -168,6 +168,16 @@
       </thead>
       <tbody>
         {% for dep in deposits %}
+        {% if dep.ledger_user %}
+        <tr>
+          <td class="pid-cell">{{ dep.entry_id }}</td>
+          <td class="dh-amount">${{ dep.amount_usd|floatformat:"2g" }}</td>
+          <td>{% if ui_lang == 'en' %}Test USD{% else %}USD ficticios{% endif %}</td>
+          <td><span class="badge-status badge-finished">{% ui "Completado" %}</span></td>
+          <td>—</td>
+          <td>{{ dep.credited_at|date:"d/m/Y H:i" }}</td><td>{{ dep.credited_at|date:"d/m/Y H:i" }}</td><td></td>
+        </tr>
+        {% else %}
         <tr>
           <td style="color:var(--text-muted);">{{ dep.id }}</td>
           <td class="dh-amount">${{ dep.amount_usd }}</td>
@@ -203,6 +213,7 @@
             {% endif %}
           </td>
         </tr>
+        {% endif %}
         {% endfor %}
       </tbody>
     </table>

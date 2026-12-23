@@ -1,7 +1,7 @@
 {% load pamm_demo l10n %}
 <div class="profit-admin">
 <section class="profit-card">
-<h2>Simular reparto</h2>
+<h2>Elegir PAMM</h2>
 <div class="profit-selectors">
 {% if rows %}
 <form method="get">
@@ -15,6 +15,8 @@
   <button type="submit">Ver contrato</button>
 </form>
 {% endif %}
+</div>
+<details{% if client %} open{% endif %}><summary>Buscar por trader, cuenta o cliente</summary><div class="profit-selectors">
 <form method="get"><label for="trader">Trader</label>
 <select id="trader" name="trader" required><option value="">Selecciona</option>{% for t in traders %}<option value="{{ t.pk|unlocalize }}"{% if t == trader %} selected{% endif %}>{{ t.user.username }}</option>{% endfor %}</select> <button>Ver cuentas</button></form>
 {% if trader %}<form method="get"><input type="hidden" name="trader" value="{{ trader.pk|unlocalize }}"><label for="cuenta">Cuenta que maneja</label>
@@ -23,20 +25,43 @@
 <form method="get"><input type="hidden" name="trader" value="{{ trader.pk|unlocalize }}"><input type="hidden" name="cuenta" value="{{ pool.pk|unlocalize }}"><label for="cliente">Cliente</label>
 <select id="cliente" name="cliente"><option value="">Tarifa general</option>{% for w in clients %}<option value="{{ w.pk|unlocalize }}"{% if w == client %} selected{% endif %}>{{ w.user.username }}</option>{% endfor %}</select> <button>Ver tarifa</button></form>
 {% endif %}
-</div>
+</div></details>
+{% if can_set_total_split %}
+<form method="post" class="profit-card" id="split-activation">{% csrf_token %}
+  <h2>Reparto de nuevos aportes · {{ pool.name }}</h2>
+  <p>Vigente para el próximo aporte · <strong>{% if total_split_active %}Trader {{ preview.share|pamm_number }} % · Cliente {{ preview.retained|pamm_number }} % · Money {{ preview.broker_share|pamm_number }} %{% else %}Según contrato{% endif %}</strong></p>
+  <p>Cada aporte confirmado conserva su reparto. Los tres porcentajes se calculan sobre la ganancia que supera el máximo del aporte o del cliente, según el fondo.</p>
+  <input type="hidden" name="action" value="reparto_total">
+  <input type="hidden" name="split_pool" value="{{ pool.pk|unlocalize }}">
+  <input type="hidden" name="split_revision" value="{{ total_split_revision }}">
+  {% if split_error %}<p role="alert">{{ split_error }}</p>{% endif %}
+  <div class="profit-pairs"><fieldset>
+    <legend>Porcentajes sobre la ganancia</legend>
+    <label>Trader (%) <input id="split-trader" name="split_trader" type="number" min="0" max="100" step="0.01" value="{{ split_values.trader|unlocalize }}" required></label>
+    <label>Money (%) <input id="split-broker" name="split_broker" type="number" min="0" max="100" step="0.01" value="{{ split_values.broker|unlocalize }}" required></label>
+    <label>Cliente (restante) <output id="split-client">{{ split_values.client|unlocalize }} %</output></label>
+  </fieldset></div>
+  <p id="split-example" aria-live="polite"></p>
+  <button type="submit" name="split_mode" value="custom">{% if total_split_active %}Guardar{% else %}Activar y guardar{% endif %} para nuevos aportes de {{ pool.name }}</button>
+  {% if total_split_active %}<details><summary>Usar la modalidad por contrato</summary>
+    <button type="submit" name="split_mode" value="contract" formnovalidate>Volver al contrato para nuevos aportes de {{ pool.name }}</button>
+  </details>{% endif %}
+</form>
+{% endif %}
 {% if preview %}
-<div id="profit-preview" data-default-fee="{{ preview.rate|unlocalize }}" data-default-share="{{ preview.share|unlocalize }}">
+<details{% if not can_set_total_split %} open{% endif %}><summary>Simular con otro importe</summary>
+<div id="profit-preview" data-direct="{{ preview.direct|yesno:'1,0' }}" data-default-fee="{{ preview.rate|unlocalize }}" data-default-share="{{ preview.share|unlocalize }}">
   <label class="profit-gain">Ganancia sobre el máximo (USD)
     <input id="profit-gain" type="number" min="0" max="9999999999999999.99" step="0.01" value="1000.00" required>
   </label>
   <div class="profit-pairs">
     <fieldset><legend>Sobre la ganancia nueva</legend>
-      <label>Cliente conserva (%) <input id="profit-retained" type="number" min="0" max="100" step="0.01" value="{{ preview.retained|unlocalize }}" required></label>
-      <label>Tarifa de éxito (%) <input id="profit-fee" type="number" min="0" max="100" step="0.01" value="{{ preview.rate|unlocalize }}" required></label>
+      <label>Cliente conserva (%) <input id="profit-retained" type="number" min="0" max="100" step="0.01" value="{{ preview.retained|unlocalize }}"{% if preview.direct %} readonly{% endif %} required></label>
+      <label>Tarifa de éxito (%) <input id="profit-fee" type="number" min="0" max="100" step="0.01" value="{{ preview.rate|unlocalize }}"{% if preview.direct %} readonly{% endif %} required></label>
     </fieldset>
-    <fieldset><legend>Sobre la comisión de la cuenta</legend>
-      <label>Trader recibe (%) <input id="profit-share" type="number" min="0" max="100" step="0.01" value="{{ preview.share|unlocalize }}" required></label>
-      <label>Money Broker recibe (%) <input id="profit-broker" type="number" min="0" max="100" step="0.01" value="{{ preview.broker_share|unlocalize }}" required></label>
+    <fieldset><legend>{% if preview.direct %}Sobre la ganancia total{% else %}Sobre la comisión de la cuenta{% endif %}</legend>
+      <label>Trader recibe (%) <input id="profit-share" type="number" min="0" max="100" step="0.01" value="{{ preview.share|unlocalize }}"{% if preview.direct %} readonly{% endif %} required></label>
+      <label>Money Broker recibe (%) <input id="profit-broker" type="number" min="0" max="100" step="0.01" value="{{ preview.broker_share|unlocalize }}"{% if preview.direct %} readonly{% endif %} required></label>
     </fieldset>
   </div>
   <div class="profit-result" aria-live="polite">
@@ -44,32 +69,32 @@
     <div>Trader cobra<strong id="profit-trader-fee">{{ preview.trader_fee|pamm_number }} USD</strong></div>
     <div>Money Broker cobra<strong id="profit-broker-fee">{{ preview.broker_fee|pamm_number }} USD</strong></div>
   </div>
-  <p role="status" id="profit-status">La simulación usa las condiciones para aportes nuevos y el contrato del período {{ preview.period }}.</p>
+  <p role="status" id="profit-status">{% if preview.direct %}Esta simulación usa el reparto guardado de {{ pool.name }}.{% else %}La simulación usa las condiciones para aportes nuevos y el contrato del período {{ preview.period }}.{% endif %}</p>
   <button type="button" id="profit-reset">Restablecer simulación</button>
   <noscript><p>Activa JavaScript para recalcular al editar.</p></noscript>
-</div>
+</div></details>
 {% else %}<p>Aún no hay cuentas de trading asignadas.</p>{% endif %}
 </section>
 {% if rows %}
-<section class="profit-card"><h2>Reparto simulado por cuenta</h2>
+<details class="profit-card"><summary>Reparto simulado por cuenta</summary>
 <p>Cada fila usa la misma ganancia. Selecciona una cuenta o un cliente para ensayar sus porcentajes.</p>
 <div class="profit-scroll" tabindex="0" aria-label="Tabla de reparto"><table id="profit-table">
-<thead><tr><th scope="col">Estrategia y cuenta</th><th scope="col">Trader</th><th scope="col">Cliente</th><th scope="col">Tarifa de éxito</th><th scope="col">Trader de la comisión</th><th scope="col">Broker de la comisión</th><th scope="col">Cliente conserva</th><th scope="col">Trader cobra</th><th scope="col">Money Broker cobra</th></tr></thead>
-<tbody>{% for row in rows %}<tr data-fee="{{ row.rate|unlocalize }}" data-share="{{ row.share|unlocalize }}"{% if row.selected %} aria-current="true"{% endif %}>
+<thead><tr><th scope="col">Estrategia y cuenta</th><th scope="col">Trader</th><th scope="col">Cliente</th><th scope="col">Tarifa de éxito</th><th scope="col">Parte del trader</th><th scope="col">Parte de Money</th><th scope="col">Cliente conserva</th><th scope="col">Trader cobra</th><th scope="col">Money Broker cobra</th></tr></thead>
+<tbody>{% for row in rows %}<tr data-direct="{{ row.direct|yesno:'1,0' }}" data-fee="{{ row.rate|unlocalize }}" data-share="{{ row.share|unlocalize }}"{% if row.selected %} aria-current="true"{% endif %}>
 <th scope="row"><a href="?{{ row.query }}">{{ row.pool.name }} · {{ row.pool.execution_account }}</a></th><td>{{ row.pool.master.user.username }}</td>
 <td><a href="?{{ row.query }}">{% if row.wallet %}{{ row.wallet.user.username }}{% else %}Tarifa general{% endif %}</a></td>
-<td data-col="rate">{{ row.rate|pamm_number }} %</td><td data-col="share">{{ row.share|pamm_number }} %</td><td data-col="broker">{{ row.broker_share|pamm_number }} %</td>
+<td data-col="rate">{{ row.rate|pamm_number }} %</td><td data-col="share">{{ row.share|pamm_number }} % {% if row.direct %}de la ganancia{% else %}de la comisión{% endif %}</td><td data-col="broker">{{ row.broker_share|pamm_number }} % {% if row.direct %}de la ganancia{% else %}de la comisión{% endif %}</td>
 <td data-col="net">{{ row.net|pamm_number }} USD</td><td data-col="traderFee">{{ row.trader_fee|pamm_number }} USD</td><td data-col="brokerFee">{{ row.broker_fee|pamm_number }} USD</td>
-</tr>{% endfor %}</tbody></table></div></section>{% endif %}
+</tr>{% endfor %}</tbody></table></div></details>{% endif %}
 {% if pool %}
-<section class="profit-card"><h2>Guardar condiciones</h2>
-{% if not client %}<h3>Tarifa general de {{ pool.name }}</h3><p>Se aplica a los nuevos aportes de clientes sin tarifa particular.</p>
+<details class="profit-card"{% if client or rate_form.errors or contract_form.errors %} open{% endif %}><summary>Configurar la modalidad por contrato</summary>
+{% if not client %}<h3>Tarifa general de {{ pool.name }}</h3><p>Se aplica en la modalidad por contrato a clientes sin tarifa particular.</p>
 <form method="post">{% csrf_token %}{{ rate_form.as_p }}<button hidden type="button" id="copy-public">Usar tarifa simulada</button> <button name="action" value="tarifa">Guardar tarifa general</button></form>{% endif %}
 {% if client %}<h2>Tarifa de {{ client.user.username }} · {{ pool.execution_account }}</h2>
 <p>La tarifa general de {{ pool.name }} es {{ public_rate|pamm_number }} %. Cada aporte conserva el porcentaje aceptado.</p>
 <form method="post">{% csrf_token %}{{ client_form.as_p }}<button hidden type="button" id="copy-client">Usar tarifa simulada</button> <button name="action" value="cliente">Guardar tarifa del cliente</button></form>
 {% if history %}<details><summary>Historial del cliente</summary><ul>{% for rule in history %}<li>{{ rule.recorded_at|date:"Y-m-d H:i T" }} · {{ rule.author.username }} · {% if rule.percent != None %}{{ rule.percent|pamm_number }} %{% else %}Tarifa general{% endif %}</li>{% endfor %}</ul></details>{% endif %}{% endif %}
-<h2>Contrato de {{ trader.user.username }} · {{ pool.execution_account }}</h2><p>El reparto se aplica a toda la comisión de esta cuenta. Money Broker recibe el porcentaje restante.</p>
+<h2>Contrato de {{ trader.user.username }} · {{ pool.execution_account }}</h2><p>Este contrato distribuye la comisión de los aportes que usan la modalidad por contrato. Money Broker recibe el porcentaje restante.</p>
 <form method="post">{% csrf_token %}{{ contract_form.as_p }}<button hidden type="button" id="copy-contract">Usar reparto simulado</button> <button name="action" value="contrato">Guardar versión del contrato</button></form>
 {% if contracts %}<h3>Versiones del contrato</h3><table><thead><tr><th>Versión</th><th>Desde el período</th><th>Trader</th><th>Money Broker</th><th>Acuerdo</th></tr></thead><tbody>{% for rule in contracts %}<tr><td>#{{ rule.pk }}</td><td>{{ rule.from_period }}</td><td>{{ rule.share_percent|pamm_number }} %</td><td>{{ rule.broker_percent|pamm_number }} %</td><td>{{ rule.reference }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-</section>{% endif %}</div>
+</details>{% endif %}</div>

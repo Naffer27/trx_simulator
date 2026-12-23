@@ -192,16 +192,17 @@
 {% endif %}
 
 <!-- ═══════════════ WALLET ═══════════════ -->
-<div class="wallet-card">
+<div class="wallet-card" id="wallet">
   <div class="wallet-left">
     <div class="wallet-label"><i class="fa-solid fa-wallet" style="margin-right:6px"></i>{% ui "Wallet Balance" %}</div>
-    <div class="wallet-amount" id="walletAmount">${{ wallet.available_balance|floatformat:2 }}</div>
+    <div class="wallet-amount" id="walletAmount">{% include "simulator/wallet_amount.html" with cash=wallet.available_balance account_summary=True %}</div>
     <div class="wallet-pending" id="walletPending" {% if not wallet.pending_balance %}style="display:none"{% endif %}>
       <i class="fa-solid fa-clock" style="margin-right:4px;color:var(--amber)"></i>
       {% ui "Pendiente: $" %}<span id="walletPendingAmt">{{ wallet.pending_balance|floatformat:2 }}</span>
     </div>
   </div>
   <div class="wallet-actions">
+    {% if practice_funds %}<a href="{% url 'simulator:pamm_fondos_catalogo' %}" class="btn btn-outline">{% if ui_lang == 'en' %}Invest in PAMM{% else %}Invertir en PAMM{% endif %}</a>{% endif %}
     <a href="{% url 'simulator:deposit' %}" class="btn btn-outline">
       <i class="fa-solid fa-arrow-down-to-line"></i> {% ui "Depositar" %}
     </a>
@@ -374,17 +375,18 @@ function openWithdrawModal(accountId, accountType, balance) {
 (function() {
   async function refresh() {
     try {
-      const r = await fetch("{% url 'simulator:wallet_balance' %}", { credentials: 'same-origin' });
+      const r = await fetch("{% url 'simulator:wallet_balance' %}?summary=1&view=accounts", { cache: "no-store", credentials: 'same-origin' });
       if (!r.ok) return;
       const d = await r.json();
       const el = document.getElementById('walletAmount');
-      if (el) el.textContent = '$' + parseFloat(d.balance).toFixed(2);
+      if (el && typeof d.summary_html === 'string') el.innerHTML = d.summary_html;
       const pw = document.getElementById('walletPending');
       const pa = document.getElementById('walletPendingAmt');
       if (pw && pa) { const p = parseFloat(d.pending||0); pa.textContent = p.toFixed(2); pw.style.display = p>0?'':'none'; }
     } catch(_) {}
   }
-  setInterval(refresh, 12000);
+  window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
+  setInterval(() => { if (!document.hidden) refresh(); }, {% if practice_funds %}60000{% else %}12000{% endif %});
 })();
 </script>
 {% endblock %}

@@ -1,5 +1,5 @@
 <h2>Cierres diarios</h2>
 {% for hold in issues %}<p role="status">{{ hold.pool__name }} · Período {{ hold.number }} pendiente. {{ hold.reason }}</p>{% endfor %}
-{% if closings %}<div class="table-wrap"><table><thead><tr><th>Fondo / período</th><th>Corte UTC</th>{% if not admin_review %}<th>Mi inversión al cierre</th><th>Mi rescate abonado</th>{% endif %}<th>Comisión del trader</th><th>Comisión del bróker</th></tr></thead><tbody>
-{% for c in closings %}<tr><td>{{ c.name }} · {{ c.number }}</td><td>{{ c.date }}</td>{% if not admin_review %}<td>{{ c.value }} USD</td><td>{{ c.payout }} USD</td>{% endif %}<td>{{ c.master|default_if_none:"—"|default:"—" }}</td><td>{{ c.broker|default_if_none:"—"|default:"—" }}</td></tr>{% endfor %}
+{% if closings %}<div class="table-wrap"><table><thead><tr><th>Fondo / período</th><th>Corte UTC</th>{% if not admin_review %}<th>Mi inversión al cierre</th><th>Mi rescate abonado</th><th>Ganancia abonada a mi Wallet</th>{% endif %}<th>Comisión del trader</th><th>Comisión del bróker</th></tr></thead><tbody>
+{% for c in closings %}<tr><td>{{ c.name }} · {{ c.number }}</td><td>{{ c.date }}</td>{% if not admin_review %}<td>{{ c.value }} USD</td><td>{{ c.payout }} USD</td><td>{{ c.wallet_profit|default:"0.00" }} USD</td>{% endif %}<td>{{ c.master|default_if_none:"—"|default:"—" }}</td><td>{{ c.broker|default_if_none:"—"|default:"—" }}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p>Todavía no hay cierres automáticos registrados.</p>{% endif %}
