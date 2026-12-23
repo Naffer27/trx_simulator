@@ -3,12 +3,12 @@ from collections import defaultdict
 from fractions import Fraction
 
 from . import watermarks
-from .settlement import distribute_cents, dollars, lot_rate
+from .settlement import contribution_fees, distribute_cents, dollars, lot_rate
 
 
 def open_statement(pool, gross, free, movements, *, lots=None):
     if lots is None:
-        lots = list(pool.lots.select_related("fee_version", "client_fee").order_by("pk"))
+        lots = list(pool.lots.select_related("fee_version__total_gain_split", "client_fee").order_by("pk"))
     units = [Fraction(lot.units) for lot in lots]
     total_units = sum(units)
     if total_units <= 0 or gross <= 0:
@@ -30,18 +30,17 @@ def open_statement(pool, gross, free, movements, *, lots=None):
         remaining[index] -= redeemed
         if lot.wallet_id != pool.master_id:
             charged_bases[index] = gross_bases[index] * Fraction(movement.value) / 100
-        redemptions[lot.wallet_id].append((index, redeemed * nav * 100, charged_bases[index] * lot_rate(lot) * 100))
+        redemptions[lot.wallet_id].append((index, redeemed * nav * 100))
 
     # Round cash and commission once per investor before taking their difference.
-    fees = [0] * len(lots)
+    fees = contribution_fees(lots, [base * lot_rate(lot) * 100 for lot, base in zip(lots, charged_bases)])
     payouts = [0] * len(lots)
     by_request = {}
     for wallet, parts in redemptions.items():
-        gross_cents = distribute_cents([amount for _, amount, _ in parts])
-        fee_cents = distribute_cents([fee for _, _, fee in parts])
-        for (index, _, _), paid, fee in zip(parts, gross_cents, fee_cents):
-            fees[index], payouts[index] = fee, paid - fee
-        by_request[str(exits[wallet].pk)] = str(dollars(sum(gross_cents) - sum(fee_cents)))
+        gross_cents = distribute_cents([amount for _, amount in parts])
+        for (index, _), paid in zip(parts, gross_cents):
+            payouts[index] = paid - fees[index]
+        by_request[str(exits[wallet].pk)] = str(dollars(sum(payouts[i] for i, _ in parts)))
 
     fee = dollars(sum(fees))
     withdrawn = dollars(sum(payouts))
@@ -71,8 +70,10 @@ def open_statement(pool, gross, free, movements, *, lots=None):
                              units=str(Fraction(movement.value) / after_nav)))
         by_wallet[movement.wallet_id] += int(movement.value * 100)
     deposits = sum((m.value for m in subscriptions), dollars(0))
-    for row, lot in zip(rows, lots):
+    for row, lot, base in zip(rows, lots, charged_bases):
         row.update(lot.fee_snapshot())
+        if row.get("total_gain_split"):
+            row["fee_base"] = str(base)
     for item, movement in zip(incoming, subscriptions):
         item.update(movement.fee_snapshot())
     report = dict(nav=str(after_nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free),

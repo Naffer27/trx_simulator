@@ -7,12 +7,12 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import certification, watermarks
-from .settlement import distribute_cents, dollars, lot_rate
+from .settlement import contribution_fees, distribute_cents, dollars, lot_rate
 
 
 def available_book(pool, movements, receipt):
     """Remove prior fixed claims from the assets and units used to price the remainder."""
-    lots = {lot.pk: lot for lot in pool.lots.select_related("fee_version", "client_fee").order_by("pk")}
+    lots = {lot.pk: lot for lot in pool.lots.select_related("fee_version__total_gain_split", "client_fee").order_by("pk")}
     reserved = Decimal("0.00")
     if receipt.get("source") != "provider_sandbox" or receipt.get("account") != pool.execution_account:
         raise ValueError("Los rescates con precio fijado requieren el extracto conciliado de la cuenta.")
@@ -60,12 +60,15 @@ def capture(pool, number, wallet_id, percent, policy):
     shared = watermarks.investor_method(pool)
     previous_nav = watermarks.previous_nav(pool) if shared else 0
     bases = watermarks.fee_bases(owned, units, nav, previous_nav, shared=shared)
-    fees = distribute_cents([base * lot_rate(lot) * 100 if wallet_id != pool.master_id else Fraction()
+    fees = contribution_fees(owned, [base * lot_rate(lot) * 100 if wallet_id != pool.master_id else Fraction()
                              for base, lot in zip(bases, owned)])
     parts = [dict(lot=lot.pk, before=lot.units, units=str(n), gross=str(dollars(g)), fee=str(dollars(f)))
              for lot, n, g, f in zip(owned, units, gross, fees)]
     quote = dict(policy=policy.pk, nav=str(nav), receipt=certified.receipt, parts=parts,
                 gross=str(dollars(sum(gross))), fee=str(dollars(sum(fees))), net=str(dollars(sum(gross)-sum(fees))))
+    for part, lot, base in zip(parts, owned, bases):
+        if lot.fee_snapshot().get("total_gain_split"):
+            part["fee_base"] = str(base if wallet_id != pool.master_id else 0)
     if shared:
         quote["hwm_method"] = "investor"
         for part, base in zip(parts, bases):
@@ -94,7 +97,7 @@ def settle(calculate, pool, gross, free_cash, movements, receipt):
                 row.update(lot.fee_snapshot())
                 rows[lot.pk] = row
             net_part = Decimal(part["gross"]) - Decimal(part["fee"])
-            if report.get("hwm_method") == "investor":
+            if report.get("hwm_method") == "investor" or row.get("total_gain_split"):
                 row["fee_base"] = str(Fraction(row.get("fee_base", 0)) + Fraction(part["fee_base"]))
             row["before"] = part["before"]
             row["redeemed"] = str(Decimal(row["redeemed"]) + net_part)

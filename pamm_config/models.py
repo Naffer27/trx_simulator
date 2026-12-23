@@ -43,3 +43,15 @@ class StrategyDraft(models.Model):
     @property
     def broker_share(self):
         return Decimal("100.00") - self.master_share
+
+
+class WalletPracticeDeposit(models.Model):
+    """Receipt on the customer's Wallet for an existing credit in the practice ledger."""
+    wallet = models.ForeignKey("simulator.Wallet", on_delete=models.PROTECT, related_name="practice_deposits")
+    ledger_user = models.CharField(max_length=150)
+    entry_id = models.PositiveBigIntegerField(unique=True)
+    amount_usd = models.DecimalField(max_digits=18, decimal_places=2)
+    credited_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ("-credited_at", "-pk")

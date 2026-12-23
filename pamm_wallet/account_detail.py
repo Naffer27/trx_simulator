@@ -15,12 +15,13 @@ from django.views.decorators.http import require_GET
 
 from simulator.models import Wallet
 
-from . import daily_offers, settlement
+from . import daily_offers, master_market, settlement
+from .participation import Ownership
 from .admissions import display_name
 from .models import Pool, TerminalFill
 from .services import local_only
 from .staff_integration import require_key
-from .terminal_venue import MARKETS, opposite, pnl
+from .terminal_venue import market_for, opposite, pnl
 
 
 def split(amount, weights):
@@ -55,33 +56,71 @@ def signed_history(pool):
     return fees, since, closes
 
 
-def intraday(pool, now, weights):
+def intraday(pool, now):
+    if pool.trading_account_id:
+        from .native_read import intraday as native_intraday
+        return native_intraday(pool, now)
     minute = int(now.timestamp() // 60)
-    _, positions, balance, equity, _ = daily_offers.book(pool, minute)
-    rows = []
-    for fill in positions:
-        ticket = fill.ticket
-        mark = MARKETS[ticket.symbol].price(opposite(ticket.side), minute)
-        rows.append(dict(symbol=ticket.symbol, side="Compra" if ticket.side == "buy" else "Venta",
-                         quantity=ticket.quantity, price=fill.price, mark=mark, result=pnl(fill, mark)))
-    midnight = daily_offers.trading_day_start(now)
-    trades = TerminalFill.objects.filter(ticket__pool=pool, executed_at__range=(midnight, now),
-        rejected=False, closes__isnull=False).values("ticket__period").annotate(gain=Sum("realized"))
+    fills, positions, balance, equity, _ = daily_offers.book(pool, minute, display=True)
+    ownership = Ownership(pool, fills)
+    open_parts, realized = defaultdict(Decimal), defaultdict(Decimal)
+    cash_adjustments = defaultdict(Decimal)
     closed = Decimal(0)
-    realized = defaultdict(Decimal)
-    for group in trades:
-        gain = group["gain"]
-        number = group["ticket__period"]
-        closed += gain
-        shares = weights
-        if number != pool.next_period:
-            report = pool.periods.get(number=number, approved_at__isnull=False).statement
-            shares = defaultdict(Fraction)
-            for lot in report["lots"]:
-                shares[lot["wallet"]] += Fraction(lot["before"])
-        for wallet, portion in split(gain, shares).items():
-            realized[wallet] += portion
-    return balance, equity, closed, realized, rows
+    midnight = daily_offers.trading_day_start(now)
+    rows, history = [], []
+    exits = {f.closes_id: f for f in fills if f.closes_id and not f.rejected}
+    active = {f.pk for f in positions}
+    for fill in reversed(fills):
+        if fill.closes_id:
+            if fill.rejected:
+                history.append(dict(ticket=str(fill.ticket_id), symbol=fill.ticket.symbol, side="Cierre",
+                                    quantity=fill.ticket.quantity, opened=stamp(fill.executed_at), state="Rechazada"))
+            continue
+        ticket = fill.ticket
+        protection = getattr(fill, "positionprotection", None)
+        exit_fill = exits.get(fill.pk)
+        row = dict(ticket=str(ticket.key), symbol=ticket.symbol, side="Compra" if ticket.side=="buy" else "Venta",
+                   quantity=ticket.quantity, price=fill.price if not fill.rejected else None, opened=stamp(fill.executed_at),
+                   sl=protection.sl if protection else None, tp=protection.tp if protection else None,
+                   period=ticket.period, state="Rechazada" if fill.rejected else "Abierta")
+        if exit_fill:
+            reason = protection.trigger if protection else ""
+            if exit_fill.ticket.venue_id.startswith("PAMM-ADMIN-HIST-"):
+                reason = "Cierre administrativo de prueba"
+            if not reason:
+                reason = "Margen" if hasattr(exit_fill, "stopoutexecution") else "Cierre por el trader" if exit_fill.ticket.actor_id else "Cierre registrado"
+            row.update(state="Cerrada", reason=reason, exit_ticket=str(exit_fill.ticket_id), exit_price=exit_fill.price,
+                       exited=stamp(exit_fill.executed_at), result=exit_fill.realized, exit_period=exit_fill.ticket.period)
+            if midnight <= exit_fill.executed_at <= now:
+                closed += exit_fill.realized
+                end = (exit_fill.ticket.period, exit_fill.executed_at.timestamp())
+                parts = ownership.parts(fill, end, exit_fill.realized, split)
+                if parts is None:
+                    realized = None
+                elif realized is not None:
+                    for wallet, amount in parts.items():
+                        realized[wallet] += amount
+        elif fill.pk in active:
+            mark = fill.statement_mark
+            result = pnl(fill, mark) if mark is not None else None
+            row.update(mark=mark, result=result)
+            rows.append(row)
+            end = (pool.next_period, now.timestamp())
+            at_cost = ownership.parts(fill, end, Decimal(0), split)
+            if at_cost is None:
+                cash_adjustments = None
+            elif cash_adjustments is not None:
+                for wallet, amount in at_cost.items():
+                    cash_adjustments[wallet] += amount
+            parts = ownership.parts(fill, end, result, split) if result is not None else None
+            if parts is None:
+                open_parts = None
+            elif open_parts is not None:
+                for wallet, amount in parts.items():
+                    open_parts[wallet] += amount
+        history.append(row)
+    return balance, equity, closed, realized, open_parts, rows, history, cash_adjustments
+
 
 
 def movements(pool, draft, issue):
@@ -101,6 +140,7 @@ def movements(pool, draft, issue):
     return rows
 
 
+@master_market.same_snapshot
 def snapshot(pool, *, share=False):
     now = timezone.now().astimezone(utc.utc)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -121,9 +161,10 @@ def snapshot(pool, *, share=False):
             if entry["first"]:
                 since[entry["wallet_id"]] = min(entry["first"], since.get(entry["wallet_id"], entry["first"]))
     balance, equity, closed, realized, positions = pool.equity, pool.equity, None, {}, []
+    history, open_parts, cash_adjustments = [], {}, {}
     if daily:
-        balance, equity, closed, realized, positions = intraday(pool, now, weights)
-    balances, equities = split(balance, weights), split(equity, weights)
+        balance, equity, closed, realized, open_parts, positions, history, cash_adjustments = intraday(pool, now)
+    balances, equities = split(balance, weights), split(equity, weights) if equity is not None else {}
     total = sum(weights.values())
     pending = movements(pool, draft, issue)
     ids = {pool.master_id, *pool.members.values_list("pk", flat=True), *weights, *fees, *since, *(m["wallet"] for m in pending)}
@@ -134,17 +175,22 @@ def snapshot(pool, *, share=False):
     for wallet in sorted(ids, key=lambda w: (w != pool.master_id, w)):
         units = weights[wallet]
         active = units > 0
-        below = active and Fraction(equity) * units / total < peaks[wallet]
+        below = active and equity is not None and Fraction(equity) * units / total < peaks[wallet]
+        cash = None
+        if daily and cash_adjustments is not None:
+            cash = balances.get(wallet, 0) - cash_adjustments.get(wallet, 0)
+        if daily and equity is not None and open_parts is not None:
+            cash = equities.get(wallet, 0) - open_parts.get(wallet, 0)
         rows.append(dict(wallet=wallet, name=names[wallet], own=wallet == pool.master_id, active=active,
                          state="Bajo su máximo" if below else "Activo" if active else "Sin inversión",
-                         share=str(100 * units / total) if total else "0", balance=balances.get(wallet, 0) if daily else None, equity=equities.get(wallet, 0),
-                         open=equities.get(wallet, 0)-balances.get(wallet, 0) if daily else None,
-                         closed=realized.get(wallet, 0) if daily else None, fee=fees[wallet], since=stamp(since.get(wallet))))
+                         share=str(100 * units / total) if total else "0", balance=cash, equity=equities.get(wallet, 0) if equity is not None else None,
+                         open=open_parts.get(wallet, 0) if daily and open_parts is not None else None,
+                         closed=realized.get(wallet, 0) if daily and realized is not None else None, fee=fees[wallet], since=stamp(since.get(wallet))))
     yesterday = pool.periods.filter(approved_at__gte=day-timedelta(days=1), approved_at__lt=day).aggregate(value=Sum("fee_entry__amount"))["value"]
     contract = settlement.current_contract(pool, pool.next_period)
     last = pool.periods.filter(approved_at__isnull=False).order_by("-number").first()
     change = None
-    if daily and total and last and last.fictitious_execution.get("cutoff") and last.valued_at == day:
+    if daily and equity is not None and total and last and last.fictitious_execution.get("cutoff") and last.valued_at == day:
         anchor = Fraction(last.statement["nav"])
         if anchor:
             change = str((Fraction(equity) / total / anchor - 1) * 100)
@@ -153,9 +199,9 @@ def snapshot(pool, *, share=False):
     return dict(id=pool.pk, name=pool.name, manager=display_name(pool.master.user), code=f"PAMM-{pool.pk:04d}",
                 initials="".join(s[0] for s in pool.name.split()[:2]).upper(), as_of=stamp(now), daily=daily,
                 period=pool.next_period, status=status, cutoff=stamp(daily_offers.next_cutoff(pool)) if daily else None,
-                balance=balance if daily else None, equity=equity, closed=closed, open=equity-balance if daily else None,
+                balance=balance if daily else None, equity=equity, closed=closed, open=equity-balance if daily and equity is not None else None,
                 yesterday=yesterday or 0, count=sum(r["active"] and not r["own"] for r in rows), investors=rows,
-                positions=positions, pending=pending, closes=closes[::-1], change=change, listing=bool(listing),
+                positions=positions, operations=history, pending=pending, valuation_available=equity is not None, closes=closes[::-1], change=change, listing=bool(listing),
                 terms=offer.terms if offer else {}, minimum=listing.minimum if listing else None,
                 trader_share=contract.share_percent if contract else None, reference=offer.pk if daily else None,
                 invite=offer.invite_key if daily and share else None)

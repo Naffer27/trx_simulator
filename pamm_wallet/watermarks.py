@@ -118,11 +118,14 @@ def investor_receipts(pool, report):
     report["investors"] = {}
     for wallet, net_cents in zip(wallets, net_values):
         net = dollars(net_cents)
+        wallet_profit = Decimal(report.get("wallet_profits", {}).get(str(wallet), "0.00"))
         report["investors"][str(wallet)] = dict(
             opening_peak=str(opening[wallet]), peak=str(peak[wallet]), value=str(net),
-            gross=str(net + fees[wallet] + outflows[wallet] - deposits[wallet]),
+            gross=str(net + fees[wallet] + outflows[wallet] - deposits[wallet] + wallet_profit),
             fee=str(fees[wallet]), parts=parts[wallet],
         )
+        if "wallet_profits" in report:
+            report["investors"][str(wallet)]["wallet_profit"] = str(wallet_profit)
         if "net_by_wallet" in report:
             report["investors"][str(wallet)]["estimated_net"] = report["net_by_wallet"].get(str(wallet), "0.00")
 

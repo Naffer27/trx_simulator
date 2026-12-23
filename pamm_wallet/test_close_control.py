@@ -206,3 +206,99 @@ class LongCycleTests(TestCase):
         self.assertEqual(len(result['blocked']), 4)
         self.assertEqual(D(result['difference']), 0)
         self.assertEqual(D(result['remaining']), 0)
+
+
+@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+class WalletDistributionTests(TestCase):
+    def setUp(self):
+        from .models import FundOffer
+        from . import daily_offers
+        from django.utils import timezone
+        self.pool, self.users = seed(dict.fromkeys(ROLES, 'test'))
+        FundOffer.objects.create(pool=self.pool, owner=self.users['master'], reference=uuid4(),
+                                 status='open', trader_share='100', invite_key=uuid4(),
+                                 terms={'profit_mode': 'wallet'})
+        daily_offers.set_daily_calendar(self.pool, self.users['revisor'], timezone.now())
+        self.cutoff = daily_offers.next_cutoff(self.pool)
+
+    def close(self, gross=17600, used=0):
+        from . import daily_offers
+        book = ([], [], D(gross), D(gross), D(used))
+        with patch.object(daily_offers, 'book', return_value=book):
+            self.assertTrue(daily_offers.close_one(self.pool.pk, now=self.cutoff))
+            self.assertFalse(daily_offers.close_one(self.pool.pk, now=self.cutoff))
+        self.pool.refresh_from_db()
+        period = self.pool.periods.get(number=2)
+        self.assertEqual(inspect_close(self.pool, period)[0], 'ok')
+        return period
+
+    def test_wallet_and_master_share_are_distinct(self):
+        self.pool.master_contracts.create(master=self.pool.master, share_percent=50, from_period=2,
+                                          author=self.users['revisor'], reference='ensayo')
+        p = self.close()
+        r = p.statement
+        self.assertEqual((p.fee_entry.amount, p.broker_fee_entry.amount, D(r['wallet_profit_total']),
+                          self.pool.equity), (150, 150, 1300, 16000))
+        self.assertEqual([reconcile_wallet(self.users[u].wallet.pk)['stored']
+                          for u in ('inversor-a', 'inversor-b', 'master')], [800, 400, 250])
+        self.client.force_login(self.users['revisor'])
+        self.assertContains(self.client.get(reverse('signed_close_review', args=[self.pool.pk, 2])),
+                            'Ganancias abonadas a cartera')
+
+    def test_direct_percentage_and_old_terms(self):
+        from simulator.models import PammSuccessFee
+        fee = PammSuccessFee.objects.create(strategy=self.pool.fee_strategy, author=self.users['revisor'], percent=55)
+        self.pool.total_gain_splits.create(fee_version=fee, trader_percent=40)
+        c = self.users['inversor-c']
+        services.request_movement(self.pool.pk, c, 2, 'aporte', 1000, uuid4(), accepted_version=fee.pk)
+        p = self.close(18700)
+        self.assertEqual((p.fee_entry.amount, p.broker_fee_entry.amount, self.pool.equity), (340, 15, 17000))
+        self.assertEqual(D(p.statement['wallet_profits'][str(c.wallet.pk)]), 45)
+        p.statement['total_gain_split']['trader'] = '40.01'
+        self.assertEqual(inspect_close(self.pool, p)[0], 'error')
+
+    def test_loss_or_no_gain(self):
+        p = self.close(14500)
+        self.assertEqual(p.statement['profit_entries'], {})
+        self.assertEqual(self.pool.equity, 14500)
+
+    def test_changed_or_duplicate_posting(self):
+        p = self.close()
+        for field in ('profit_entries', 'wallet_profits', 'wallet_profit_total'):
+            p.refresh_from_db()
+            del p.statement[field]
+            self.assertEqual(inspect_close(self.pool, p)[0], 'error')
+        p.refresh_from_db()
+        ids = p.statement['profit_entries']
+        ids[list(ids)[0]] = ids[list(ids)[1]]
+        self.assertEqual(inspect_close(self.pool, p)[0], 'error')
+        p.refresh_from_db()
+        p.statement['investors'][next(iter(ids))]['wallet_profit'] = '1.00'
+        self.assertEqual(inspect_close(self.pool, p)[0], 'error')
+
+    def test_rollback_for_incorrect_credit(self):
+        from . import wallet_distribution
+        original = WalletTransaction.objects.count()
+
+        def wrong(wallet, amount, *args, **kwargs):
+            return credit_wallet(wallet, amount + D('.01'), *args, **kwargs)
+
+        with patch.object(wallet_distribution, 'credit_wallet', side_effect=wrong), self.assertRaises(Mismatch):
+            self.close()
+        self.pool.refresh_from_db()
+        self.assertEqual((self.pool.next_period, self.pool.equity), (2, 16000))
+        self.assertFalse(self.pool.periods.filter(number=2).exists())
+        self.assertEqual(WalletTransaction.objects.count(), original)
+        self.close()
+
+    def test_insufficient_free_cash(self):
+        with self.assertRaisesRegex(ValueError, 'efectivo libre'):
+            self.close(17600, 16001)
+        self.assertFalse(self.pool.periods.filter(number=2).exists())
+
+    def test_duplicate_credit_with_balanced_wallet_fails_review(self):
+        p = self.close()
+        tx = WalletTransaction.objects.get(pk=next(iter(p.statement["profit_entries"].values())))
+        credit_wallet(tx.wallet_id, tx.amount, tx.tx_type, note=tx.note, initiated_by=p.approved_by)
+        self.assertTrue(reconcile_wallet(tx.wallet_id)['ok'])
+        self.assertEqual(inspect_close(self.pool, p)[0], 'error')

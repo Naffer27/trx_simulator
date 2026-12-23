@@ -2,18 +2,31 @@
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.parse import urlencode
 
-from django.core.exceptions import PermissionDenied
+from django import forms
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Prefetch, Subquery
 from django.http import Http404
+from django.utils import timezone
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from simulator.models import PammSuccessFee, Wallet
 from simulator.pamm_contract_forms import ClientRateForm, TraderShareForm, RateForm
-from .models import ClientFeeRule, Period, Pool
+from .models import ClientFeeRule, Period, Pool, TotalGainSplit
 from .settlement import current_contract
 from .services import local_only
+
+
+def posted_percentages(data):
+    field = forms.DecimalField(min_value=0, max_value=100, max_digits=5, decimal_places=2)
+    try:
+        trader, broker = (field.clean(data.get(key, "").replace(",", ".")) for key in ("split_trader", "split_broker"))
+    except ValidationError:
+        raise ValueError("Escribe dos porcentajes entre 0 y 100, con hasta dos decimales.") from None
+    if trader + broker > 100:
+        raise ValueError("La suma del trader y Money debe ser de 100 % o menos.")
+    return trader, broker
 
 
 def selection(request, field):
@@ -35,6 +48,8 @@ def comparison_rows(selected_pool, selected_client):
                 .annotate(started=Exists(Period.objects.filter(pool_id=OuterRef("pk"), number=OuterRef("next_period"))))
                 .prefetch_related(Prefetch("client_fees", queryset=personal_rates, to_attr="personal_rates"))
                 .order_by("name", "execution_account"))
+    direct_rates = {rule.pool_id: rule.percentages for rule in
+                    TotalGainSplit.objects.filter(ended_at__isnull=True).select_related("fee_version")}
     public_rates = {}
     rows = []
     for account in accounts:
@@ -53,11 +68,16 @@ def comparison_rows(selected_pool, selected_client):
             if wallet:
                 query["cliente"] = wallet.pk
             gain = Decimal("1000.00")
+            direct = direct_rates.get(account.pk)
+            if direct:
+                rate = 100 - direct["client"]
             fee = (gain * rate / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-            trader_fee = (fee * share / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-            rows.append(dict(pool=account, wallet=wallet, query=urlencode(query), period=period,
+            trader_share = direct["trader"] if direct else share
+            trader_base = gain if direct else fee
+            trader_fee = (trader_base * trader_share / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+            rows.append(dict(pool=account, direct=bool(direct), wallet=wallet, query=urlencode(query), period=period,
                              selected=account == selected_pool and wallet == selected_client,
-                             rate=rate, retained=100-rate, share=share, broker_share=100-share,
+                             rate=rate, retained=100-rate, share=trader_share, broker_share=direct["broker"] if direct else 100-share,
                              net=gain-fee, trader_fee=trader_fee, broker_fee=fee-trader_fee))
     return rows
 
@@ -100,9 +120,44 @@ def editor(request, author, display):
                 return redirect(f"{request.path}?{query}")
     ctx = dict(traders=traders, trader=trader, accounts=accounts, pool=pool, clients=clients, client=client)
     action = request.POST.get("action")
-    if request.method == "POST" and (not pool or action not in ("cliente", "contrato", "tarifa") or (action == "cliente" and not client)):
+    if request.method == "POST" and (not pool or action not in ("cliente", "contrato", "tarifa", "reparto_total") or (action == "cliente" and not client)):
         raise Http404
     if pool:
+        offer_open = hasattr(pool, "offer") and pool.offer.status == "open"
+        latest_mode = pool.total_gain_splits.select_related("fee_version").order_by("-pk").first()
+        active = bool(latest_mode and latest_mode.ended_at is None)
+        revision = f"{latest_mode.pk if latest_mode else 0}:{int(active)}"
+        ctx.update(can_set_total_split=offer_open and client is None, total_split_active=active,
+                   total_split_revision=revision)
+        current_rates = latest_mode.percentages if active else {"trader": 50, "broker": 5, "client": 45}
+        ctx["split_values"] = current_rates
+        if action == "reparto_total":
+            mode = request.POST.get("split_mode")
+            if not offer_open or client or request.POST.get("split_pool") != str(pool.pk):
+                raise Http404
+            if mode not in ("custom", "total", "contract") or request.POST.get("split_revision") != revision:
+                ctx["split_error"] = "Las condiciones cambiaron o la selección es inválida. Revisa la versión vigente."
+            else:
+                # Older admin pages submit “total” to activate the original preset.
+                trader_pct, broker_pct = current_rates["trader"], current_rates["broker"]
+                if mode == "custom":
+                    try:
+                        trader_pct, broker_pct = posted_percentages(request.POST)
+                    except ValueError as exc:
+                        ctx["split_error"] = str(exc)
+                        ctx["split_values"] = {"trader": request.POST.get("split_trader", ""),
+                                               "broker": request.POST.get("split_broker", ""), "client": ""}
+                if "split_error" not in ctx:
+                    changed = (trader_pct, broker_pct) != (current_rates["trader"], current_rates["broker"])
+                    now = timezone.now()
+                    if active and (changed or mode == "contract"):
+                        latest_mode.ended_at, latest_mode.ended_by = now, author
+                        latest_mode.save(update_fields=["ended_at", "ended_by"])
+                    if mode != "contract" and (changed or not active):
+                        fee = PammSuccessFee.objects.create(strategy=f"reparto-total-{pool.pk}",
+                                                            percent=trader_pct + broker_pct, author=author, effective_at=now)
+                        pool.total_gain_splits.create(fee_version=fee, trader_percent=trader_pct)
+                    return redirect(request.get_full_path())
         first_open = pool.next_period + int(pool.periods.filter(number=pool.next_period).exists())
         contracts = pool.master_contracts.filter(master=trader).order_by("-pk")
         latest = contracts.first()

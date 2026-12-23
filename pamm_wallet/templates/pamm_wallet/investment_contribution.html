@@ -4,6 +4,7 @@
   <dl class="details">
     <dt>Billetera disponible</dt><dd>{{ wallet.available_balance|usd }}</dd>
     <dt>Tarifa de éxito para este aporte</dt><dd>{{ fee_percent|pamm_number }} %</dd>
+    {% if total_gain_split %}<dt>Reparto sobre la ganancia</dt><dd>{{ gain_percentages.trader|pamm_number }} % trader · {{ gain_percentages.client|pamm_number }} % para ti · {{ gain_percentages.broker|pamm_number }} % Money</dd>{% endif %}
     {% if review_amount %}
       <dt>Importe a invertir</dt><dd>{{ review_amount|usd }}</dd>
       <dt>Disponible al confirmar</dt><dd>{{ remaining_balance|usd }}</dd>

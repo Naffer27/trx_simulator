@@ -20,6 +20,7 @@
   <h2>Movimientos del cierre</h2>
   <dl class="details">
     <dt>Aportes al cierre</dt><dd>{{ report.deposits|usd }}</dd>
+    {% if report.wallet_profit_total %}<dt>Ganancias abonadas a cartera</dt><dd>{{ report.wallet_profit_total|usd }}</dd>{% endif %}
     <dt>Rescates</dt><dd>{{ report.withdrawals|usd }}</dd>
     <dt>Comisión del gestor</dt><dd>{{ period.fee_entry.amount|default:'0'|usd }}</dd>
     <dt>Ingreso del bróker</dt><dd>{{ period.broker_fee_entry.amount|default:'0'|usd }}</dd>
@@ -30,10 +31,10 @@
 <section class="card">
   <h2>Reparto por participante</h2>
   <div class="table-wrap"><table>
-    <thead><tr><th>Participante</th><th>Bruto</th><th>Comisión</th><th>Valor final</th></tr></thead>
+    <thead><tr><th>Participante</th><th>Bruto</th><th>Comisión</th>{% if report.wallet_profit_total %}<th>Abono a cartera</th>{% endif %}<th>Valor final</th></tr></thead>
     <tbody>{% for key, row in report.investors.items %}
       <tr><td>{% if key == pool.master_id|stringformat:'s' %}Gestor{% else %}Cartera {{ key }}{% endif %}</td>
-        <td>{{ row.gross|usd }}</td><td>{{ row.fee|usd }}</td><td>{{ row.value|usd }}</td></tr>
+        <td>{{ row.gross|usd }}</td><td>{{ row.fee|usd }}</td>{% if report.wallet_profit_total %}<td>{{ row.wallet_profit|default:'0'|usd }}</td>{% endif %}<td>{{ row.value|usd }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
 </section>

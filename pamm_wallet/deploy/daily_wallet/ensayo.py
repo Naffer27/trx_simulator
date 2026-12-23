@@ -17,6 +17,8 @@ from django.conf import settings
 tmp=TemporaryDirectory(prefix='mb-jornada-')
 directory=Path(tmp.name).resolve()
 settings.PAMM_LOCAL_DATABASE_DIR=directory
+# Synthetic ECN fixture in the temporary SQLite database only.
+settings.PAMM_NATIVE_MASTER_PRODUCT='real-ecn'
 settings.DATABASES['default']['NAME']=str(directory/'pamm.sqlite3')
 import django
 django.setup()
@@ -74,6 +76,9 @@ def closing(t):
         assert pool.periods.count()==previous+1, list(pool.dailycloseissue_set.values('reason')) if hasattr(pool,'dailycloseissue_set') else 'Falta el cierre automático'
         assert not daily_offers.close_one(pool.pk,now=t)
     pool.refresh_from_db();native.refresh_from_db()
+    from pamm_wallet.control.reconcile import inspect_close
+    review=inspect_close(pool,pool.periods.get(number=pool.next_period-1))
+    assert review[0]=='ok',review
     assert pool.equity==native.equity
     assert all(reconcile_wallet(w.pk)['ok'] for w in (wa,wb,wm,wt))
     return [D(wallet_summary(u)['available']) for u in (a,b,trader,treasury)]

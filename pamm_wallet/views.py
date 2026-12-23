@@ -134,6 +134,9 @@ def dashboard(request, page="explorar", pool_id=None):
     if page in ("explorar", "inversion", "aporte"):
         wallet = get_object_or_404(Wallet, user=actor, currency="USD")
         public, personal = ClientFeeRule.effective_terms(pool, wallet.pk)
+        split = getattr(public, "total_gain_split", None)
+        context["total_gain_split"] = split is not None
+        context["gain_percentages"] = split.percentages if split else None
         context.update(fee_percent=personal.percent if personal else PammSuccessFee.percent_for(public),
                        fee_version=public.pk if public else 0, client_fee=personal.pk if personal else 0)
         context["subscriptions_open"] = SubscriptionPolicy.is_open(pool.fee_strategy)
@@ -177,9 +180,18 @@ def dashboard(request, page="explorar", pool_id=None):
                 context["posted_contributions"] = posted
         if hasattr(pool, "offer"):
             from .daily_offers import book
-            equity = book(pool, int(now.timestamp() // 60))[3]
-            nav = Fraction(equity) / total if total else OPENING_NAV
-            value = units * nav
+            if pool.trading_account_id:
+                from .account_detail import snapshot
+                account = snapshot(pool)
+                row = next((r for r in account["investors"] if r["wallet"] == wallet.pk), None)
+                value = row["equity"] if row else Decimal(0)
+                equity = account["equity"]
+                context["valuation_available"] = account["valuation_available"]
+            else:
+                equity = book(pool, int(now.timestamp() // 60))[3]
+            nav = (Fraction(equity) / total if total else OPENING_NAV) if equity is not None else None
+            if not pool.trading_account_id:
+                value = units * nav
             context["closing_share_percent"] = 100 * units / total if total else 0
             context["posted_contributions"] = pool.movements.filter(
                 wallet=wallet, period=pool.next_period, kind="aporte", settled=True, cancelled=False
@@ -190,7 +202,7 @@ def dashboard(request, page="explorar", pool_id=None):
         receipts = [(n, book["investors"][str(wallet.pk)]) for n, book in closes
                     if str(wallet.pk) in book.get("investors", {})]
         context.update(investor_receipts=receipts,
-                       investor_peak=peak, recovery=max(0, peak - units * nav))
+                       investor_peak=peak, recovery=max(0, peak - units * nav) if nav is not None else None)
         context["practice_receipts"] = []
         for n, cut, signed in pool.periods.filter(approved_at__isnull=False).order_by("-number").values_list("number", "fictitious_execution", "statement"):
             part = cut.get("allocation", {})

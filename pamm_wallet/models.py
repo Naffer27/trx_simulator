@@ -1,6 +1,7 @@
 from decimal import Decimal
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class ActivePoolManager(models.Manager):
@@ -98,6 +99,12 @@ class ClientFeeRule(models.Model):
     @classmethod
     def effective_terms(cls, pool, wallet_id, *, at=None):
         from simulator.models import PammSuccessFee
+        when = at or timezone.now()
+        direct = (pool.total_gain_splits.filter(fee_version__effective_at__lte=when)
+                  .filter(models.Q(ended_at__isnull=True) | models.Q(ended_at__gt=when))
+                  .select_related("fee_version").order_by("-pk").first())
+        if direct:
+            return direct.fee_version, None
         rule = pool.client_fees.filter(wallet_id=wallet_id).order_by("-pk").first()
         if rule and rule.percent is not None:
             return None, rule
@@ -143,7 +150,14 @@ class AcceptedFee(models.Model):
         if self.client_fee_id:
             return {"client_fee": self.client_fee_id, "fee_percent": str(self.client_fee.percent)}
         if self.fee_version_id:
-            return {"fee_version": self.fee_version_id, "fee_percent": str(self.fee_version.percent)}
+            snapshot = {"fee_version": self.fee_version_id, "fee_percent": str(self.fee_version.percent)}
+            if hasattr(self.fee_version, "total_gain_split"):
+                snapshot["total_gain_split"] = True
+                trader_pct = self.fee_version.total_gain_split.trader_percent
+                # Preserve the original representation for signed and pending 50% assessments.
+                if trader_pct != 50:
+                    snapshot["gain_trader_percent"] = str(trader_pct)
+            return snapshot
         return {}
 
 

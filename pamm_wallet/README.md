@@ -122,7 +122,9 @@ El diario y los extractos quedan dentro del directorio privado del portal. Reanu
 
 En el portal de ensayo, el personal autorizado puede abrir **Ops → Libro de comisiones → Conciliar** y elegir el cierre de un fondo. La vista es de solo lectura. Permite contrastar la apertura, los aportes, los rescates y la comisión del gestor y del bróker con las participaciones y los asientos registrados. El control distingue los cierres automáticos de las aprobaciones con dos personas.
 
-Los cierres manuales y diarios del simulador vuelven a comprobar los movimientos contabilizados dentro de la misma transacción. Una diferencia anula la aprobación. Un aporte que ya compró unidades antes del corte forma parte de la apertura y queda fuera de las altas al cierre. Los repartos especiales a cartera marcados con `wallet_profits` requieren revisión separada.
+Los cierres manuales y diarios del simulador vuelven a comprobar los movimientos contabilizados dentro de la misma transacción. Una diferencia anula la aprobación. Un aporte que ya compró unidades antes del corte forma parte de la apertura y queda fuera de las altas al cierre. En el modo de abono diario, cada recibo detalla el importe pagado a cartera. El control contrasta los lotes y los asientos de cada inversor con la salida del fondo, los rescates y la comisión correspondiente a la tarifa aceptada. Las ganancias abiertas quedan fuera del abono diario. El reintento del mismo cierre conserva los asientos.
+
+El ensayo reproducible de abono a cartera usa un producto ECN ficticio, una base temporal y conexiones de red bloqueadas. Desde la raíz del proyecto se puede ejecutar con `PYTHONPATH=. ./.venv/bin/python -B pamm_wallet/deploy/daily_wallet/ensayo.py`. El comprobante del ensayo se guarda junto al script.
 
 Para simular 60 períodos y la salida total, ejecuta desde la raíz de Money en una sesión sin ajustes externos de Django
 

@@ -393,6 +393,11 @@ def post_reconciled(pool, period, actor, report, movements, checked):
     if fee:
         period.fee_entry = credit_wallet(pool.master_id, fee, WalletTransaction.TX_TRANSFER_IN,
                                          note=f"{note} · comisión master", initiated_by=actor)
+    if "wallet_profits" in report:
+        from .wallet_distribution import credit_distribution
+        credit_distribution(pool, period, report, actor)
+        period.statement = report
+        period.save(update_fields=["statement"])
     pool.equity = money(report["equity"], zero=True)
     remaining_units = sum((Fraction(value) for value in pool.lots.values_list("units", flat=True)), Fraction(0))
     if remaining_units * Fraction(report["nav"]) != Fraction(pool.equity):

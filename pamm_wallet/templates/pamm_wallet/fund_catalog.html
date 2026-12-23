@@ -6,6 +6,7 @@
 <h2>{{ item.pool.name }}</h2><p>Gestionado por {{ item.pool.master.user.username }}</p>
 <p>{{ item.description }}</p>
 <dl class="details"><dt>Comisión sobre ganancias nuevas por encima de tu máximo</dt><dd>{{ item.fee|pamm_number }} %</dd>
+{% if item.total_gain_split %}<dt>Reparto de la ganancia</dt><dd>{{ item.gain_percentages.trader|pamm_number }} % trader · {{ item.gain_percentages.client|pamm_number }} % cliente · {{ item.gain_percentages.broker|pamm_number }} % Money</dd>{% endif %}
 <dt>Aporte mínimo</dt><dd>{{ item.minimum|usd }}</dd>
 <dt>Rescate mínimo al cierre</dt><dd>{{ item.redemption_minimum|pamm_number }} %</dd></dl>
 {% if item.pool.master_id == wallet.pk %}<a class="button" href="{% url 'master' item.pool_id %}">Gestionar mi fondo</a> · <a href="{% url 'fund_manager_clients' item.pool_id %}">Mis clientes y solicitudes</a>

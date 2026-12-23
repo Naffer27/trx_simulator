@@ -48,6 +48,9 @@ def editor_data(context):
     for name, converter in (("accounts", account_info), ("clients", wallet_info), ("traders", wallet_info)):
         data[name] = [converter(item) for item in context[name]]
     rows = [dict(row, pool=account_info(row["pool"]), wallet=wallet_info(row["wallet"])) for row in context["rows"]]
+    for key in ("can_set_total_split", "total_split_active", "total_split_revision", "split_values", "split_error"):
+        if key in context:
+            data[key] = context[key]
     data.update(rows=rows, preview=next((r for r in rows if r["selected"]), None),
                 public_rate=context.get("public_rate"), first_open=context.get("first_open"))
     data["contracts"] = [dict(pk=c.pk, from_period=c.from_period, share_percent=c.share_percent,
@@ -121,7 +124,7 @@ def distributions(request):
                          signed=period.approved_at, fee=report["fee"], trader=report.get("master_fee", report["fee"]),
                          broker=report.get("broker_fee", "0.00"), share=report.get("master_share", "100"),
                          client_gain=Decimal(report["gross"])-Decimal(report["opening"])-Decimal(report["fee"]),
-                         contract=report.get("contract")))
+                         direct=report.get("total_gain_split"), contract=report.get("contract")))
     data = {"rows": rows, "page": page.number, "pages": page.paginator.num_pages}
     if request.GET.get("liquidez") == "1":
         data["liquidez"] = trial_redemption_trace()

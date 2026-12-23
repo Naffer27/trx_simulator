@@ -17,11 +17,35 @@ def current_contract(pool, number):
 
 def split_commission(report, pool, number):
     contract = current_contract(pool, number)
-    if contract:
-        fee = Decimal(report["fee"])
-        earned = (fee * contract.share_percent / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-        report.update(master_fee=str(earned), broker_fee=str(fee - earned), master_share=str(contract.share_percent),
-                      contract=contract.pk, contract_master=pool.master_id)
+    exact = [row for row in report["lots"] if row.get("total_gain_split")]
+    if not contract and not exact:
+        return report
+    fee = Decimal(report["fee"])
+    by_contract = fee
+    by_gain = Decimal("0.00")
+    if exact:
+        # Amounts in signed reports created before editable terms used a 50% trader share.
+        cohorts = defaultdict(list)
+        for row in exact:
+            rates = (Decimal(row.get("gain_trader_percent", "50")), Decimal(row.get("fee_percent", "55")))
+            cohorts[rates].append(row)
+        exact_fee, base = Decimal("0.00"), Fraction()
+        for (trader_rate, total_rate), rows in cohorts.items():
+            cohort_fee = sum(Decimal(row["fee"]) for row in rows)
+            eligible = sum(Fraction(row["fee_base"]) for row in rows)
+            # Earlier redemptions can have rounded independently. If Money's
+            # agreed share is zero, every charged cent belongs to the trader.
+            trader_amount = dollars(distribute_cents([eligible * Fraction(trader_rate)])[0])
+            by_gain += cohort_fee if trader_rate == total_rate else min(cohort_fee, trader_amount)
+            exact_fee += cohort_fee
+            base += eligible
+        by_contract -= exact_fee
+        report["total_gain_split"] = {"base": str(base), "fee": str(exact_fee), "trader": str(by_gain),
+                                      "broker": str(exact_fee - by_gain), "legacy_fee": str(by_contract)}
+    share = contract.share_percent if contract else Decimal(100)
+    earned = (by_contract * share / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP) + by_gain
+    report.update(master_fee=str(earned), broker_fee=str(fee-earned), master_share=str(share),
+                  contract=contract.pk if contract else None, contract_master=pool.master_id)
     return report
 
 
@@ -38,9 +62,26 @@ def distribute_cents(amounts):
     return floors
 
 
+def contribution_fees(lots, amounts):
+    """Keep rounding of existing contracts independent of new fixed-split lots."""
+    groups = defaultdict(list)
+    for index, lot in enumerate(lots):
+        # Exact terms use the total eligible gain. Other vintages retain
+        # the original per-investor rounding across their conventional lots.
+        split = getattr(lot.fee_version, "total_gain_split", None) if lot.fee_version_id else None
+        bucket = (split.trader_percent, lot.accepted_percent) if split else lot.wallet_id
+        groups[bucket].append(index)
+    result = [0] * len(lots)
+    for indexes in groups.values():
+        allocated = distribute_cents([amounts[i] for i in indexes])
+        for index, fee in zip(indexes, allocated):
+            result[index] = fee
+    return result
+
+
 def statement(pool, gross, free_cash, movements, *, lots=None, floating_by_lot=None):
     if lots is None:
-        lots = list(pool.lots.select_related("fee_version", "client_fee").order_by("pk"))
+        lots = list(pool.lots.select_related("fee_version__total_gain_split", "client_fee").order_by("pk"))
     stakes = [Stake(str(lot.pk), Fraction(lot.units), Fraction(lot.high_water), lot.wallet_id == pool.master_id)
               for lot in lots]
     by_wallet = defaultdict(list)
@@ -69,13 +110,8 @@ def statement(pool, gross, free_cash, movements, *, lots=None, floating_by_lot=N
                 part = Fraction(movement.value) / 100
                 for i in by_wallet[wallet]:
                     bases[i] = part * marked_bases[i] + (1 - part) * realized[i]
-        fees = [0] * len(stakes)
-        for indexes in by_wallet.values():
-            if not stakes[indexes[0]].master:
-                exact = [bases[i] * lot_rate(lots[i]) * 100
-                         for i in indexes]
-                for i, amount in zip(indexes, distribute_cents(exact)):
-                    fees[i] = amount
+        fees = contribution_fees(lots, [base * lot_rate(lot) * 100 if lot.wallet_id != pool.master_id else Fraction()
+                                         for lot, base in zip(lots, bases)])
         if floating_by_lot is not None:
             for wallet, movement in exits.items():
                 part = Fraction(movement.value) / 100
@@ -112,8 +148,10 @@ def statement(pool, gross, free_cash, movements, *, lots=None, floating_by_lot=N
         raise ValueError("El efectivo libre no cubre los rescates y la comisión del cierre.")
     total_in = sum((m.value for m in subscriptions), Decimal("0.00"))
     ending = gross + total_in - fee - withdrawn
-    for row, lot in zip(rows, lots):
+    for row, lot, base in zip(rows, lots, bases):
         row.update(lot.fee_snapshot())
+        if row.get("total_gain_split"):
+            row["fee_base"] = str(base if row["wallet"] != pool.master_id else 0)
     for item, movement in zip(incoming, subscriptions):
         item.update(movement.fee_snapshot())
     report = dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),

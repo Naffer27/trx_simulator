@@ -152,9 +152,19 @@ def daily_statement(pool, number, equity, free_cash, movements, floating):
 
 
 def credit_distribution(pool, period, report, actor):
+    from django.db import connection
+    from .services import local_only
+
+    local_only()
+    if not connection.in_atomic_block or period.pool_id != pool.pk or period.approved_at:
+        raise ValueError("Se requiere un cierre de ensayo en curso.")
+    note = f"Ganancia PAMM · fondo {pool.pk} · cierre {period.pk}"
+    if "profit_entries" in report or WalletTransaction.objects.filter(note=note).exists():
+        raise ValueError("El reparto de este cierre ya tiene movimientos.")
     entries = {}
     for wallet, cash in report["wallet_profits"].items():
         entry = credit_wallet(int(wallet), Decimal(cash), WalletTransaction.TX_TRANSFER_IN,
-                              note=f"Ganancia PAMM · {pool.name} · período {period.number}", initiated_by=actor)
+                              note=note, initiated_by=actor)
         entries[wallet] = entry.pk
+    report["profit_reference"] = note
     report["profit_entries"] = entries

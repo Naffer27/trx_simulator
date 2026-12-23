@@ -28,6 +28,7 @@ class TermsForm(FundForm):
     symbols = forms.MultipleChoiceField(choices=[(s, s) for s in SYMBOLS])
     risk = forms.ChoiceField(choices=[(s, s) for s in RISKS])
     visibility = forms.ChoiceField(choices=[("private", "Privado"), ("public", "Público")])
+    profit_mode = forms.ChoiceField(choices=[("reinvest", "Reinvertir"), ("wallet", "Abonar ganancias a la Wallet")], required=False)
     redemption = forms.ChoiceField(choices=[("close", "Al cierre del día"), ("request", "Con solicitud previa")])
 
 
@@ -108,6 +109,7 @@ def owner(request, ref=None):
             o = FundOffer(owner=request.user, reference=ref, invite_key=uuid4(), version=0)
         o.terms = {k: str(form.cleaned_data[k]) if form.cleaned_data[k] is not None else ""
                    for k in ("name","description","fee","minimum","risk","visibility","redemption")}
+        o.terms["profit_mode"] = form.cleaned_data["profit_mode"] or "reinvest"
         o.terms["symbols"] = form.cleaned_data["symbols"]
         o.status = "draft" if action == "draft" else "review"
     else:
@@ -180,7 +182,8 @@ def close_rows(query, wallet=None):
         if wallet is not None:
             lots = [lot for lot in r["lots"] if lot["wallet"] == wallet.pk]
             cash = sum((Decimal(x["cash"]) for x in r["subscriptions"] if x["wallet"] == wallet.pk), Decimal("0.00"))
-            row["value"] = str(cash + sum((Decimal(x["net"])-Decimal(x["redeemed"]) for x in lots), Decimal("0.00")))
+            row["value"] = str(cash + sum((Decimal(x["net"])-Decimal(x["redeemed"])-Decimal(x.get("wallet_profit", "0")) for x in lots), Decimal("0.00")))
+            row["wallet_profit"] = r.get("wallet_profits", {}).get(str(wallet.pk), "0.00")
             row["payout"] = str(sum((Decimal(x["redeemed"]) for x in lots), Decimal("0.00")))
         result.append(row)
     return result

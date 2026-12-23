@@ -73,6 +73,90 @@ def check_movements(period, report, moves, *, immediate=False):
           "Los totales de aportes o rescates difieren del libro.")
 
 
+def split_fees(pool, report, fee, share):
+    """Reconstruct each accepted percentage pair, rounding once per cohort."""
+    from ..models import TotalGainSplit
+    rows = [row for row in report['lots'] if row.get('total_gain_split')]
+    if not rows:
+        check('total_gain_split' not in report, "Reparto sin condiciones aceptadas.")
+        return (fee * share / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
+    terms = {r.fee_version_id: (r.trader_percent, r.fee_version.percent)
+             for r in TotalGainSplit.objects.filter(pool=pool, fee_version_id__in={
+                 row['fee_version'] for row in rows}).select_related('fee_version')}
+    groups = defaultdict(list)
+    for row in rows:
+        key = cash(row.get('gain_trader_percent', '50')), cash(row.get('fee_percent', '55'))
+        check(terms.get(row['fee_version']) == key and key[0] <= key[1] <= 100
+              and Fraction(row['fee_base']) >= 0, "El porcentaje aceptado no coincide.")
+        groups[key].append(row)
+    special = earned = Decimal(0)
+    base = Fraction()
+    for (rate, total), lots in groups.items():
+        charged = sum(cash(r['fee']) for r in lots)
+        eligible = sum(Fraction(r['fee_base']) for r in lots)
+        target = Decimal(int(eligible * Fraction(rate) + Fraction(1, 2))) / 100
+        earned += charged if rate == total else min(charged, target)
+        special += charged
+        base += eligible
+    summary = report['total_gain_split']
+    check(Fraction(summary['base']) == base and
+          tuple(cash(summary[k]) for k in ('fee', 'trader', 'broker', 'legacy_fee')) ==
+          (special, earned, special - earned, fee - special), "El reparto especial no cuadra.")
+    return earned + ((fee - special) * share / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
+
+
+def check_distribution(pool, period, report, moves):
+    """Tie each realized gain to a different saved credit, never a redemption or a fee."""
+    expected = defaultdict(Decimal)
+    seen = set()
+    for lot in report['lots']:
+        wallet = str(lot['wallet'])
+        gain = cash(lot['wallet_profit'])
+        check(lot['lot'] not in seen and
+              Fraction(cash(lot['net']) - cash(lot['redeemed']) - gain)
+              == Fraction(lot['units']) * Fraction(report['nav']),
+              "El abono no corresponde al valor retirado del lote.")
+        seen.add(lot['lot'])
+        expected[wallet] += gain
+    check(set(report['investors']) == set(expected) and
+          all(cash(report['investors'][w]['wallet_profit']) == v for w, v in expected.items()),
+          "El recibo no coincide con el abono a cartera.")
+    paid = {w: amount for w, amount in expected.items() if amount}
+    ids = report['profit_entries']
+    check({w: cash(v) for w, v in report['wallet_profits'].items()} == paid
+          and cash(report['wallet_profit_total']) == sum(paid.values()) and set(ids) == set(paid),
+          "Faltan abonos o el total distribuido a cartera difiere de los lotes.")
+    other = {period.fee_entry_id, *(m.entry_id for m in moves)}
+    check(all(type(v) is int and v > 0 for v in ids.values())
+          and len(set(ids.values())) == len(ids) and not other.intersection(ids.values()),
+          "Se reutilizó un asiento de cartera.")
+    if 'profit_reference' in report:
+        note = f"Ganancia PAMM · fondo {pool.pk} · cierre {period.pk}"
+        check(note == report['profit_reference'] and
+              set(Tx.objects.filter(note=note).values_list('pk', flat=True)) == set(ids.values()),
+              "El libro incluye un abono adicional o falta uno del cierre.")
+    else:
+        # Existing statements used a human-readable note instead of the immutable pool and period IDs.
+        note = f"Ganancia PAMM · {pool.name} · período {period.number}"
+    entries = Tx.objects.in_bulk(ids.values())
+    for holder, key in ids.items():
+        entry = entries.get(key)
+        match_entry(entry, int(holder), paid[holder], Tx.TX_TRANSFER_IN)
+        check(entry.initiated_by_id == period.approved_by_id and not entry.deposit_id
+              and not entry.internal_transfer_id and
+              entry.note == note,
+              "El asiento pertenece a otro cierre.")
+        check(reconcile_wallet(int(holder))['ok'], "La cartera abonada no cuadra con su libro.")
+    receipt = period.fictitious_execution
+    if 'native_account' in receipt:
+        from simulator.models import LedgerEntry
+        check(pool.trading_account_id == receipt['native_account'], "La maestra de ensayo no coincide.")
+        debits = list(LedgerEntry.objects.filter(account_id=pool.trading_account_id, meta__period=period.pk,
+                      meta__source='pamm_settlement', meta__kind='investor_profits').values_list('event_type', 'amount'))
+        check(debits == ([(LedgerEntry.EV_WITHDRAW, -sum(paid.values()))] if paid else []),
+              "La salida de la maestra de ensayo no coincide con las carteras.")
+
+
 def check_fees(pool, period, report):
     fee = cash(report['fee'])
     check(sum(cash(lot['fee']) for lot in report['lots']) == fee,
@@ -80,13 +164,16 @@ def check_fees(pool, period, report):
     check(not any(cash(row['fee']) for row in report['lots'] if row['wallet'] == pool.master_id),
           "Se cargó una comisión al capital del propio gestor.")
     share = Decimal(100)
-    if 'contract' in report:
+    if 'contract' in report and report['contract'] is None:
+        check('total_gain_split' in report and cash(report['master_share']) == share
+              and report['contract_master'] == pool.master_id, "Falta el contrato del gestor.")
+    elif 'contract' in report:
         contract = pool.master_contracts.filter(pk=report['contract'], master_id=pool.master_id,
                                                 from_period__lte=period.number).first()
         check(contract is not None and report['contract_master'] == pool.master_id
               and contract.share_percent == cash(report['master_share']), "El contrato del gestor no coincide.")
         share = contract.share_percent
-    master = (fee * share / 100).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
+    master = split_fees(pool, report, fee, share)
     broker = fee - master
     check((cash(report.get('master_fee', fee)), cash(report.get('broker_fee', 0))) == (master, broker),
           "El reparto no corresponde al contrato.")
@@ -121,6 +208,7 @@ def ending(report):
 def check_totals(period, report):
     gross, free = cash(report['gross']), cash(report['free_cash'])
     outflow = cash(report['fee']) + cash(report['withdrawals'])
+    outflow += cash(report.get('wallet_profit_total', 0))
     equity = cash(report['equity'])
     check((period.gross, period.free_cash) == (gross, free) and outflow <= free <= gross,
           "El efectivo disponible o la valoración no coincide.")
@@ -128,7 +216,7 @@ def check_totals(period, report):
           "El patrimonio de cierre no cuadra con los flujos.")
     check(sum(ending(report).values()) * Fraction(report['nav']) == Fraction(equity),
           "El valor de las unidades difiere del patrimonio.")
-    if report.get('hwm_method') == 'investor':
+    if report.get('hwm_method') == 'investor' or 'wallet_profits' in report:
         receipts = report['investors']
         ownership = defaultdict(Fraction)
         fees = defaultdict(Decimal)
@@ -153,6 +241,8 @@ def verify_posting(pool, period, moves):
     check(period.pool_id == pool.pk and period.approved_at and not period.withdrawn_at
           and period.prepared_by_id != period.approved_by_id and period.approved_by_id,
           "Se requieren dos firmas distintas.")
+    check(not any(k in report for k in ('profit_entries', 'wallet_profits', 'wallet_profit_total')),
+          "Un reparto a cartera requiere el cierre diario.")
     check_totals(period, report)
     check_movements(period, report, moves, immediate="allocation" in period.fictitious_execution)
     check_fees(pool, period, report)
@@ -172,6 +262,8 @@ def verify_daily(pool, period, moves):
     check_totals(period, report)
     check_movements(period, report, moves, immediate=True)
     check_fees(pool, period, report)
+    if any(k in report for k in ('profit_entries', 'wallet_profits', 'wallet_profit_total')) or 'open_lots' in receipt:
+        check_distribution(pool, period, report, moves)
     fills = list(pool.instructions.filter(period=period.number).values_list("terminalfill__pk", flat=True))
     check(None not in fills and sorted(fills) == sorted(receipt['fills']),
           "Las ejecuciones del día no coinciden con el extracto.")
@@ -199,8 +291,6 @@ def inspect_close(pool, period):
     if not isinstance(period.statement, dict) or not isinstance(period.fictitious_execution, dict):
         return 'error', 'El cierre no contiene un extracto válido.'
     daily = period.fictitious_execution.get('source') == 'daily_demo'
-    if 'wallet_profits' in period.statement:
-        return 'other', 'Cierre automático. Requiere la revisión del reparto diario.'
     try:
         moves = list(pool.movements.filter(period=period.number, cancelled=False).select_related('entry'))
         if daily:

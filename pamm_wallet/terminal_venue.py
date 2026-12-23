@@ -43,6 +43,20 @@ MARKETS = {
 }
 
 
+def market_for(pool, symbol, minute, *, as_of=None):
+    from . import master_market
+    original = MARKETS[symbol]
+    if not master_market.enabled(pool):
+        return original
+    bid, ask = master_market.sides(symbol, minute, as_of=as_of)
+    return ExecutableQuote(original.name, original.contract, bid, ask)
+
+
+class ExecutableQuote(Market):
+    def price(self, side, minute):
+        return self.ask if side == "buy" else self.bid
+
+
 def opposite(side):
     return "sell" if side == "buy" else "buy"
 
@@ -112,10 +126,16 @@ class TerminalVenue:
             raise ValueError("La orden no coincide con la instrucción del fondo.")
         if TerminalFill.objects.filter(ticket=row).exists():
             return self.lookup_order(self.account, order.client_order_id)
+        from django.conf import settings
+        from pathlib import Path
+        from . import master_market
+        socket_path = Path(getattr(settings, "PAMM_MASSIVE_READER_SOCKET", ""))
+        if master_market.enabled(self.pool) and socket_path.parent.name == "massive-pamm" and not (socket_path.parent / "published").is_file():
+            raise ValueError("La maestra PAMM se está conectando a Massive. Reintenta en unos segundos.")
         require_open(self.pool, row.period)
         scope = TerminalFill.objects.filter(ticket__pool=self.pool) if hasattr(self.pool, "offer") else self.fills(row.period)
         original = scope.filter(exit_key=key, closes__isnull=True, rejected=False).first()
-        market = MARKETS[row.symbol]
+        market = market_for(self.pool, row.symbol, self.minute)
         price = market.price(row.side, self.minute)
         rejected = False
         if original:

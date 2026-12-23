@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -20,7 +20,7 @@ from simulator.wallet_ledger import get_or_create_wallet
 
 from . import admissions, services
 from .fund_lifecycle import exit_blocker
-from .models import ClientFeeRule, FundListing, Movement, Pool, SubscriptionPolicy, WatermarkRule
+from .models import ClientFeeRule, FundListing, Movement, Period, Pool, SubscriptionPolicy, WatermarkRule
 
 
 class FundForm(forms.Form):
@@ -110,7 +110,12 @@ def wallet_summary(user):
             reservations = list(Movement.objects.filter(
                 wallet_id=wallet["pk"], kind="aporte", settled=False, cancelled=False
             ).values("pool_id", "pool__name").annotate(amount=Sum("value")).order_by("pool__name", "pool_id"))
+        has_profit_credit = bool(wallet) and Period.objects.filter(
+            approved_at__isnull=False, statement__has_key="wallet_profits"
+        ).filter(Q(statement__profit_entries__has_key=str(wallet["pk"])) |
+                 Q(fee_entry__wallet_id=wallet["pk"])).exists()
         return {
+            "has_profit_credit": has_profit_credit,
             "investor": user.username,
             "available": format(wallet["available_balance"] if wallet else Decimal("0"), ".2f"),
             "reserved": [{"fund": row["pool__name"], "amount": format(row["amount"], ".2f")}
@@ -140,6 +145,9 @@ def catalog(request):
         listing.joined = pool.pk in joined
         listing.admission = latest.get(pool.pk)
         base, personal = ClientFeeRule.effective_terms(pool, wallet.pk)
+        split = getattr(base, "total_gain_split", None)
+        listing.total_gain_split = split is not None
+        listing.gain_percentages = split.percentages if split else None
         listing.fee = personal.percent if personal else PammSuccessFee.percent_for(base)
         listing.accepting = SubscriptionPolicy.is_open(pool.fee_strategy)
     if request.headers.get("Accept") == "application/vnd.moneybroker.pamm-investor+json":
@@ -147,7 +155,7 @@ def catalog(request):
                  "offer_visible": hasattr(item.pool, "offer"),
                  "offer_terms": item.pool.offer.terms if hasattr(item.pool, "offer") else {},
                  "manager": admissions.display_name(item.pool.master.user), "manager_user": item.pool.master.user.username, "description": item.description,
-                 "rate": item.fee, "minimum": item.minimum, "redemption": item.redemption_minimum,
+                 "total_gain_split": item.total_gain_split, "gain_percentages": item.gain_percentages, "rate": item.fee, "minimum": item.minimum, "redemption": item.redemption_minimum,
                  "accepting": item.accepting, "joined": item.joined, "approval_required": item.approval_required,
                  "admission": item.admission.status if item.admission else "",
                  "attempt": item.admission.attempt if item.admission else 0,

@@ -100,3 +100,25 @@ class ParallelCloseTests(TransactionTestCase):
         self.race(lambda: services.cancel_movement(self.pool.pk, person, move.pk))
         self.assertEqual(WalletTransaction.objects.count(), before + 1)
         self.assertEqual(reconcile_wallet(person.wallet.pk)['stored'], 2000)
+
+    def test_daily_payout_race(self):
+        from decimal import Decimal
+        from unittest.mock import patch
+        from django.utils import timezone
+        from . import daily_offers
+        from .models import FundOffer
+        from .control.reconcile import inspect_close
+
+        FundOffer.objects.create(pool=self.pool, owner=self.users['master'], reference=uuid4(),
+                                 status='open', trader_share=100, invite_key=uuid4(),
+                                 terms={'profit_mode': 'wallet'})
+        daily_offers.set_daily_calendar(self.pool, self.users['revisor'], timezone.now())
+        cutoff = daily_offers.next_cutoff(self.pool)
+        gross = Decimal(17600)
+        with patch.object(daily_offers, 'book', return_value=([], [], gross, gross, Decimal(0))):
+            self.assertCountEqual(self.race(lambda: daily_offers.close_one(self.pool.pk, now=cutoff)), [True, False])
+        self.pool.refresh_from_db()
+        self.assertEqual(self.pool.next_period, 3)
+        self.assertEqual(inspect_close(self.pool, self.pool.periods.get(number=2))[0], 'ok')
+        self.assertEqual(WalletTransaction.objects.filter(note__startswith='Ganancia PAMM').count(), 3)
+        self.assertEqual(reconcile_wallet(self.users['inversor-a'].wallet.pk)['stored'], 800)
