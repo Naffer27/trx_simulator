@@ -5,6 +5,7 @@ from django import forms
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
+from .demo_terms import DEMO_LEVERAGE, DEMO_SYMBOLS
 from .models import (
     TradingAccount, Deposit, MARGIN_ENGINE_TYPES, KYCProfile,
     TreasuryOperationRequest, Wallet,
@@ -30,12 +31,18 @@ class TradingAccountAdminForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if "demo_initial_balance" in self.fields:
             self.fields["demo_initial_balance"].required = False
+            self.fields["demo_initial_balance"].help_text = (
+                f"Solo DEMO en USD. Desde 50 USD virtuales. Se aplica 1:{DEMO_LEVERAGE} "
+                f"con {len(DEMO_SYMBOLS)} instrumentos y los límites de cada uno."
+            )
         if not self.instance._state.adding:
             self.fields.pop("demo_initial_balance", None)
 
     def clean(self):
         cleaned = super().clean()
         if self.instance._state.adding and cleaned.get("account_type") == "DEMO":
+            if cleaned.get("currency", "USD") != "USD":
+                self.add_error("currency", "Las nuevas cuentas DEMO usan USD.")
             if cleaned.get("demo_initial_balance") is None and "demo_initial_balance" not in self.errors:
                 self.add_error("demo_initial_balance", "Introduce el saldo virtual, desde 50 USD.")
         return cleaned
@@ -44,6 +51,8 @@ class TradingAccountAdminForm(forms.ModelForm):
         instance = super().save(commit=False)
         if instance._state.adding and instance.account_type == "DEMO":
             instance.initial_balance = self.cleaned_data["demo_initial_balance"]
+            instance.leverage = instance.leverage_snapshot = DEMO_LEVERAGE
+            instance.allowed_symbols_snapshot = sorted(DEMO_SYMBOLS)
             instance.tier = ""
         if commit:
             instance.save()

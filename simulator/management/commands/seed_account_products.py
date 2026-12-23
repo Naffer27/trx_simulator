@@ -17,6 +17,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
+from simulator.demo_terms import DEMO_LEVERAGE, DEMO_SYMBOLS
 from simulator.models import AccountProduct
 
 PRODUCTS = [
@@ -29,10 +30,10 @@ PRODUCTS = [
         "description":         "Cuenta de práctica con balance virtual. Sin riesgo real. Spreads estilo Standard.",
         "min_deposit":         Decimal("0.00"),
         "default_balance":     Decimal("10000.00"),
-        "max_leverage":        100,
+        "max_leverage":        DEMO_LEVERAGE,
         "typical_spread_pips": Decimal("1.20"),
         "commission_per_lot":  Decimal("0.00"),
-        "allowed_symbols":     None,
+        "allowed_symbols":     sorted(DEMO_SYMBOLS),
         "max_lot_size":        None,
         "margin_call_level":   Decimal("100.00"),
         "stopout_level":       Decimal("70.00"),
@@ -49,10 +50,10 @@ PRODUCTS = [
         "description":         "Cuenta de práctica con spreads ECN ultra-bajos y comisión por lote. Sin riesgo real.",
         "min_deposit":         Decimal("0.00"),
         "default_balance":     Decimal("10000.00"),
-        "max_leverage":        100,
+        "max_leverage":        DEMO_LEVERAGE,
         "typical_spread_pips": Decimal("0.00"),
         "commission_per_lot":  Decimal("7.00"),
-        "allowed_symbols":     None,
+        "allowed_symbols":     sorted(DEMO_SYMBOLS),
         "max_lot_size":        None,
         "margin_call_level":   Decimal("100.00"),
         "stopout_level":       Decimal("70.00"),

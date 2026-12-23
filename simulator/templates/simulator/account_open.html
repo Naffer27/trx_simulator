@@ -1,5 +1,5 @@
 {% extends "simulator/base_app.html" %}
-{% load ui_language %}
+{% load ui_language l10n %}
 {% block title %}{% ui "Abrir Cuenta — Money Broker" %}{% endblock %}
 {% block page_title %}{% ui "Abrir Cuenta" %}{% endblock %}
 
@@ -502,6 +502,7 @@
 
 
 <!-- ═══════════════ 3. CUENTAS DEMO ═══════════════ -->
+{% ui_language as demo_lang %}
 {% if demo_products %}
 <div class="cat-section">
   <div class="cat-header">
@@ -509,7 +510,7 @@
       <span class="cat-type-tag demo"><i class="fa-solid fa-flask"></i> {% ui "Cuentas Demo" %}</span>
       <div class="cat-section-title">{% ui "Practica sin arriesgar capital" %}</div>
       <div class="cat-section-desc">
-        {% ui "Capital de práctica de $10,000. Mismos instrumentos y condiciones que la cuenta real. No se debita tu wallet." %}
+        {% if demo_lang == "en" %}Choose your virtual balance from USD 50. Trading hours and leverage limits vary by instrument.{% else %}Elige tu saldo virtual desde 50 USD. Los horarios y límites de apalancamiento dependen de cada instrumento.{% endif %}
       </div>
     </div>
   </div>
@@ -522,12 +523,15 @@
         <div class="pc-platform">{{ product.platform_label }}</div>
         <div class="pc-name">{{ product.name }}</div>
         {% if product.description %}<div class="pc-desc">{{ product.description }}</div>{% endif %}
+        {% if "XAU/USD" in product.allowed_symbols %}
+          <div class="pc-desc">{{ product.allowed_symbols|length }} {% if demo_lang == "en" %}instruments, including gold (XAU/USD){% else %}instrumentos, incluido el oro (XAU/USD){% endif %}</div>
+        {% endif %}
       </div>
 
       <div class="pc-specs">
         <div class="pc-spec">
           <span class="pc-spec-lbl">{% ui "Balance inicial" %}</span>
-          <span class="pc-spec-val gold">${{ product.default_balance|floatformat:0 }}</span>
+          <span class="pc-spec-val gold">{% if demo_lang == "en" %}Your choice{% else %}A tu elección{% endif %}</span>
         </div>
         <div class="pc-spec">
           <span class="pc-spec-lbl">{% ui "Apalancamiento" %}</span>
@@ -547,7 +551,7 @@
 
       <div class="pc-footer">
         <button class="pc-cta pc-cta-demo"
-                onclick="openDemoModal({{ product.id }},'{{ product.name|escapejs }}',{{ product.default_balance }},'{{ product.platform_label|escapejs }}',{{ product.max_leverage }},'{{ product.typical_spread_pips }}','{{ product.commission_per_lot }}')">
+                onclick="openDemoModal({{ product.id|unlocalize }},'{{ product.name|escapejs }}','{{ product.default_balance|unlocalize }}','{{ product.platform_label|escapejs }}',{{ product.max_leverage|unlocalize }},'{{ product.typical_spread_pips }}','{{ product.commission_per_lot|floatformat:2 }}')">
           <i class="fa-solid fa-flask"></i> {% ui "Abrir Cuenta Demo" %}
         </button>
       </div>
@@ -601,7 +605,12 @@
       <span><i class="fa-solid fa-flask" style="color:#26a69a;margin-right:8px"></i>{% ui "Abrir Cuenta Demo" %}</span>
       <button class="modal-close" onclick="closeModal('demoModal')"><i class="fa-solid fa-xmark"></i></button>
     </div>
-    <div class="modal-product-summary" id="demoSummary"></div>
+    <div class="modal-product-summary" id="demoSummary">
+      <strong id="demoName"></strong> — <span id="demoPlatform"></span><br>
+      {% ui "Apalancamiento" %} <strong id="demoLeverage"></strong><br>
+      {% ui "Recargo de cuenta (no spread total)" %} <strong id="demoSpread"></strong> ·
+      {% ui "Comisión/lote al abrir" %} <strong id="demoCommission"></strong>
+    </div>
     <p style="font-size:.8rem;color:var(--muted-2);margin-bottom:22px;line-height:1.6">
       {% ui "Las cuentas Demo usan capital de práctica. Tu wallet no se verá afectado." %}
     </p>
@@ -644,12 +653,11 @@ function openRealModal(productId, name, minDeposit, platform, leverage, spread, 
 function openDemoModal(productId, name, defaultBalance, platform, leverage, spread, commPerLot) {
   document.getElementById('demoProductId').value = productId;
   document.getElementById('demoInitialBalance').value = defaultBalance;
-  document.getElementById('demoSummary').innerHTML =
-    '<strong>' + name + '</strong> — ' + platform + '<br>' +
-    'Balance virtual: <strong>$' + parseFloat(defaultBalance).toLocaleString() + '</strong> · ' +
-    'Apalancamiento: <strong>1:' + leverage + '</strong><br>' +
-    'Recargo de cuenta (no spread total): <strong>' + spread + ' pips</strong> · ' +
-    'Comisión/lote al abrir: <strong>$' + parseFloat(commPerLot).toFixed(2) + '</strong>';
+  document.getElementById('demoName').textContent = name;
+  document.getElementById('demoPlatform').textContent = platform;
+  document.getElementById('demoLeverage').textContent = '1:' + leverage;
+  document.getElementById('demoSpread').textContent = spread + ' pips';
+  document.getElementById('demoCommission').textContent = '$' + commPerLot;
   openModal('demoModal');
 }
 

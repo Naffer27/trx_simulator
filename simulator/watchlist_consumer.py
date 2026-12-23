@@ -38,7 +38,9 @@ def read_account(user_id,account_id):
     from .models import TradingAccount
     obj=TradingAccount.objects.filter(pk=account_id,user_id=user_id).first()
     if obj is None: return None
-    return {'currency':obj.currency,'account_type':obj.account_type,'leverage':obj.leverage,
+    from .gold_demo_policy import gold_trading_for_account
+    return {'gold_enabled':obj.account_type == 'DEMO' and gold_trading_for_account(obj),
+            'currency':obj.currency,'account_type':obj.account_type,'leverage':obj.leverage,
             'commercial_pricing_fields':commercial_pricing.resolve_commercial_pricing_fields(obj)}
 
 class WatchlistConsumer(AsyncJsonWebsocketConsumer):
@@ -54,7 +56,11 @@ class WatchlistConsumer(AsyncJsonWebsocketConsumer):
         await self.accept()
         self.monitor=asyncio.create_task(self.heartbeat())
         try:
-            for symbol in sorted(allowed_symbols()):
+            # Same account-specific catalogue as the chart selector.
+            symbols = allowed_symbols()
+            if self.account.get('gold_enabled'):
+                symbols = symbols | {'XAU/USD'}
+            for symbol in sorted(symbols):
                 await self.feed.subscribe(symbol,self.channel_layer,self.channel_name,receive_events=False)
                 self.subscribed.add(symbol)
             await self.refresh_quotes()

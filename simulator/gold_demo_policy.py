@@ -1,5 +1,7 @@
-"""Fail-closed, account-scoped gold pilot. Never changes the global registry."""
+"""Account-scoped gold permissions. Never changes the global registry."""
 import os
+
+from .demo_terms import has_demo_catalogue
 
 
 def gold_demo_allowed(account_id, account_type, currency='USD', allowed_symbols=None):
@@ -7,6 +9,9 @@ def gold_demo_allowed(account_id, account_type, currency='USD', allowed_symbols=
         return False
     if account_type != 'DEMO' or currency != 'USD' or not account_id:
         return False
+    # New demos have a frozen catalogue. Legacy demos keep their exact ID gate.
+    if has_demo_catalogue(allowed_symbols):
+        return str(account_id).isascii() and str(account_id).isdigit() and int(account_id) > 0
     raw = os.getenv('GOLD_DEMO_ACCOUNT_IDS', '').strip()
     parts = raw.split(',') if raw else []
     if not parts or any(not part.strip().isdigit() or int(part.strip()) <= 0 for part in parts):
@@ -22,7 +27,7 @@ def gold_demo_for_account(account):
 
 
 def gold_trading_allowed(account_id, account_type, currency='USD', allowed_symbols=None):
-    """Keep the DEMO allowlist; real gold requires an independent explicit opt-in."""
+    """Real gold requires its own explicit opt-in."""
     if account_type == 'DEMO':
         return gold_demo_allowed(account_id, account_type, currency, allowed_symbols)
     return (
