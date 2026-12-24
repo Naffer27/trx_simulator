@@ -244,6 +244,10 @@
 <section class="panel">
 <h2>Liquidez de la cohorte</h2>
 {% include "simulator/liquidity_summary.html" with lp=liquidity only %}
+{% if account_scope == 'demo' %}
+  {% url 'admin:simulator_fix_rehearsal' as fix_lab_url %}
+  {% if fix_lab_url %}{% include "simulator/fix_demo.html" with perms=perms lab=fix_lab_url only %}{% endif %}
+{% endif %}
 </section>
 <details class="definitions">
 <summary>Cómo se calculan estas métricas</summary>

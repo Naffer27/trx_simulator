@@ -709,6 +709,10 @@ tr:hover td { background:#fafaf7; }
       </table></div>
       {% if perms.simulator.view_liquiditydecision and perms.simulator.view_liquidityledger %}
       {% include "simulator/liquidity_summary.html" with lp=book_flow.liquidity only %}
+{% if account_scope == 'demo' %}
+  {% url 'admin:simulator_fix_rehearsal' as fix_lab_url %}
+  {% if fix_lab_url %}{% include "simulator/fix_demo.html" with perms=perms lab=fix_lab_url only %}{% endif %}
+{% endif %}
       {% endif %}
       {% endif %}
     </div>

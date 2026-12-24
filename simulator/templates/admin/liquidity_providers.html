@@ -1,5 +1,9 @@
 {% extends "admin/change_list.html" %}
 {% block object-tools-items %}
 {% if perms.simulator.view_liquidityinstrumentrule %}<li><a href="{% url 'admin:simulator_liquidity_preview' %}">Ensayar liquidez</a></li>{% endif %}
+{% if perms.simulator.view_liquidityinstrumentrule %}
+{% url 'admin:simulator_fix_rehearsal' as lab %}
+{% if lab %}<li><a href="{{ lab }}">Simular FIX 4.4</a></li>{% endif %}
+{% endif %}
 {{ block.super }}
 {% endblock %}

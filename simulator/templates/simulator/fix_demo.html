@@ -1,0 +1,11 @@
+{% load fix_demo %}
+{% fix_demo_summary as sample %}
+<div style="overflow-wrap:anywhere">
+  <p><strong>FIX 4.4 · Prueba aislada</strong> · Sin conexión externa. Se excluye de los totales de clientes.</p>
+  {% if sample.unavailable %}<p>Resumen de pruebas no disponible.</p>
+  {% elif sample %}<p>Último ensayo local · {{ sample.at|date:"H:i:s T" }} · {{ sample.symbol }} · {{ sample.status }} · {{ sample.messages }} mensajes
+    · Saltos de secuencia {{ sample.gaps }} · Informes recuperados {{ sample.recovered }} · Duplicados ignorados {{ sample.duplicates }}</p>
+    {% if not sample.confirmed %}<p role="alert">Resultado incierto en la simulación. No se reenvió la orden.</p>{% endif %}
+  {% else %}<p>Sin ensayo en la caché local de los últimos 15 minutos.</p>{% endif %}
+  {% if perms.simulator.view_liquidityprovider and perms.simulator.view_liquidityinstrumentrule %}<a href="{{ lab }}">Abrir simulador FIX</a>{% endif %}
+</div>

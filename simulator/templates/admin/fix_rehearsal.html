@@ -1,0 +1,46 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#fixlab{max-width:960px;overflow-wrap:anywhere}
+#fixlab .fix-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:12px 0}
+#fixlab .fix-kpis div{background:var(--darkened-bg);padding:12px;border-radius:6px}
+#fixlab .fix-kpis b{display:block;font-size:1.1rem;margin-top:6px}
+#fixlab .scroll{max-width:100%;overflow:auto}
+#fixlab table{width:100%}
+#fixlab select,#fixlab input{max-width:100%;box-sizing:border-box}
+#fixlab .help{margin:4px 0 0;padding:0}
+#fixlab .form-row label{display:block;margin-bottom:5px}
+#fixlab .module p{padding:0 10px}
+</style>{% endblock %}
+{% block content %}
+<div id="fixlab">
+<p><a href="{% url 'admin:simulator_liquidityprovider_changelist' %}">← Proveedores de liquidez</a></p>
+<p><strong>Solo DEMO.</strong> Los dos extremos FIX son ficticios. No se conectan a una LP ni abren posiciones. Se comparte un resumen local con Ops y Metrics durante 15 minutos.</p>
+{% if result %}
+<section class="module" aria-live="polite">
+<h2>{{ result.symbol }} · {{ result.status }}</h2>
+<p>{{ result.provider }} · Contrato {{ result.contract|floatformat:"-6" }} · {{ result.units|floatformat:"-8" }} unidades solicitadas</p>
+<div class="fix-kpis">
+  <div>Bid<b>{{ result.bid|floatformat:"-8" }}</b></div><div>Ask<b>{{ result.ask|floatformat:"-8" }}</b></div>
+  <div>Lotes confirmados<b>{{ result.filled|floatformat:"-6" }}</b></div>
+  <div>Lotes sin ejecutar{% if not result.confirmed %} o confirmar{% endif %}<b>{{ result.remaining|floatformat:"-6" }}</b></div>
+  <div>Coste estimado<b>{% if result.confirmed %}{{ result.cost|floatformat:4 }} USD{% else %}—{% endif %}</b></div>
+</div>
+{% if not result.confirmed %}<p role="alert"><strong>Falta la confirmación.</strong> No se reenvió la orden. No se presume que fue rechazada.</p>
+{% else %}<p>Volumen conciliado con la contraparte ficticia. Sesión cerrada.</p>{% endif %}
+<p>{{ result.messages }} mensajes · Saltos de secuencia {{ result.gaps }} · Informes recuperados {{ result.recovered }} · Duplicados ignorados {{ result.duplicates }}</p>
+{% if not saved %}<p>El resumen no se pudo compartir.</p>{% endif %}
+<details><summary>Ver mensajes FIX</summary>
+<p>Orden de ensayo · {{ result.order_id }}</p>
+<div class="scroll"><table><thead><tr><th>Emisor</th><th>Secuencia</th><th>Mensaje</th><th>Entrega</th></tr></thead>
+<tbody>{% for origin,seq,kind,label,state in result.trace %}<tr><td>{{ origin }}</td><td>{{ seq }}</td><td>{{ kind }} · {{ label }}</td><td>{{ state }}</td></tr>{% endfor %}</tbody></table></div>
+</details></section>
+{% endif %}
+<form method="post">{% csrf_token %}
+<fieldset class="module"><h2>Configurar ensayo</h2>
+{{ form.non_field_errors }}
+{% for field in form %}<div class="form-row">{{ field.errors }}{{ field.label_tag }} {{ field }}
+{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}</div>{% endfor %}
+</fieldset><div class="submit-row"><input type="submit" value="Simular sesión FIX" class="default"></div>
+</form></div>
+{% endblock %}
