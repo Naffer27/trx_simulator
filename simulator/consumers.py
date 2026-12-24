@@ -17,6 +17,7 @@ from .models import TradingAccount, Position, Trade, LedgerEntry, BrokerLedger, 
 from .spread_engine import broker_price, calculate_spread_revenue, opening_spread_revenue, _get_config as _get_spread_config
 from .observability import security_log
 from . import crypto_runtime as crypto_terms
+from . import demo_instruments as instruments
 from . import margin_policy
 from . import pricing_context as pricing_ctx
 from . import dynamic_spread
@@ -761,6 +762,11 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
 
         from django.conf import settings
         from market_data.symbol_specs import WATCHLIST_EXPANSION_ENABLED, EXPANSION_SYMBOLS
+        denial = instruments.check(account, symbol, qty)
+        if denial:
+            if denial[0] == "demo_closed":
+                return {"ok":False, "code":denial[0], "position_id":None, "merged":None}
+            return _reject(*denial)
         _pending_fee_enabled = getattr(settings, 'PENDING_ORDER_SPREAD_FEE_ENABLED', False) or bool(crypto_terms.opening_terms(account, symbol)) or (WATCHLIST_EXPANSION_ENABLED and symbol in EXPANSION_SYMBOLS)
         _spread_fee_d = Decimal('0')
         _pending_pricing_context = None
@@ -774,7 +780,9 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
         elif _pending_fee_enabled:
             from .opening_charges import pending_static_spread_charge
             _spread_fee_d, _pending_pricing_context = pending_static_spread_charge(
-                account, symbol, qty, execution_price=execution_price,
+                account, symbol, qty * crypto_terms.order_spec(account, symbol).contract_size /
+                get_spec(symbol).contract_size if instruments.rule_for(account,symbol).get("mode") else qty,
+                execution_price=execution_price,
             )
 
         # 2 — every open Position for this account, locked.
@@ -798,7 +806,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
         existing = None
         if account.netting_mode:
             existing = next(
-                (p for p in open_positions if p.symbol == symbol and p.side == side.upper() and crypto_terms.compatible(p, incoming_terms)),
+                (p for p in open_positions if p.symbol == symbol and p.side == side.upper() and crypto_terms.compatible(p, incoming_terms or instruments.frozen(account, symbol))),
                 None,
             )
         is_new_position = existing is None
@@ -933,7 +941,7 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
         else:
             pos = Position.objects.create(
                 account_id=po.account_id, symbol=symbol, side=side.upper(),
-                execution_terms=incoming_terms.snapshot() if incoming_terms else None,
+                execution_terms=incoming_terms.snapshot() if incoming_terms else instruments.snapshot(account, symbol),
                 pricing_context=_pending_pricing_context,
                 qty=Decimal(str(qty)), avg_price=Decimal(str(execution_price)),
                 sl=Decimal(str(sl)) if sl is not None else None,
@@ -1358,6 +1366,14 @@ class TradingConsumer(AsyncWebsocketConsumer):
         self._daily_pnl_date = None
 
         await self._maybe_hydrate_from_db()
+        if self.account.get("account_type") == "DEMO" and not self._symbol_allowed_for_account(self.symbol):
+            first = next((s for s in sorted(_ALLOWED_SYMBOLS | {"XAU/USD"}) if self._symbol_allowed_for_account(s)), None)
+            if not first:
+                await self.close(code=4403)
+                return
+            self.symbol = first
+
+
 
         # Shared feed subscription
         self._feed = get_feed_manager()
@@ -1402,6 +1418,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
             await feed.unsubscribe(self.symbol, self.channel_layer, self.channel_name)
 
     def _symbol_allowed_for_account(self, symbol):
+        account = getattr(self, "account", {})
+        if account.get("account_type") == "DEMO" and account.get("currency") == "USD":
+            permitted = account.get("allowed_symbols")
+            if permitted is not None and symbol not in permitted:
+                return False
+            if instruments.rule_for(account, symbol).get("mode") == "hide":
+                return False
         if symbol in _ALLOWED_SYMBOLS:
             return True
         account = getattr(self, 'account', {})
@@ -2428,6 +2451,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # design lock to already exist but have zero real consumer before
         # this change. Pure, synchronous, no I/O, never raises (degrades
         # to HALT_NEW_ORDERS on any internal evaluation error).
+        if instruments.stale(self.account, sym, data):
+            await self.send_json({"type":"error", "code":"demo_refresh",
+                                  "message":"La configuración cambió. Recarga Charts antes de operar."})
+            return
         from market_data.contracts import OrderPolicy
         from market_data.sessions.service import evaluate_market_session_for_symbol
         _session = evaluate_market_session_for_symbol(sym)
@@ -3354,6 +3381,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
             return
 
         # Same market-session gate _order_new() applies to new orders.
+        if instruments.stale(self.account, sym, data):
+            await self.send_json({"type":"error_pending", "code":"demo_refresh",
+                                  "message":"La configuración cambió. Recarga Charts antes de operar."})
+            return
         from market_data.contracts import OrderPolicy
         from market_data.sessions.service import evaluate_market_session_for_symbol
         _session = evaluate_market_session_for_symbol(sym)
@@ -3426,14 +3457,24 @@ class TradingConsumer(AsyncWebsocketConsumer):
         order_dict = await self._db_create_pending_order(
             sym, side.upper(), order_type.upper(), qty, trigger_price, sl, tp, expires_at,
         )
+        if "denial" in order_dict:
+            code, message = order_dict["denial"]
+            await self.send_json({"type":"error_pending", "code":code, "message":message})
+            return
         self._pending_orders.append(order_dict)
         await self.send_json({"type": "order_pending_new", **order_dict})
         await self._refresh_and_send_pending_orders()
 
     @database_sync_to_async
+    @transaction.atomic
     def _db_create_pending_order(self, symbol, side, order_type, qty, trigger_price, sl, tp, expires_at) -> dict:
         from decimal import Decimal
         from . import ws_events
+        if self.account.get("account_type") == "DEMO":
+            account = TradingAccount.objects.select_for_update().get(pk=self._db_account_id, account_type="DEMO")
+            denial = instruments.check(account, symbol, qty, self.account)
+            if denial:
+                return {"denial":denial}
         po = PendingOrder.objects.create(
             account_id=self._db_account_id, symbol=symbol, side=side, order_type=order_type,
             qty=Decimal(str(qty)), trigger_price=Decimal(str(trigger_price)),
@@ -3549,6 +3590,11 @@ class TradingConsumer(AsyncWebsocketConsumer):
             if po.status != PendingOrder.PENDING:
                 return {"ok": False, "code": "not_pending"}
 
+            if self.account.get("account_type") == "DEMO":
+                account = TradingAccount.objects.select_for_update().get(pk=po.account_id, account_type="DEMO")
+                denial = instruments.check(account, po.symbol, po.qty if qty is None else qty, self.account)
+                if denial:
+                    return {"ok":False, "code":denial[0], "message":denial[1]}
             _fields = []
             if trigger_price is not None:
                 po.trigger_price = Decimal(str(trigger_price)); _fields.append("trigger_price")
@@ -3673,6 +3719,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         account = TradingAccount.objects.filter(id=self._db_account_id).first()
         if not account:
             return {"risk_level": "LOW"}
+        instruments.bind(account)
         return evaluate_position_risk(account, symbol, lot_size, equity, margin_used, leverage)
 
     # ---------------- Cuenta / PnL ----------------
@@ -3702,11 +3749,11 @@ class TradingConsumer(AsyncWebsocketConsumer):
         if profile.commission_per_lot > 0:
             return round(qty * profile.commission_per_lot, 2)
         if profile.commission_pct > 0:
-            spec = get_spec(symbol)
+            spec = crypto_terms.order_spec(self.account, symbol)
             notional = qty * price * spec.contract_size
             return max(0.0, notional * profile.commission_pct)
         if profile.source == commercial_pricing.SOURCE_LEGACY_FALLBACK:
-            spec = get_spec(symbol)
+            spec = crypto_terms.order_spec(self.account, symbol)
             notional = qty * price * spec.contract_size
             return max(0.0, notional * spec.commission_pct)
         return 0.0
@@ -3753,7 +3800,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
     def _open_or_update_position(self, symbol, side, qty, fill_px, sl=None, tp=None, position_id=None):
         dec = step_decimals_for(symbol)[1]
         for pos in self._positions:
-            if pos["symbol"]==symbol and pos["side"]==side and crypto_terms.compatible(pos, crypto_terms.opening_terms(self.account, symbol)):
+            if pos["symbol"]==symbol and pos["side"]==side and crypto_terms.compatible(pos, (crypto_terms.opening_terms(self.account, symbol) or instruments.frozen(self.account, symbol))):
                 new_qty = pos["qty"] + qty
                 pos["avg"] = round(((pos["avg"]*pos["qty"])+(fill_px*qty))/new_qty, dec)
                 pos["qty"] = new_qty
@@ -3763,16 +3810,16 @@ class TradingConsumer(AsyncWebsocketConsumer):
         self._positions.append({"id":position_id or self._order_seq, "symbol":symbol,"side":side,
                                 "qty":qty,"avg":round(fill_px,dec),"sl":sl,"tp":tp,
                                 "opened_at":int(time.time()),
-                                "execution_terms": (crypto_terms.opening_terms(self.account, symbol).snapshot()
-                                    if crypto_terms.opening_terms(self.account, symbol) else None)})
+                                "execution_terms": ((crypto_terms.opening_terms(self.account, symbol) or instruments.frozen(self.account, symbol)).snapshot()
+                                    if (crypto_terms.opening_terms(self.account, symbol) or instruments.frozen(self.account, symbol)) else None)})
 
     def _create_position(self, symbol, side, qty, fill_px, sl=None, tp=None, position_id=None):
         dec = step_decimals_for(symbol)[1]
         self._positions.append({"id":position_id or self._order_seq, "symbol":symbol,"side":side,
                                 "qty":qty,"avg":round(fill_px,dec),"sl":sl,"tp":tp,
                                 "opened_at":int(time.time()),
-                                "execution_terms": (crypto_terms.opening_terms(self.account, symbol).snapshot()
-                                    if crypto_terms.opening_terms(self.account, symbol) else None)})
+                                "execution_terms": ((crypto_terms.opening_terms(self.account, symbol) or instruments.frozen(self.account, symbol)).snapshot()
+                                    if (crypto_terms.opening_terms(self.account, symbol) or instruments.frozen(self.account, symbol)) else None)})
 
     def _positions_snapshot(self):
         """MARGIN-02 — includes backend-authoritative pnl (account currency,
@@ -4775,6 +4822,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
         self.account["commission_pct"]     = acc.get("commission_pct", 0.0)
         self.account["spread_pips"]        = acc.get("spread_pips", 0.0)
         self.account["allowed_symbols"]    = acc.get("allowed_symbols", None)
+        self.account["demo_rules"] = acc.get("demo_rules", {})
         self.account["max_lot_size"]       = acc.get("max_lot_size", None)
         # FIX-03 — V1 policy is 100/70. These two .get(..., X) fallbacks
         # are purely defensive (acc always carries a real value here —
@@ -4905,6 +4953,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 # Phase 6B — product snapshots (risk/eligibility, unrelated to commercial pricing)
                 "product_name":          obj.product_name_snapshot or "",
                 "allowed_symbols":       obj.allowed_symbols_snapshot,
+                "demo_rules":            instruments.read_rules(obj),
                 "max_lot_size":          float(obj.max_lot_size_snapshot) if obj.max_lot_size_snapshot is not None else None,
                 "margin_call_level":     float(obj.margin_call_level_snapshot or 100),
                 "stopout_level":         float(obj.stopout_level_snapshot or 50),
@@ -5238,6 +5287,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     "current_open_positions": 0, "max_open_positions": 0,
                 }
 
+            denial = instruments.check(account, symbol, qty, self.account)
+            if denial:
+                return {"ok": False, "error_code": denial[0], "message": denial[1],
+                        "position_id": None, "merged": False, "routing_decision_id": None}
             if symbol == 'XAU/USD' and not gold_trading_for_account(account):
                 return {"ok": False, "error_code": "symbol_not_allowed",
                         "message": "Oro no habilitado para esta cuenta.",
@@ -5283,7 +5336,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             existing = None
             if self.account.get("netting_mode"):
                 existing = next(
-                    (p for p in open_positions if p.symbol == symbol and p.side == side.upper() and crypto_terms.compatible(p, incoming_terms)),
+                    (p for p in open_positions if p.symbol == symbol and p.side == side.upper() and crypto_terms.compatible(p, incoming_terms or instruments.frozen(account, symbol))),
                     None,
                 )
             is_new_position = existing is None
@@ -5428,13 +5481,17 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _account_snap = {
                 "account_type": account.account_type, "currency": account.currency,
                 "leverage":          account.leverage if incoming_terms and incoming_terms.version in (3, 4, 5, 6) else self.account.get("leverage", 50),
-                "allowed_symbols":   self.account.get("allowed_symbols"),
+                "allowed_symbols":   account.allowed_symbols_snapshot if instruments.demo(account) else self.account.get("allowed_symbols"),
                 "max_lot_size":      self.account.get("max_lot_size"),
                 "margin_call_level": self.account.get("margin_call_level"),
                 # O.6c-1e
                 "max_margin_per_trade_pct": self.account.get("max_margin_per_trade_pct", _DEFAULT_MAX_MARGIN_PER_TRADE_PCT),
                 "max_total_margin_pct":     self.account.get("max_total_margin_pct", _DEFAULT_MAX_TOTAL_MARGIN_PCT),
             }
+            if instruments.rule_for(account, symbol).get("mode"):
+                _account_snap["leverage"] = account.leverage
+                if account.max_lot_size_snapshot is not None:
+                    _account_snap["max_lot_size"] = float(account.max_lot_size_snapshot)
             if incoming_terms and incoming_terms.version in (3, 4, 5, 6):
                 _opening_markup = opening_spread_revenue(symbol,
                     qty * float(incoming_terms.contract_size) / get_spec(symbol).contract_size,
@@ -5554,7 +5611,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     avg_price=Decimal(str(price)),
                     sl=Decimal(str(sl)) if sl is not None else None,
                     tp=Decimal(str(tp)) if tp is not None else None,
-                    execution_terms=incoming_terms.snapshot() if incoming_terms else None,
+                    execution_terms=incoming_terms.snapshot() if incoming_terms else instruments.snapshot(account, symbol),
                     pricing_context=pricing_context,
                 )
                 position_id = pos.id

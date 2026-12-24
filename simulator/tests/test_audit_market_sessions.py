@@ -24,13 +24,13 @@ class ExplicitTimestampTests(TestCase):
         self.assertIn("Evaluated at: 2026-07-15T14:00:00+00:00", out)
         self.assertIn("EUR/USD    FOREX_24_5       OPEN", out)
         self.assertIn("BTCUSD     CRYPTO_24_7      OPEN", out)
-        self.assertIn("OPEN=15", out)
+        self.assertIn("Total: 41  OPEN=41  OTHER=0", out)
 
     def test_weekend_shows_forex_closed_crypto_still_open(self):
         out, _err = run_audit("--at", "2026-07-11T14:00:00+00:00")  # Saturday
         self.assertIn("EUR/USD    FOREX_24_5       WEEKEND", out)
         self.assertIn("BTCUSD     CRYPTO_24_7      OPEN", out)
-        self.assertIn("OPEN=3", out)  # only the 3 crypto symbols
+        self.assertIn("Total: 41  OPEN=8  OTHER=33", out)
 
     def test_reproducible_across_runs(self):
         out1, _ = run_audit("--at", "2026-07-15T14:00:00+00:00")
@@ -52,7 +52,7 @@ class DefaultClockTests(TestCase):
     def test_runs_without_explicit_at(self):
         out, _err = run_audit()  # uses real clock — must not raise
         self.assertIn("Evaluated at:", out)
-        self.assertIn("Total: 15", out)
+        self.assertIn("Total: 41 ", out)
 
 
 class ReadOnlyGuaranteeTests(TestCase):

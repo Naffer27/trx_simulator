@@ -4535,6 +4535,13 @@ class InstrumentAdmin(admin.ModelAdmin):
     search_fields  = ('symbol', 'display_name')
     ordering       = ('asset_class', 'symbol')
     readonly_fields = ('runtime_specification', 'created_at', 'updated_at')
+    change_list_template = 'admin/demo_instruments_link.html'
+
+    def get_urls(self):
+        from .demo_instrument_admin import admin_view
+        return [path('demo/', self.admin_site.admin_view(
+            lambda request: admin_view(self, request)), name='simulator_instrument_demo')] + super().get_urls()
+
 
     def changelist_view(self, request, extra_context=None):
         messages.warning(request, self._RUNTIME_WARNING)

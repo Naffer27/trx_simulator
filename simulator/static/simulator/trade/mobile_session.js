@@ -361,6 +361,8 @@ class MobileTradingSession {
     if (normSide !== 'buy' && normSide !== 'sell') return;
     const payload = {
       action: 'order:new',
+      ...((typeof window !== 'undefined' && window.MB_CRYPTO_ORDER_SPECS || {})[this.currentSymbol]?.demo
+        ? {demo_revision: window.MB_CRYPTO_ORDER_SPECS[this.currentSymbol].revision} : {}),
       symbol: this.currentSymbol,
       side: normSide,
       type: 'market',

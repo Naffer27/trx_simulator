@@ -536,6 +536,8 @@ function createDesktopWatchQuotes(options) {
       tipo = 'pendiente';
     }
     return new Promise(function (resolve, reject) {
+      var policy = (window.MB_CRYPTO_ORDER_SPECS || {})[symReal];
+      if (policy && policy.demo && policy.revision) payload.demo_revision = policy.revision;
       enCurso = { tipo: tipo, resolve: resolve, reject: reject, payload: payload };
       enCurso.timer = setTimeout(function () {
         if (!enCurso) return; var e = enCurso; enCurso = null;

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_feed(flag):
-    name = '_gold_data_test_feed'
+    name = 'market_data._gold_data_test_feed'
     spec = importlib.util.spec_from_file_location(name, ROOT/'market_data/feeds.py')
     module = importlib.util.module_from_spec(spec)
     with patch.dict(os.environ, {'MASSIVE_GOLD_DATA_ENABLED':flag,

@@ -70,6 +70,9 @@ def opening_terms(account, symbol):
 
 def order_spec(account, symbol):
     spec = get_spec(symbol)
+    if value(account, 'account_type') == 'DEMO':
+        from .demo_instruments import effective, rule_for
+        return effective(spec, rule_for(account, symbol))
     terms = opening_terms(account, symbol)
     if terms is None:
         return spec
@@ -87,7 +90,13 @@ def stored_terms(position):
     snapshot = value(position, 'execution_terms')
     if snapshot is None:
         return None
-    terms = CryptoExecutionTerms(**snapshot)
+    if snapshot.get("version") == "demo-contract-v1":
+        from .demo_instruments import DemoTerms
+        terms = DemoTerms(**snapshot)
+        if Decimal(terms.contract_size) <= 0 or not terms.effective_leverage > 0:
+            raise ValueError("Invalid DEMO contract")
+    else:
+        terms = CryptoExecutionTerms(**snapshot)
     if terms.symbol != value(position, 'symbol'):
         raise ValueError('Position execution terms symbol mismatch')
     return terms
@@ -104,6 +113,8 @@ def compatible(position, incoming):
 
 def close_fee(position, quantity, price):
     terms = stored_terms(position)
+    if terms and terms.version == "demo-contract-v1":
+        return Decimal("0")
     return terms.commission(quantity, price, closing=True) if terms else Decimal('0')
 
 
@@ -129,7 +140,7 @@ def record_close_fee(account_id, trade, amount, balance_after):
 
 def position_leverage(position, account_leverage):
     terms = stored_terms(position)
-    if terms and terms.version in (3, 4, 5, 6):
+    if terms and terms.version in (3, 4, 5, 6, "demo-contract-v1"):
         return terms.effective_leverage
     return max(1, min(int(account_leverage), get_spec(value(position, 'symbol')).max_leverage))
 

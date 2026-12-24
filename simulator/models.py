@@ -5269,3 +5269,23 @@ class PammSuccessFee(models.Model):
 
 # Proposed overnight terms are isolated from position and ledger writes.
 from .swap_models import SwapRule  # noqa: E402,F401
+
+
+class DemoInstrumentRevision(models.Model):
+    """Append-only history. The latest entry for an account and symbol wins."""
+    account = models.ForeignKey(TradingAccount, on_delete=models.PROTECT, related_name="+")
+    symbol = models.CharField(max_length=32)
+    rules = models.JSONField(null=True)  # null restores the inherited terms
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=240)
+    created_at = models.DateTimeField(auto_now_add=True)
+    restored_from = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["account", "symbol", "-id"], name="demo_instrument_last")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or self.pk is not None:
+            raise ValueError("Cada revisión se guarda una sola vez.")
+        return super().save(*args, **kwargs)

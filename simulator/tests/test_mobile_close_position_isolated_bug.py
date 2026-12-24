@@ -220,10 +220,10 @@ window.WebSocket = FakeWebSocket;
 def _inject_fake_ws_and_hooks(html, test_case):
     html = html.replace("<head>", "<head>" + FAKE_WS_SCRIPT, 1)
     html = html.replace(
-        "  session.connect();\n})();",
+        "  session.connect();\n",
         "  session.connect();\n"
-        "  window.__TEST_HOOKS__ = { mobileChart: mobileChart, session: session, pendingSlTpRef: function(){ return pendingSlTp; }, refreshPositionLines: refreshPositionLines };\n"
-        "})();",
+        "  window.__TEST_HOOKS__ = { mobileChart: mobileChart, session: session, pendingSlTpRef: function(){ return pendingSlTp; }, refreshPositionLines: refreshPositionLines };\n",
+        1,
     )
     if "__TEST_HOOKS__" not in html:
         test_case.fail("could not locate the orchestrator IIFE's session.connect() call to attach test hooks")

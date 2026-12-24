@@ -9,11 +9,20 @@ DEMO_SYMBOLS = EXPANSION_SYMBOLS | frozenset({
 })
 
 
+# Keep the exact first issuance even when a later release adds a symbol.
+_DEMO_V1 = frozenset((
+    "ADAUSD AUD/CAD AUD/CHF AUD/JPY AUD/NZD AUD/USD BCHUSD "
+    "BTCUSD CAD/CHF CAD/JPY CHF/JPY DOGEUSD ETHUSD EUR/AUD "
+    "EUR/CAD EUR/CHF EUR/GBP EUR/JPY EUR/NZD EUR/USD GBP/AUD "
+    "GBP/CAD GBP/CHF GBP/JPY GBP/NZD GBP/USD LTCUSD NZD/CAD "
+    "NZD/CHF NZD/JPY NZD/USD SOLUSD USD/CAD USD/CHF USD/JPY "
+    "XAG/USD XAU/USD XRPUSD "
+).split())
+
+
 def has_demo_catalogue(symbols):
-    """Only recognize an exact server-issued snapshot, never a partial list."""
-    return (
-        isinstance(symbols, list)
-        and len(symbols) == len(DEMO_SYMBOLS)
-        and all(isinstance(s, str) for s in symbols)
-        and frozenset(symbols) == DEMO_SYMBOLS
-    )
+    """Recognize exact server-issued sets only, including legacy versions."""
+    if not isinstance(symbols, list) or not all(isinstance(s, str) for s in symbols):
+        return False
+    unique = frozenset(symbols)
+    return len(unique) == len(symbols) and unique in (_DEMO_V1, DEMO_SYMBOLS)

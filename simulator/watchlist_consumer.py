@@ -39,7 +39,12 @@ def read_account(user_id,account_id):
     obj=TradingAccount.objects.filter(pk=account_id,user_id=user_id).first()
     if obj is None: return None
     from .gold_demo_policy import gold_trading_for_account
-    return {'gold_enabled':obj.account_type == 'DEMO' and gold_trading_for_account(obj),
+    from . import demo_instruments as instruments
+    visible = None
+    if instruments.demo(obj):
+        instruments.bind(obj)
+        visible = instruments.visible_symbols(obj, instruments.eligible(obj))
+    return {'demo_symbols':visible,'gold_enabled':obj.account_type == 'DEMO' and gold_trading_for_account(obj),
             'currency':obj.currency,'account_type':obj.account_type,'leverage':obj.leverage,
             'commercial_pricing_fields':commercial_pricing.resolve_commercial_pricing_fields(obj)}
 
@@ -60,6 +65,8 @@ class WatchlistConsumer(AsyncJsonWebsocketConsumer):
             symbols = allowed_symbols()
             if self.account.get('gold_enabled'):
                 symbols = symbols | {'XAU/USD'}
+            if self.account.get('demo_symbols') is not None:
+                symbols = symbols.intersection(self.account['demo_symbols'])
             for symbol in sorted(symbols):
                 await self.feed.subscribe(symbol,self.channel_layer,self.channel_name,receive_events=False)
                 self.subscribed.add(symbol)

@@ -9,6 +9,7 @@ function fixture() {
   const calls = [];
   const ctx = { S: { sym: 'BTCUSD' }, D: { q: { BTCUSD: {}, EURUSD: {}, ETHUSD: {} }, quotes: ['BTCUSD', 'EURUSD', 'ETHUSD'].map(sym => ({sym})) },
     $: s => s === '#v2-symbol' ? el : select,
+    seguro: (_, fn) => fn(), renderHeader: () => calls.push("header"),
     esc: s => s, renderWatch: () => calls.push('watch'), renderToolbar: () => calls.push('toolbar'), buildCharts: () => calls.push('charts'), renderTicket: () => calls.push('ticket') };
   vm.createContext(ctx);
   vm.runInContext(source.slice(source.indexOf('  function renderSymbol()'), source.indexOf('  function renderSeg(')), ctx);
@@ -22,6 +23,6 @@ test('selector lists available instruments and survives quote refreshes', () => 
 });
 test('changing selector updates chart and ticket without placing an order', () => {
   const f = fixture(); f.ctx.change({target: {id: 'v2-symbol-select', value: 'EURUSD'}});
-  assert.equal(f.ctx.S.sym, 'EURUSD'); assert.deepEqual(f.calls, ['watch','toolbar','charts','ticket']);
-  f.ctx.selectInstrument('INVALID'); assert.equal(f.ctx.S.sym, 'EURUSD'); assert.equal(f.calls.length, 4);
+  assert.equal(f.ctx.S.sym, 'EURUSD'); assert.deepEqual(f.calls, ['watch','toolbar','charts','ticket','header']);
+  f.ctx.selectInstrument('INVALID'); assert.equal(f.ctx.S.sym, 'EURUSD'); assert.equal(f.calls.length, 5);
 });

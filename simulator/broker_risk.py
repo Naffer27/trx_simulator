@@ -686,6 +686,9 @@ def validate_new_order(
         try:
             account = TradingAccount.objects.only("leverage").get(pk=account_id)
             from .crypto_runtime import order_spec
+            if account_type == "DEMO":
+                from .demo_instruments import bind
+                bind(account)
             spec = order_spec(account, symbol)
             lev = max(1, min(int(account.leverage or 50), int(spec.max_leverage)))
             new_order_margin = abs(price_d * qty_d * cs_d) / Decimal(lev)

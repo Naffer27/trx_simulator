@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import TestCase
+from market_data.symbol_specs import get_all_specs
 
 
 def run_audit(*args):
@@ -28,7 +29,7 @@ class RealRegistryTests(TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIn("EUR/USD", out)
         self.assertIn("BTCUSD", out)
-        self.assertIn("OK=15", out)
+        self.assertIn(f"OK={len(get_all_specs())} ", out)
         self.assertIn("INVALID=0", out)
         for line in out.splitlines():
             tokens = line.split()
@@ -39,7 +40,7 @@ class RealRegistryTests(TestCase):
         out, err, exit_code = run_audit("--strict")
         self.assertEqual(exit_code, 0)
         self.assertEqual(err, "")
-        self.assertIn("OK=15", out)
+        self.assertIn(f"OK={len(get_all_specs())} ", out)
 
 
 class InvalidPlanReportingTests(TestCase):

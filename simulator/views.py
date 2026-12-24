@@ -423,6 +423,8 @@ def trading_dashboard(request, account_id=None):
     # symbol (e.g. XAU/USD) keeps the same entry the old hardcoded
     # frontend table carried, and no future symbol addition needs this
     # file touched again.
+    from . import demo_instruments as instruments
+    instruments.bind(account)
     contract_size_json = json.dumps(
         {sp.symbol: crypto_terms.order_spec(account, sp.symbol).contract_size for sp in _get_all_specs()}
     )
@@ -439,6 +441,7 @@ def trading_dashboard(request, account_id=None):
     from .gold_demo_policy import gold_trading_for_account
     gold_demo_enabled = gold_trading_for_account(account)
     dashboard_symbols = _allowed_symbols() | ({'XAU/USD'} if gold_demo_enabled else set())
+    dashboard_symbols = instruments.visible_symbols(account, dashboard_symbols)
     mobile_allowed_symbols_json = json.dumps(
         [
             {"symbol": sp.symbol, "asset_class": sp.asset_class}
@@ -649,8 +652,7 @@ def trading_dashboard(request, account_id=None):
         'equity_curve':          equity_curve,
         'equity_curve_json':     equity_curve_json,
         'contract_size_json':    contract_size_json,
-        'crypto_order_specs_json': json.dumps({symbol: {'min': 0.01, 'step': 0.01, 'dec': 2}
-            for symbol in dashboard_symbols if crypto_terms.opening_terms(account, symbol)}),
+        'crypto_order_specs_json': json.dumps(instruments.frontend(account, dashboard_symbols, crypto_terms)),
         'mobile_allowed_symbols_json': mobile_allowed_symbols_json,
         'dashboard_symbol_names': [sp.symbol for sp in _get_all_specs() if sp.symbol in dashboard_symbols],
         'gold_demo_enabled': gold_demo_enabled,

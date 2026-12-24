@@ -537,7 +537,7 @@
     if (P.oneclickEl) {
       $('[data-f="bid"]', P.oneclickEl).textContent = px(P.sym, q.bid);
       $('[data-f="ask"]', P.oneclickEl).textContent = px(P.sym, q.ask);
-      $('[data-f="lot"]', P.oneclickEl).textContent = S.lot.toFixed(2);
+      $('[data-f="lot"]', P.oneclickEl).textContent = S.lot.toFixed(lotDecimals());
     }
   }
 
@@ -625,8 +625,27 @@
 
   /* ------------------------------ Ticket de orden ------------------------------ */
   var lotDraft = null;
+  function demoLot() {
+    var records = window.MB_CRYPTO_ORDER_SPECS || {};
+    var spec = records[S.sym] || records[S.sym.slice(0, 3) + '/' + S.sym.slice(3)];
+    return spec && spec.demo ? spec : null;
+  }
+  function lotDecimals(){ var d = demoLot(); return d ? d.dec : 2; }
+  function changeDemoLot(value) {
+    var d = demoLot();
+    if (!d) return false;
+    S.lot = Number(Math.min(d.max, Math.max(d.min, value)).toFixed(d.dec));
+    return true;
+  }
   function parseLot(value) {
     var text = String(value).trim().replace(',', '.');
+    var d = typeof window !== 'undefined' && demoLot();
+    if (d) {
+      var v = Number(text);
+      if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !Number.isFinite(v) ||
+          v < d.min || v > d.max || Math.abs(v/d.step - Math.round(v/d.step)) > 0.000001) return null;
+      return v;
+    }
     if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text)) return null;
     var value = Number(text);
     return Number.isFinite(value) && value >= 0.01 && value <= 100 ? value : null;
@@ -642,6 +661,8 @@
   function renderTicket() {
     var el = $('#v2-ticket'); if (!el) return;
     var variant = el.dataset.variant || 'buttons', lev = D.account ? D.account.leverage : 50;
+    var spec = demoLot();
+    if (spec) lev = spec.leverage;
     var types = '<div class="v2-otype' + (variant === 'ticket' ? ' v2-otype--tabs' : '') + '" role="tablist" aria-label="Tipo de orden">' +
       OTYPES.map(function (t) { return '<button role="tab" data-act="otype" data-v="' + t[0] + '" aria-selected="' + (S.otype === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>';
     var price = S.otype !== 'market' ? fieldInput('v2-price', S.otype === 'limit' ? 'Precio límite' : 'Precio stop', S.priceTxt, 'price', 'Precio') : '';
@@ -670,9 +691,9 @@
     var q = D.q[S.sym]; if (!q) return;
     var root = document;
     setF(root, 'bid', px(S.sym, q.bid)); setF(root, 'ask', px(S.sym, q.ask)); $$('[data-f="lot"]').forEach(function (n) {
-      if (document.activeElement !== n) n.value = lotDraft === null ? S.lot.toFixed(2) : lotDraft;
+      if (document.activeElement !== n) n.value = lotDraft === null ? S.lot.toFixed(lotDecimals()) : lotDraft;
     });
-    $$('[data-act="lot-set"]').forEach(function (b) { b.setAttribute('aria-pressed', String(Math.abs(parseFloat(b.dataset.v) - S.lot) < 1e-9)); });
+    $$('[data-act="lot-set"]').forEach(function (b) { if (demoLot()) b.disabled = parseLot(b.dataset.v) === null; b.setAttribute('aria-pressed', String(Math.abs(parseFloat(b.dataset.v) - S.lot) < 1e-9)); });
     var el = $('#v2-ticket'); if (!el) return;
     var sl = parseNum(S.slTxt), tp = parseNum(S.tpTxt);
     // Opción A (botones Vender/Comprar): deduce el lado por dónde está el SL/TP
@@ -700,7 +721,7 @@
     var cta = $('[data-f="cta"]', el);
     if (cta) {
       var verb = side === 'buy' ? 'Comprar' : 'Vender';
-      cta.textContent = (S.otype === 'market' ? verb : verb + ' ' + (S.otype === 'limit' ? 'límite' : 'stop')) + ' ' + S.lot.toFixed(2) + ' ' + S.sym;
+      cta.textContent = (S.otype === 'market' ? verb : verb + ' ' + (S.otype === 'limit' ? 'límite' : 'stop')) + ' ' + S.lot.toFixed(lotDecimals()) + ' ' + S.sym;
       cta.className = 'v2-cta ' + side;
     }
   }
@@ -715,6 +736,12 @@
   }
   var enviando = false;
   function send(side) {
+    var d = typeof window !== 'undefined' && demoLot();
+    if (d && d.mode !== 'trade') { toast('Este instrumento solo permite cierres.'); return; }
+    if (d && parseLot(lotDraft === null ? S.lot : lotDraft) === null) {
+      toast('Volumen de ' + d.min + ' a ' + d.max + ' lotes en pasos de ' + d.step);
+      return;
+    }
     if (lotDraft !== null && parseLot(lotDraft) === null) {
       toast('Escribe un volumen entre 0,01 y 100 lotes, con hasta dos decimales.');
       var field = $('#v2-lot'); if (field) field.focus();
@@ -731,8 +758,8 @@
     var soltar = function () { setTimeout(function () { enviando = false; document.body.classList.remove('v2-enviando'); }, 2500); };
     API.placeOrder(o).finally(soltar).then(function (res) {
       var verb = side === 'buy' ? 'Compra' : 'Venta';
-      if (res.kind === 'position') { S.tab = 'pos'; toast(verb + ' abierta · ' + S.lot.toFixed(2) + ' ' + S.sym); log(verb + ' ' + S.lot.toFixed(2) + ' ' + S.sym + ' a ' + px(S.sym, res.item.entry)); }
-      else { S.tab = 'ord'; toast('Orden ' + (o.type === 'limit' ? 'límite' : 'stop') + ' colocada'); log('Orden ' + o.type + ' ' + verb.toLowerCase() + ' ' + S.lot.toFixed(2) + ' ' + S.sym + ' @ ' + px(S.sym, o.price)); }
+      if (res.kind === 'position') { S.tab = 'pos'; toast(verb + ' abierta · ' + S.lot.toFixed(lotDecimals()) + ' ' + S.sym); log(verb + ' ' + S.lot.toFixed(lotDecimals()) + ' ' + S.sym + ' a ' + px(S.sym, res.item.entry)); }
+      else { S.tab = 'ord'; toast('Orden ' + (o.type === 'limit' ? 'límite' : 'stop') + ' colocada'); log('Orden ' + o.type + ' ' + verb.toLowerCase() + ' ' + S.lot.toFixed(lotDecimals()) + ' ' + S.sym + ' @ ' + px(S.sym, o.price)); }
       return refreshTrading();
     }).catch(function (e) { toast(e && e.message ? e.message : 'No se pudo enviar la orden'); });
   }
@@ -795,7 +822,9 @@
 
   function selectInstrument(sym) {
     if (!D.q[sym] || S.sym === sym) return;
+    var oldDemo = typeof window !== 'undefined' && demoLot();
     S.sym = sym;
+    if (typeof window !== 'undefined' && (oldDemo || demoLot())) { lotDraft = null; S.lot = demoLot() ? demoLot().min : 0.01; }
     renderWatch(); renderToolbar(); buildCharts(); renderTicket();
     seguro('cabecera', renderHeader);
   }
@@ -814,9 +843,9 @@
     else if (a === 'tab') { S.tab = v; renderTabs(); renderTabBody(); }
     else if (a === 'otype') { S.otype = v; renderTicket(); }
     else if (a === 'side') { S.side = b.dataset.side; renderTicket(); }
-    else if (a === 'lot-down') { lotDraft = null; S.lot = Math.max(0.01, Math.round((S.lot - 0.01) * 100) / 100); updateTicket(); drawCharts(); }
-    else if (a === 'lot-up') { lotDraft = null; S.lot = Math.min(100, Math.round((S.lot + 0.01) * 100) / 100); updateTicket(); drawCharts(); }
-    else if (a === 'lot-set') { lotDraft = null; S.lot = parseFloat(v); updateTicket(); drawCharts(); }
+    else if (a === 'lot-down') { lotDraft = null; if (demoLot()) changeDemoLot(S.lot - demoLot().step); else S.lot = Math.max(0.01, Math.round((S.lot - 0.01) * 100) / 100); updateTicket(); drawCharts(); }
+    else if (a === 'lot-up') { lotDraft = null; if (demoLot()) changeDemoLot(S.lot + demoLot().step); else S.lot = Math.min(100, Math.round((S.lot + 0.01) * 100) / 100); updateTicket(); drawCharts(); }
+    else if (a === 'lot-set') { if (demoLot() && parseLot(v) === null) return; lotDraft = null; S.lot = parseFloat(v); updateTicket(); drawCharts(); }
     else if (a === 'market') { var keep = S.otype; S.otype = 'market'; send(b.dataset.side); S.otype = keep; }
     else if (a === 'send') send(b.dataset.side);
     else if (a === 'submit') send(S.side);
@@ -945,6 +974,7 @@
         choice.read = function () { return { symbol: S.sym, tf: S.tf }; };
       }
       if (qs.length && !D.q[S.sym]) S.sym = qs[0].sym;
+      if (demoLot() && parseLot(S.lot) === null) S.lot = demoLot().min;
       return Promise.all(qs.map(function (q) { return API.getCandles(q.sym, '1H', 30).then(function (c) { D.spark[q.sym] = c; }); }));
     }).then(refreshTrading).then(function () {
       setTheme(getTheme());

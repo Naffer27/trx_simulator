@@ -1,0 +1,50 @@
+{% extends "admin/base_site.html" %}
+{% block extrahead %}{{ block.super }}
+<style>
+.mb6{max-width:1100px;margin:auto}.mb6 section{margin:16px 0;padding:18px;border:1px solid var(--hairline-color);border-radius:12px}
+.mb6 h2{margin:0 0 12px;font-size:18px}.mb6 .scope{background:#111e30;color:#fff;border-left:6px solid #ffcc18}
+.mb6 .scope strong{color:#ffcf2f}.mb6 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:16px}
+.mb6 input:not([type=checkbox]),.mb6 select{box-sizing:border-box;max-width:100%;width:100%;min-height:36px}.mb6 label{display:block;font-weight:600;margin:5px 0}
+.mb6 .days,.mb6 .reason{grid-column:1/-1}.mb6 #id_days{display:flex;gap:14px;flex-wrap:wrap}.mb6 button{border:0;color:#101a28;background:#ffce1d;border-radius:7px;font-weight:bold;padding:11px 16px;cursor:pointer}
+.mb6 button.secondary{background:var(--darkened-bg);color:var(--body-fg);border:1px solid var(--border-color)}.mb6 .rows{overflow:auto}.mb6 table{width:100%}
+.mb6 summary{cursor:pointer;font-weight:600}.mb6 p{overflow-wrap:anywhere}.mb6 .muted{color:var(--body-quiet-color)}.mb6 .preview{border:2px solid #ffc500}
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › <a href="{% url 'admin:simulator_instrument_changelist' %}">Instrumentos</a> › DEMO</div>{% endblock %}
+{% block content %}
+<div class="mb6">
+<section class="scope"><strong>SOLO DEMO · USD</strong><p>Gestiona un instrumento por cuenta. Los límites de la cuenta y el calendario del mercado siguen vigentes. Las cuentas reales y las tarifas quedan fuera de este panel.</p></section>
+<section><form method="get" action="{{ url }}"><div class="grid">{% for f in selector %}<div>{{ f.label_tag }}{{ f }}{{ f.errors }}</div>{% endfor %}</div><button>Consultar configuración</button></form></section>
+{% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
+{% if account_id %}
+<section><h2>DEMO {{ account_id }} · {{ symbol }} · {% if previous %}Versión {{ previous }}{% else %}Reglas originales{% endif %}</h2>
+<p class="muted">Límites originales de la cuenta</p><p>{{ original }}</p>
+<p class="muted">Configuración actual</p><p><b>{{ current }}</b></p>
+{% if not allowed %}<p class="errornote">El producto o la fuente de precios no permiten este instrumento. Este panel respeta esa restricción.</p>{% endif %}</section>
+{% if ticket %}
+<section class="preview"><h2>Revisar antes de publicar · DEMO {{ account_id }} · {{ symbol }}</h2>
+<p>{{ preview }}</p><p>Motivo · {{ reason }}</p>
+<p>La confirmación caduca en 10 minutos. Las órdenes pendientes impiden publicar. Si hay posiciones abiertas, se conservan el contrato y el apalancamiento.</p>
+<form method="post" action="{{ selected_url }}">{% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}"><button name="action" value="confirm">Confirmar en DEMO {{ account_id }}</button> &nbsp; <a href="{{ selected_url }}">Cancelar</a></form></section>
+{% elif allowed %}
+<section><h2>Configurar {{ symbol }}</h2>
+<p>La franja diaria solo limita aperturas. Para permitir todo el día selecciona de 00:00 a 24:00. En solo cierre se conservan los gráficos y la gestión de las posiciones.</p>
+<form method="post" action="{{ selected_url }}">{% csrf_token %}<input type="hidden" name="previous" value="{{ previous }}">
+<div class="grid">{% for f in form %}<div class="{{ f.name }}">{{ f.label_tag }}{{ f }}{{ f.errors }}</div>{% endfor %}</div>
+<button name="action" value="preview">Revisar cambios</button></form></section>
+{% endif %}
+{% if previous %}<section><h2>Historial y reversión</h2>
+<form method="post" action="{{ selected_url }}">{% csrf_token %}<input type="hidden" name="previous" value="{{ previous }}">
+<label for="mb6back">Versión de destino</label><select id="mb6back" name="restore"><option value="0">Volver a las reglas originales</option>
+{% for row,details in history %}{% if row.pk != previous %}<option value="{{ row.pk }}">v{{ row.pk }} · {{ details }}</option>{% endif %}{% endfor %}</select>
+<label for="mb6why">Motivo de la reversión</label><input id="mb6why" name="reason" required maxlength="240">
+<p><button class="secondary" name="action" value="restore">Revisar reversión</button></p></form>
+<details><summary>Últimas 20 versiones</summary>{% for row,details in history %}<p><b>v{{ row.pk }} · {{ row.created_at }} · {{ row.actor.get_username }}</b><br>{{ details }}<br>{{ row.reason }}</p>{% endfor %}</details></section>{% endif %}
+{% endif %}
+<section><h2>Catálogo de práctica · {{ catalog|length }}</h2>
+<p>Se incluyen los símbolos del motor aunque no exista una ficha de referencia. Las fichas generales se administran por separado.</p>
+<div class="rows"><table><thead><tr><th>Instrumento</th><th>Grupo</th><th>Ficha general</th><th>Cuenta seleccionada</th></tr></thead><tbody>
+{% for s,asset,pk,link,state in catalog %}<tr><td>{% if link %}<a href="{{ link }}">{{ s }}</a>{% else %}{{ s }}{% endif %}</td><td>{{ asset }}</td>
+<td>{% if pk %}<a href="{% url 'admin:simulator_instrument_change' pk %}">Ver ficha</a>{% else %}Solo en motor{% endif %}</td><td>{{ state|default:"—" }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+</div>
+{% endblock %}

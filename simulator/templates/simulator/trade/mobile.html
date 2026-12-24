@@ -2722,6 +2722,14 @@ window.__TRADE_CONFIG__ = {
     return { sl: null, tp: null };
   }
 
+  function demoVolumeError(sym, qty) {
+    const d=(window.MB_CRYPTO_ORDER_SPECS||{})[sym];
+    if(!d || !d.demo)return '';
+    if(d.mode!=='trade')return 'Solo se permiten cierres.';
+    if(!Number.isFinite(qty)||qty<d.min||qty>d.max||Math.abs(qty/d.step-Math.round(qty/d.step))>0.000001)
+      return 'Lotes de '+d.min+' a '+d.max+' en pasos de '+d.step;
+    return '';
+  }
   function submitTicket(side){
     if(!session.currentSymbol)return;
     // SL/TP-on-open-position editing — refuse to start a brand-new
@@ -2733,6 +2741,8 @@ window.__TRADE_CONFIG__ = {
     // avoiding.
     if(pendingSlTp)return;
     const rawQty=parseFloat(elQty.value);
+    const volumeError=demoVolumeError(session.currentSymbol,rawQty);
+    if(volumeError){elTicketStatus.textContent=volumeError;return;}
     const min=getLotMin(session.currentSymbol);
     const qty=rawQty>=min?+rawQty.toFixed(getLotDecimals(session.currentSymbol)):min;
     const{sl,tp}=readSlTp();
@@ -2969,7 +2979,7 @@ window.__TRADE_CONFIG__ = {
     const side=tfCurrentSide();
     const sym=session.currentSymbol;
     elTfCtaBtn.className='mbgt-cta '+(side==='sell'?'mbgt-cta-sell':'mbgt-cta-buy');
-    elTfCtaLabel.textContent=(side==='sell'?'Vender ':'Comprar ')+tfQty.toFixed(2)+(sym?(' '+sym):'');
+    elTfCtaLabel.textContent=(side==='sell'?'Vender ':'Comprar ')+tfQty.toFixed(getLotDecimals(sym))+(sym?(' '+sym):'');
     const state=(lastQuoteState&&lastQuoteState.symbol===sym)?lastQuoteState:null;
     const px=state?(side==='sell'?state.bid:state.ask):null;
     elTfCtaPrice.textContent='@ '+(px!=null?fmt(px):'—');
@@ -3014,9 +3024,12 @@ window.__TRADE_CONFIG__ = {
   // value from one another.
   let tfQty=0.01;
   function tfSetQty(q){
+    const sym=session.currentSymbol;
+    const spec=(window.MB_CRYPTO_ORDER_SPECS||{})[sym];
+    if(spec && spec.demo)q=Math.max(spec.min, Math.min(spec.max,q));
     tfQty=q;
-    elTfQtyOut.value=q.toFixed(2);
-    elTfQtyOut.textContent=q.toFixed(2);
+    elTfQtyOut.value=q.toFixed(getLotDecimals(sym));
+    elTfQtyOut.textContent=elTfQtyOut.value;
     // Cleared until the next real risk_preview response actually
     // confirms a notional for this exact qty — never qty*price
     // computed here.
@@ -3061,6 +3074,8 @@ window.__TRADE_CONFIG__ = {
     if(pendingSlTp)return;
     const side=tfCurrentSide();
     const min=getLotMin(session.currentSymbol);
+    const volumeError=demoVolumeError(session.currentSymbol,tfQty);
+    if(volumeError){elTfStatus.textContent=volumeError;return;}
     const qty=tfQty>=min?+tfQty.toFixed(getLotDecimals(session.currentSymbol)):min;
     const slRaw=parseFloat(elTfSlInput.value);
     const tpRaw=parseFloat(elTfTpInput.value);

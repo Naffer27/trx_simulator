@@ -4466,6 +4466,8 @@ class TradingPanel {
     // dead: _order_new() never reads data.get("price") (confirmed by
     // audit, zero readers repo-wide). Removed rather than left unused.
     const payload={action:'order:new',symbol:this.currentSymbol,side,type,qty,sl:slV,tp:tpV};
+    const demoRule=(window.MB_CRYPTO_ORDER_SPECS||{})[payload.symbol];
+    if(demoRule && demoRule.demo && demoRule.revision)payload.demo_revision=demoRule.revision;
     if(riskConfirmed)payload.risk_confirmed=true;
     try{navigator.vibrate&&navigator.vibrate(50);}catch(_){}
     _setOrderTicketSending(this);
@@ -5152,6 +5154,8 @@ function sendActivePendingOrder(side,orderType,symbol,qty,slV,tpV){
     return;
   }
   const payload={action:'order:pending:new',symbol,side,order_type:orderType,qty,trigger_price:triggerPrice,sl:slV,tp:tpV};
+    const demoRule=(window.MB_CRYPTO_ORDER_SPECS||{})[payload.symbol];
+    if(demoRule && demoRule.demo && demoRule.revision)payload.demo_revision=demoRule.revision;
   try{panel.ws.send(JSON.stringify(payload));}
   catch(e){execToast('close','❌ Error de conexión','No se pudo enviar la orden');return;}
   execToast('send',`${orderType.toUpperCase()} ${side.toUpperCase()} pendiente enviada`,`@ ${triggerPrice}`);
