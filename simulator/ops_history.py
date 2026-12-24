@@ -20,7 +20,7 @@ from django.views.decorators.http import require_GET
 from .deposit_admin_overview import STATES, can_view_luma
 from .luma_models import LumaQuote
 from .models import (
-    Deposit, InternalTransfer, KYCProfile, Position, SupportTicket, Trade,
+    Deposit, EmailVerification, InternalTransfer, KYCProfile, Position, SupportTicket, Trade,
     TradingAccount, Wallet, WalletTransaction, WithdrawalRequest,
 )
 from .reporting_scope import ACCOUNT_SCOPES, scope_accounts
@@ -230,10 +230,83 @@ def _latest(key, report, ctx):
                                                 missing=Count("pk", filter=Q(profit_loss__isnull=True))))
 
 
+# The account selector scopes the existing history only. A customer with
+# both DEMO and real accounts belongs to each corresponding card once.
+CUSTOMER_CARDS = {
+    "new": ("Nuevos registros", "Últimos 7 días", None),
+    "unassigned": ("Sin cuenta de trading", "Registro sin cuenta", TradingAccount),
+    "demo": ("Con cuenta DEMO", "Al menos una DEMO", TradingAccount),
+    "real": ("Con cuenta real", "Al menos una real", TradingAccount),
+    "pending": ("Correo sin verificar", "Verificación pendiente", EmailVerification),
+    "funded": ("Con primer depósito", "Abono confirmado", Deposit),
+}
+
+
+def _customer_report(request, now, state=None):
+    """Allow the same user subsets in Ops and Admin. Never load account balances."""
+    def can_view(model):
+        return admin.site.get_model_admin(model).has_view_or_change_permission(request)
+
+    user = get_user_model()
+    if not can_view(user):
+        raise PermissionDenied
+    customers = user.objects.filter(is_staff=False, is_superuser=False, date_joined__lte=now)
+    accounts = TradingAccount.objects.filter(user_id=OuterRef("pk"))
+    # Match the CRM's funding evidence. EXISTS counts customers, including
+    # a customer paid through both providers, exactly once.
+    legacy = Deposit.objects.filter(
+        user_id=OuterRef("pk"), credited=True, credited_at__lte=now, challenge_product__isnull=True,
+    ).filter(Q(confirmed_amount_usd__gt=0) | Q(confirmed_amount_usd__isnull=True, amount_usd__gt=0))
+    luma = LumaQuote.objects.filter(
+        user_id=OuterRef("pk"), status="CREDITED", credited_at__lte=now, credit_usd__gt=0,
+        wallet_transaction__tx_type=WalletTransaction.TX_DEPOSIT,
+        wallet_transaction__wallet__user_id=F("user_id"),
+        wallet_transaction__amount=F("credit_usd"),
+    )
+    predicates = {
+        "new": Q(date_joined__gte=now - timedelta(days=7)),
+        "unassigned": ~Exists(accounts),
+        "demo": Exists(scope_accounts(accounts, "demo")),
+        "real": Exists(scope_accounts(accounts, "real")),
+        "pending": Exists(EmailVerification.objects.filter(user_id=OuterRef("pk"), verified=False)),
+        "funded": Exists(legacy) | Exists(luma),
+    }
+    filters = {}
+    for key, (label, _, model) in CUSTOMER_CARDS.items():
+        if model and not can_view(model):
+            continue
+        if key == "funded" and not can_view_luma(request.user):
+            continue
+        filters[key] = (label, predicates[key])
+    if state is not None and state != "all":
+        if state not in CUSTOMER_CARDS:
+            raise Http404
+        if state not in filters:
+            raise PermissionDenied
+    return Report("Clientes", customers, "date_joined", "", filters)
+
+
+def _customer_summary(request, scope, now):
+    report = _customer_report(request, now)
+    totals = report.counts()
+    return [
+        {"key": key, "label": label, "note": note, "count": totals[key],
+         "url": _url(scope, "customers", key)}
+        for key, (label, note, _) in CUSTOMER_CARDS.items() if key in report.filters
+    ]
+
+
 def ops_context(request, scope, now):
     history, links, counts, errors, restricted = [], {}, {}, set(), set()
     ctx = dict(history=history, history_links=links, history_errors=errors,
                history_restricted=restricted, money_scope=scope in ("real", "unassigned"))
+    try:
+        ctx["customer_summary"] = _customer_summary(request, scope, now)
+    except PermissionDenied:
+        ctx["customer_summary"] = []
+    except Exception:
+        log.exception("Ops customer summary unavailable")
+        ctx["customer_summary_error"] = True
     for key, report in reports(scope, now):
         group = {"key": key, "label": report.label}
         history.append(group)
@@ -368,22 +441,28 @@ def admin_history(request, key, state):
     scope = request.GET.get("account_scope")
     if scope not in ACCOUNT_SCOPES:
         raise Http404
-    report = dict(reports(scope, timezone.now())).get(key)
+    global_customers = key == "customers"
+    now = timezone.now()
+    report = (_customer_report(request, now, state) if global_customers
+              else dict(reports(scope, now)).get(key))
     if not report or (state != "all" and state not in report.filters):
         raise Http404
     if not report.allowed(request):
         raise PermissionDenied
     if key == "users" and state == "missing" and not request.user.has_perm("simulator.view_kycprofile"):
         raise PermissionDenied
-    page = Paginator(_history_rows(report, key, state), 50).get_page(request.GET.get("page"))
+    row_key = "users" if global_customers else key
+    anchor = "#ops-customers" if global_customers else "#sec-history"
+    page = Paginator(_history_rows(report, row_key, state), 50).get_page(request.GET.get("page"))
     request.current_app = admin.site.name
     return TemplateResponse(request, "admin/ops_history.html", {
         **admin.site.each_context(request),
         "title": report.label,
         "category": report.filters[state][0] if state != "all" else "Todos",
-        "scope": ACCOUNT_SCOPES[scope],
-        "ops_url": reverse("simulator:ops_panel") + "?" + urlencode({"account_scope": scope}) + "#sec-history",
-        "page": page, "rows": [_format_row(report, key, row) for row in page],
+        "scope": "Resumen general" if global_customers else ACCOUNT_SCOPES[scope],
+        "global_customers": global_customers,
+        "ops_url": reverse("simulator:ops_panel") + "?" + urlencode({"account_scope": scope}) + anchor,
+        "page": page, "rows": [_format_row(report, row_key, row) for row in page],
         "current": _url(scope, key, state),
         "full_history": _url(scope, key, "all"),
     })

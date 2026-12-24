@@ -6,16 +6,16 @@
 {% block content %}
 <div id="content-main">
   <p><strong>{{ scope }} · {{ category }} · {{ page.paginator.count }} registros</strong></p>
-  <p><a href="{{ ops_url }}">← Volver a Ops</a> &nbsp; <a href="{{ full_history }}">Ver todo el historial de esta categoría</a></p>
+  <p><a href="{{ ops_url }}">← Volver a Ops</a> &nbsp; <a href="{{ full_history }}">{% if global_customers %}Ver todos los clientes{% else %}Ver todo el historial de esta categoría{% endif %}</a></p>
   <div class="module" style="overflow:auto">
     <table style="width:100%">
-      <thead><tr><th>Registro</th><th>Fecha UTC</th><th>Usuario</th><th>Estado o cuenta</th><th>Detalle</th></tr></thead>
+      <thead><tr><th>Registro</th><th>{% if global_customers %}Fecha de registro UTC{% else %}Fecha UTC{% endif %}</th><th>Usuario</th>{% if global_customers %}<th>Estado del usuario</th>{% else %}<th>Estado o cuenta</th><th>Detalle</th>{% endif %}</tr></thead>
       <tbody>
       {% for row in rows %}
         <tr><th><a href="{{ row.url }}">#{{ row.pk|unlocalize }}</a></th>
           <td>{{ row.when|date:"Y-m-d H:i" }}</td><td>{{ row.user|default:"—" }}</td>
-          <td>{{ row.state }}</td><td>{{ row.detail }}</td></tr>
-      {% empty %}<tr><td colspan="5">Sin registros en este filtro.</td></tr>{% endfor %}
+          <td>{{ row.state }}</td>{% if not global_customers %}<td>{{ row.detail }}</td>{% endif %}</tr>
+      {% empty %}<tr><td colspan="{% if global_customers %}4{% else %}5{% endif %}">Sin registros en este filtro.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
