@@ -396,18 +396,19 @@ def _run_locked_retry(fn, barrier, results, index, max_retries=40):
     thread contention on every attempt, retried only on SQLite's
     shared-cache SQLITE_LOCKED (not a substitute for busy_timeout, which
     only covers SQLITE_BUSY)."""
-    with connection.cursor() as cur:
-        cur.execute("PRAGMA busy_timeout = 30000;")
-    barrier.wait(timeout=5)
-    attempt = 0
     try:
+        if connection.vendor == "sqlite":
+            with connection.cursor() as cur:
+                cur.execute("PRAGMA busy_timeout = 30000;")
+        barrier.wait(timeout=5)
+        attempt = 0
         while True:
             attempt += 1
             try:
                 results[index] = fn()
                 return
             except OperationalError as exc:
-                if "locked" not in str(exc).lower() or attempt >= max_retries:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower() or attempt >= max_retries:
                     raise
                 time.sleep(random.uniform(0.005, 0.03))
     finally:

@@ -4384,13 +4384,15 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     return
                 quotes[pos["id"]] = px
 
-            def net(pos):
-                px = quotes[pos["id"]]
-                return (margin_policy.cents(self._realized_pnl_for(pos, px))
-                        - crypto_terms.close_fee(pos, pos["qty"], px))
+            def settlement_order(pos):
+                px = round(quotes[pos["id"]], step_decimals_for(pos["symbol"])[1])
+                return margin_policy.settlement_key(
+                    self._realized_pnl_for(pos, px),
+                    crypto_terms.close_fee(pos, pos["qty"], px), pos["id"],
+                )
 
-            liquidation.sort(key=lambda p: (-net(p), p["id"]))
-        for p in liquidation:
+            liquidation.sort(key=settlement_order)
+        for index, p in enumerate(liquidation):
             sym = p["symbol"]
             dec = step_decimals_for(sym)[1]
             _raw_cpx = quotes[p["id"]] if practice else self._feed_close_price(sym, p["side"])
@@ -4413,11 +4415,16 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 )
             except Exception as exc:
                 log.error("[stopout] DB close failed pos %s: %s", p["id"], exc)
+                if practice:
+                    failed_positions.extend(liquidation[index:])
+                    break
                 failed_positions.append(p)
                 continue
 
-            # PANEL-03 — position is gone from DB either way once we reach
-            # here — never re-add to failed_positions.
+            if practice and result.get("ok") is False and not result.get("already_closed"):
+                # Keep the unprocessed tail for a fresh valuation on the next tick.
+                failed_positions.extend(liquidation[index:])
+                break
             outcome = self._handle_close_result(p, result, cpx, "stopout", realized, now_ts)
             if outcome is None:
                 saw_stale_close = True

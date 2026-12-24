@@ -808,7 +808,10 @@ class TradingAccountAdmin(admin.ModelAdmin):
 
                     settlements = ((pos, *closing_terms(pos)) for pos in positions)
                     if practice:
-                        settlements = sorted(settlements, key=lambda x: (x[3] - margin_policy.cents(x[2]), x[0].pk))
+                        settlements = sorted(
+                            settlements,
+                            key=lambda x: margin_policy.settlement_key(x[2], x[3], x[0].pk),
+                        )
                     for pos, exit_px, pnl, fee in settlements:
                         force_close_trade = Trade.objects.create(
                             account=locked_account or account, symbol=pos.symbol,

@@ -1,13 +1,30 @@
-"""Shared margin and loss protection rules for future practice trades only."""
+"""B-Book margin and loss protection. Only DEMO is enabled by default."""
 from decimal import Decimal, ROUND_HALF_EVEN
 from math import isfinite
 
 CENT = Decimal("0.01")
 
 
+# Server policy only. No setting is enabled by this release. Do not infer
+# eligibility from wallet access, the current user or a client-supplied field.
+_ELIGIBLE = frozenset({"RETAIL", "ECN", "STANDARD", "CRYPTO"})
+
+
 def enabled(account_type):
-    # Deliberately not a global setting. Live and funded accounts keep their policy.
-    return account_type == "DEMO"
+    if account_type == "DEMO":
+        return True
+    if not isinstance(account_type, str) or account_type not in _ELIGIBLE:
+        return False
+    from django.conf import settings
+    products = getattr(settings, "BBOOK_PROTECTED_PRODUCTS", frozenset())
+    # Fail closed on configuration errors, including strings and wildcards.
+    return (isinstance(products, frozenset) and products <= _ELIGIBLE
+            and account_type in products)
+
+
+def settlement_key(pnl, fee, position_id):
+    """Settle net credits before losses so the zero floor cannot create money."""
+    return (cents(fee) - cents(pnl), position_id)
 
 
 def threshold(snapshot):
@@ -40,7 +57,7 @@ def protect(account, trade, unprotected):
 
     if (not enabled(account.account_type) or account.pk != trade.account_id
             or not transaction.get_connection().in_atomic_block):
-        raise ValueError("Invalid practice settlement scope")
+        raise ValueError("Invalid protected settlement scope")
     shortfall = -cents(unprotected)
     if shortfall <= 0:
         return

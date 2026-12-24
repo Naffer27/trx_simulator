@@ -1129,13 +1129,18 @@ def _daemon_close_all(
     account_currency      = getattr(account, "currency", "USD") or "USD"
     accum_floating_closed = 0.0
     close_records: list   = []
-    if margin_policy.enabled(account.account_type) and len(pos_list) > 1:
-        # Apply gains before losses to avoid protecting a transient deficit.
-        def net(pos):
-            px = prices[pos.symbol][0 if pos.side == "BUY" else 1]
+    protected = margin_policy.enabled(account.account_type)
+    if protected and len(pos_list) > 1:
+        def settlement_order(pos):
+            px = round(prices[pos.symbol][0 if pos.side == "BUY" else 1],
+                       get_spec(pos.symbol).price_decimals)
+            pnl = pnl_engine.position_pnl_float(
+                pos.side, float(pos.avg_price), px, float(pos.qty), pos.symbol,
+                account_currency=account_currency, contract_size=crypto_terms.contract(pos),
+            )
             fee = crypto_terms.close_fee(pos, pos.qty, px)
-            return margin_policy.cents(pos_fp_map[pos.id]) - fee
-        pos_list = sorted(pos_list, key=lambda p: (-net(p), p.pk))
+            return margin_policy.settlement_key(pnl, fee, pos.pk)
+        pos_list = sorted(pos_list, key=settlement_order)
 
     for pos in pos_list:
         spec       = get_spec(pos.symbol)
@@ -1185,10 +1190,14 @@ def _daemon_close_all(
             )
         except Exception as exc:
             logger.error("[daemon/%s] close failed pos=%s: %s", reason, pos.id, exc, exc_info=True)
+            if protected:
+                # Revalue the remaining batch on the next scan, never book
+                # losses ahead of a credit that failed to settle.
+                break
             continue
 
-        if margin_policy.enabled(account.account_type) and result.get("ok") is False:
-            continue
+        if protected and result.get("ok") is False:
+            break
         if result.get("already_closed"):
             logger.info("[daemon/%s] pos %s already closed (race), skipping", reason, pos.id)
             continue
