@@ -127,15 +127,15 @@ class EvaluateSimulatedHedgeTests(TestCase):
         """USD/JPY: contract_size=100_000, pip_size=0.01 — a materially different
         pip_size from EUR/USD, proving the formula is NOT a basis-points
         shortcut (which would give a wrong answer here).
-        exposure_usd = 1.0 * 155.000 * 100_000 = 15_500_000
-        simulated_cost = 2.00 * 0.01 * 1.0 * 100_000 = 2000.00"""
+        notional_quote = 15_500_000 JPY = 100_000 USD
+        spread cost = 2000 JPY, converted at the same 155 JPY/USD"""
         provider = _provider("LP-JPY", spread=2.0, capacity=20000000, symbols=["USD/JPY"])
         result = evaluate_simulated_hedge(
             symbol="USD/JPY", side="SELL", qty=Decimal("1.0"), price=Decimal("155.000"),
             provider=provider, routing_profile="HEDGE_CANDIDATE",
         )
-        self.assertEqual(result["exposure_usd"], Decimal("15500000.0000"))
-        self.assertEqual(result["simulated_cost"], Decimal("2000.0000"))
+        self.assertEqual(result["exposure_usd"], Decimal("100000"))
+        self.assertEqual(result["simulated_cost"], Decimal("2000") / Decimal("155"))
 
     def test_btcusd_formula_exact_crypto_contract_size(self):
         """BTCUSD: contract_size=1.0, pip_size=1.0 — a third, distinct
@@ -194,8 +194,8 @@ class EvaluateSimulatedHedgeTests(TestCase):
         )
         self.assertEqual(result["engine_version"], ENGINE_VERSION)
         self.assertEqual(result["schema_version"], SCHEMA_VERSION)
-        self.assertEqual(ENGINE_VERSION, 1)
-        self.assertEqual(SCHEMA_VERSION, 1)
+        self.assertEqual(ENGINE_VERSION, 2)
+        self.assertEqual(SCHEMA_VERSION, 2)
 
     def test_provider_id_and_name_are_flat_primitives(self):
         provider = _provider("LP-Flat", spread=1.0, capacity=500000, symbols=["EUR/USD"])

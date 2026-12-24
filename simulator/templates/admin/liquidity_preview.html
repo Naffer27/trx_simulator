@@ -1,0 +1,23 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p><a href="{% url 'admin:simulator_liquidityprovider_changelist' %}">← Proveedores de liquidez</a></p>
+<p><strong>Solo simulación.</strong> Usa valores ficticios. Se comparan los proveedores habilitados sin enviar órdenes ni modificar cuentas.</p>
+{% if result %}
+<section class="module" aria-live="polite">
+  <h2>{{ result.status }}</h2>
+  <p>Exposición solicitada <strong>{{ result.exposure|floatformat:2 }} USD</strong> · Pendiente <strong>{{ result.remaining|floatformat:"-6" }} lotes</strong></p>
+  {% if result.provider %}
+  <p>Proveedor elegido <strong>{{ result.provider }}</strong> · Contrato {{ result.contract|floatformat:"-6" }} {% if result.pair %}· {{ result.pair }} a {{ result.rate }}{% endif %}</p>
+  <p>Ejecutado {{ result.filled|floatformat:"-6" }} lotes · Coste simulado {{ result.cost|floatformat:4 }} USD · Exposición restante {{ result.uncovered|floatformat:2 }} USD</p>
+  {% else %}<p>Revisa los símbolos, los límites por orden y los pasos de lote en Admin.</p>{% endif %}
+  {% if result.remaining %}<p role="alert">Queda volumen sin cubrir. No se reenvía automáticamente.</p>{% endif %}
+</section>
+{% endif %}
+<form method="get">
+  <fieldset class="module aligned">
+    {{ form.non_field_errors }}
+    {% for field in form %}<div class="form-row">{{ field.errors }}{{ field.label_tag }} {{ field }}</div>{% endfor %}
+  </fieldset>
+  <div class="submit-row"><input type="submit" value="Calcular simulación" class="default"></div>
+</form>
+{% endblock %}

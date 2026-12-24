@@ -4290,7 +4290,7 @@ def ops_panel_view(request):
             r["trades_count"] = _trd.get(r["pk"], 0)
         try:
             from .ops_book_flow import build_book_flow as _bbf, book_label as _bl
-            _flow = _bbf(_ids)
+            _flow = _bbf(_acc_qs.values("pk"), visible_ids=_ids, unassigned=_scope == "unassigned")
             _cur = _flow.pop("current_by_account")
             for r in _acc_rows:
                 _b = _cur.get(r["pk"])

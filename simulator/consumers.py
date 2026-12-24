@@ -2917,73 +2917,43 @@ class TradingConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _db_record_liquidity_decision(self, *, routing_decision_uuid, account_id,
                                        position_id, symbol, side, qty, price):
-        """
-        BOOK-05c — resolves the inputs needed to evaluate a simulated
-        hedge for this accepted open, and persists the result via
-        liquidity_engine.record_liquidity_decision() — the single write
-        point for LiquidityDecision (see that function's own docstring).
+        """Price only an already accepted shadow observation. Never dispatch an order."""
+        from . import demo_instruments, liquidity_engine as engine
+        from .models import LiquidityProvider, RoutingDecision, TraderScore, Position
 
-        Sync method, decorated database_sync_to_async for the same
-        reason as _db_record_routing_audit_event above — its caller,
-        _order_new(), is `async def`.
-
-        Never writes to RoutingDecision — routing_decision_uuid (a
-        uuid.UUID, RoutingDecision.decision_id) is only ever used to
-        resolve the real primary key via a read-only lookup, exactly
-        once. Never queries Position or TradingAccount beyond the two
-        reads below (TraderScore.routing_profile, active
-        LiquidityProvider rows) — symbol/side/qty/price are the same
-        values _order_new() already validated and used to open the
-        position, never re-derived.
-
-        No internal try/except: any exception here (unknown symbol from
-        market_data.symbol_specs.get_spec, or anything else) propagates
-        to _order_new()'s own try/except around the await of this
-        method — same fail-safe boundary already relied upon for the
-        routing audit event above. record_liquidity_decision() itself
-        never raises (fail-open, matches record_routing_decision()'s
-        contract) — the only exceptions that can reach the caller here
-        come from the read-only resolution steps below, never from the
-        write itself.
-
-        Returns the created LiquidityDecision, or None if no routing
-        decision could be resolved, no provider qualified, or the write
-        failed.
-        """
-        from decimal import Decimal
-
-        from market_data.symbol_specs import get_spec
-
-        from . import liquidity_engine as _liquidity_engine
-        from .models import LiquidityProvider, RoutingDecision, TraderScore
-
-        routing_decision_pk = (
-            RoutingDecision.objects.filter(decision_id=routing_decision_uuid)
-            .values_list("id", flat=True).first()
-        )
-        if routing_decision_pk is None:
+        route = (RoutingDecision.objects.filter(decision_id=routing_decision_uuid, account_id=account_id)
+                 .values("pk", "account__account_type", "account__currency").first())
+        if route is None:
+            return None
+        routing_decision_pk = route["pk"]
+        symbol = engine.canonical(symbol)
+        providers = [p for p in LiquidityProvider.objects.filter(enabled=True) if symbol in engine.covered(p)]
+        if not providers:
+            return None
+        rules = {}
+        size = None
+        if route["account__account_type"] == "DEMO" and route["account__currency"] == "USD":
+            if position_id is not None:
+                # Use the contract frozen at execution, even if Admin has since changed it.
+                pos = (Position.objects.filter(pk=position_id, account_id=account_id, symbol=symbol)
+                       .values("symbol", "execution_terms").first())
+                if pos is None:
+                    return None
+                size = crypto_terms.contract(pos)
+            else:
+                from .models import TradingAccount
+                account = TradingAccount.objects.only("pk", "account_type", "currency").get(pk=account_id)
+                demo_instruments.bind(account)
+                size = crypto_terms.order_spec(account, symbol).contract_size
+            rules = engine.demo_rules(providers, symbol)
+        quote = engine.valuation(symbol, qty, price, contract_size=size)
+        profile = (TraderScore.objects.filter(account_id=account_id)
+                   .values_list("routing_profile", flat=True).first() or "INTERNAL")
+        contract = engine.price_providers(providers, rules, quote, side, profile)
+        if not contract:
             return None
 
-        routing_profile = (
-            TraderScore.objects.filter(account_id=account_id)
-            .values_list("routing_profile", flat=True).first()
-            or "INTERNAL"
-        )
-
-        spec = get_spec(symbol)
-        exposure_usd = abs(Decimal(str(qty)) * Decimal(str(price)) * Decimal(str(spec.contract_size)))
-
-        providers = list(LiquidityProvider.objects.filter(enabled=True))
-        provider = _liquidity_engine.select_simulated_provider(providers, symbol, exposure_usd)
-        if provider is None:
-            return None
-
-        contract = _liquidity_engine.evaluate_simulated_hedge(
-            symbol=symbol, side=side, qty=qty, price=price,
-            provider=provider, routing_profile=routing_profile,
-        )
-
-        return _liquidity_engine.record_liquidity_decision(
+        return engine.record_liquidity_decision(
             routing_decision_id=routing_decision_pk,
             position_id=position_id,
             provider_id=contract["provider_id"],

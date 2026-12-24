@@ -4051,21 +4051,27 @@ class BrokerAuditEventAdmin(admin.ModelAdmin):
         return actions
 
 
+from . import liquidity_admin
+
+
 @admin.register(LiquidityProvider)
 class LiquidityProviderAdmin(admin.ModelAdmin):
-    """
-    BOOK-05a — plain CRUD, same pattern as BrokerSpreadConfigAdmin/
-    InstrumentAdmin: a LiquidityProvider is staff configuration, not a
-    recorded fact, so no permission overrides — normal Django model
-    permissions apply.
-    """
-    list_display = (
-        "name", "enabled", "simulated_spread_markup_pips", "max_capacity_usd", "updated_at",
-    )
+    form = liquidity_admin.ProviderForm
+    inlines = (liquidity_admin.InstrumentInline,)
+    change_list_template = "admin/liquidity_providers.html"
+    list_display = ("name", "enabled", "simulated_spread_markup_pips", "max_capacity_usd", "updated_at")
     list_filter = ("enabled",)
     search_fields = ("name",)
-    list_editable = ("enabled", "simulated_spread_markup_pips", "max_capacity_usd")
     readonly_fields = ("created_at", "updated_at")
+    list_editable = ("enabled", "simulated_spread_markup_pips", "max_capacity_usd")
+
+    def get_changelist_form(self, request, **kwargs):
+        return super().get_changelist_form(request, form=self.form, **kwargs)
+
+    def get_urls(self):
+        return [path("ensayo/", self.admin_site.admin_view(
+            lambda request: liquidity_admin.preview(request, self)),
+            name="simulator_liquidity_preview")] + super().get_urls()
 
 
 @admin.register(LiquidityDecision)

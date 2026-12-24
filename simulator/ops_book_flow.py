@@ -1,70 +1,100 @@
-"""Ops — "Flujo Libro A / Libro B" (read-only).
-
-Summarises RoutingDecision / LiquidityDecision rows for the Ops panel.
-SELECT only: never writes, never calls the routing or liquidity engines.
-
-Book mapping: the open string RoutingDecision.book == "INTERNAL" is the
-B-book (house takes the other side). Any other value is treated as
-A-book / hedged flow. Today the engine only emits INTERNAL, and
-ROUTING_ENGINE_ENABLED is off by default, so the tables are usually empty.
-"""
+"""Read-only routing and LP reconciliation. An A-book label is not a fill."""
 from datetime import timedelta
+import logging
 
-from django.db.models import Count
+from django.conf import settings
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
-from .models import LiquidityDecision, RoutingDecision
+from .models import LiquidityDecision, LiquidityLedger, RoutingDecision, Trade, TradingAccount
 
 BOOK_B = "INTERNAL"
+log = logging.getLogger(__name__)
 
 
 def book_label(book):
     return "Libro B" if book == BOOK_B else "Libro A"
 
 
-def build_book_flow(account_ids=None):
-    """Return counters for the Ops panel.
+def liquidity_summary(account_ids, now, *, unassigned=False):
+    # Scope each independent source by its durable account link, not by position
+    # (positions disappear on close). No imputation when a link is missing.
+    scope = (Q(routing_decision__account_id__isnull=True) if unassigned else
+             Q(routing_decision__account_id__in=account_ids))
+    decisions = LiquidityDecision.objects.filter(scope, decided_at__lte=now)
+    summary = decisions.aggregate(
+        hedges=Count("pk"),
+        legacy=Count("pk", filter=Q(engine_version__lt=2)),
+        cost=Sum("simulated_cost", filter=Q(engine_version__gte=2)),
+        notional=Sum("exposure_usd", filter=Q(engine_version__gte=2)),
+    )
+    ledger_scope = (Q(source_trade__account_id__isnull=True) if unassigned else
+                    Q(source_trade__account_id__in=account_ids))
+    ledger = LiquidityLedger.objects.filter(ledger_scope, created_at__lte=now)
+    invalid = (
+        Q(source_trade__isnull=True) | Q(source_trade__profit_loss__isnull=True)
+        | Q(liquidity_decision__routing_decision__isnull=True)
+        | Q(source_trade__routing_decision__isnull=True)
+        | Q(liquidity_decision__routing_decision__account_id__isnull=True)
+        | ~Q(liquidity_decision__routing_decision_id=F("source_trade__routing_decision_id"))
+        | ~Q(liquidity_decision__routing_decision__account_id=F("source_trade__account_id"))
+        | ~Q(symbol=F("source_trade__symbol")) | ~Q(symbol=F("liquidity_decision__symbol"))
+        | ~Q(simulated_pnl=-F("source_trade__profit_loss"))
+    )
+    summary.update(ledger.aggregate(entries=Count("pk"), errors=Count("pk", filter=invalid),
+                                    trades=Count("source_trade_id", distinct=True),
+                                    linked=Count("source_trade_id")))
+    summary["duplicates"] = summary["linked"] - summary["trades"]
+    summary["missing"] = 0
+    if not unassigned:
+        closes = Trade.objects.filter(account_id__in=account_ids, closed_at__lte=now)
+        summary["missing"] = closes.filter(Exists(decisions.filter(
+            routing_decision_id=OuterRef("routing_decision_id"),
+            routing_decision__account_id=OuterRef("account_id")))).exclude(
+            Exists(ledger.filter(source_trade_id=OuterRef("pk")))).count()
+    summary["alert"] = bool(summary["missing"] or summary["errors"] or summary["duplicates"])
+    summary["shadow"] = bool(getattr(settings, "ROUTING_ENGINE_ENABLED", False)
+                             and getattr(settings, "LIQUIDITY_ENGINE_ENABLED", False))
+    return summary
 
-    account_ids: optional iterable of TradingAccount pks (the scoped list)
-    to also compute each account's current book.
-    """
+
+def report_liquidity(account_ids, now, **kwargs):
+    try:
+        return liquidity_summary(account_ids, now, **kwargs)
+    except Exception:
+        log.exception("LP report unavailable")
+        return {"error": True}
+
+
+def build_book_flow(account_ids=None, *, visible_ids=None, unassigned=False):
+    """An empty account list always stays empty. Only visible rows need labels."""
     now = timezone.now()
-    since = now - timedelta(hours=24)
-
-    total = RoutingDecision.objects.count()
-    by_book = {BOOK_B: 0, "A": 0}
-    accounts_by_book = {BOOK_B: set(), "A": set()}
-    last24 = {BOOK_B: 0, "A": 0}
-
-    for row in RoutingDecision.objects.values("book").annotate(n=Count("id")):
-        by_book[BOOK_B if row["book"] == BOOK_B else "A"] += row["n"]
-    for row in (RoutingDecision.objects.filter(decided_at__gte=since)
-                .values("book").annotate(n=Count("id"))):
-        last24[BOOK_B if row["book"] == BOOK_B else "A"] += row["n"]
-    for acc_id, book in (RoutingDecision.objects.filter(account__isnull=False)
-                         .values_list("account_id", "book").distinct()):
-        accounts_by_book[BOOK_B if book == BOOK_B else "A"].add(acc_id)
-
-    both = accounts_by_book[BOOK_B] & accounts_by_book["A"]
-
-    current = {}
-    if account_ids:
-        ids = list(account_ids)
-        for acc_id, book in (RoutingDecision.objects.filter(account_id__in=ids)
-                             .order_by("-decided_at", "-id")
-                             .values_list("account_id", "book")):
-            current.setdefault(acc_id, book)
-
+    scope = TradingAccount.objects.values("pk") if account_ids is None else account_ids
+    if not hasattr(scope, "query"):
+        scope = tuple(scope)
+    if visible_ids is None:
+        visible_ids = scope
+    routing = RoutingDecision.objects.filter(decided_at__lte=now)
+    if unassigned:
+        routing = routing.filter(account_id__isnull=True)
+    elif account_ids is not None:
+        routing = routing.filter(account_id__in=scope)
+    recent = Q(decided_at__gte=now - timedelta(hours=24))
+    b = Q(book=BOOK_B)
+    counts = routing.aggregate(
+        total=Count("pk"), decisions_b=Count("pk", filter=b), decisions_a=Count("pk", filter=~b),
+        last24_b=Count("pk", filter=b & recent), last24_a=Count("pk", filter=~b & recent),
+        accounts_b=Count("account_id", distinct=True, filter=b),
+        accounts_a=Count("account_id", distinct=True, filter=~b),
+        accounts=Count("account_id", distinct=True),
+    )
+    latest = routing.filter(account_id=OuterRef("pk")).order_by("-decided_at", "-pk").values("book")[:1]
+    current = TradingAccount.objects.filter(pk__in=visible_ids).annotate(last_book=Subquery(latest))
+    liquidity = report_liquidity(scope, now, unassigned=unassigned)
     return {
-        "has_data": total > 0,
-        "total": total,
-        "decisions_b": by_book[BOOK_B],
-        "decisions_a": by_book["A"],
-        "last24_b": last24[BOOK_B],
-        "last24_a": last24["A"],
-        "accounts_b": len(accounts_by_book[BOOK_B]),
-        "accounts_a": len(accounts_by_book["A"]),
-        "accounts_both": len(both),
-        "hedges_simulated": LiquidityDecision.objects.count(),
-        "current_by_account": current,
+        **counts, "has_data": counts["total"] > 0,
+        "accounts_both": counts["accounts_b"] + counts["accounts_a"] - counts["accounts"],
+        "hedges_simulated": liquidity.get("hedges"), "liquidity": liquidity,
+        "routing_enabled": getattr(settings, "ROUTING_ENGINE_ENABLED", False),
+        "current_by_account": {pk: book for pk, book in current.values_list("pk", "last_book") if book},
     }

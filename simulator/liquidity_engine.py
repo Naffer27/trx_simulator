@@ -1,137 +1,177 @@
-# simulator/liquidity_engine.py
-"""
-BOOK-05b — Simulated Hedge Pricing. BOOK-05c — Shadow Mode Integration.
+"""Indicative LP quotes. No gateway, order transport, settlement or account writes.
 
-select_simulated_provider() and evaluate_simulated_hedge() (BOOK-05b)
-are pure functions — no DB, no network, no writes, no side effects of
-any kind. Neither touches LiquidityDecision, RoutingDecision, Position,
-TradingAccount, or any other model. select_simulated_provider() never
-calls LiquidityProvider.objects.* — the caller (consumers.py, BOOK-05c)
-is responsible for loading candidate providers and passing them in.
-
-record_liquidity_decision() (BOOK-05c) is the single write point for
-LiquidityDecision — see its own docstring below. It never touches
-RoutingDecision, routing_engine.py, broker_ledger.py, or
-broker_audit.py; its only real caller is
-TradingConsumer._db_record_liquidity_decision() in consumers.py,
-gated behind settings.LIQUIDITY_ENGINE_ENABLED, called from
-_order_new() after _db_open_position_atomic() has already committed —
-see docs/BOOK_05_IMPLEMENTATION_PLAN.md, BOOK-05c.
-
-Costo simulado — resolución de FASE 1 (precisión final de diseño):
-`LiquidityProvider.simulated_spread_markup_pips` se mantiene en PIPS,
-nunca reinterpretado como basis points — esa interpretación fue evaluada
-y descartada por ser técnicamente incorrecta para el conjunto real de
-instrumentos de este proyecto (market_data/symbol_specs.py: pip_size
-vale 0.0001 para majors, 0.01 para JPY, ~1.0 para cripto — un "pip" no
-equivale a 1 bps de precio salvo por coincidencia para pares cercanos a
-1.0). La fórmula usada aquí es la misma ya probada en producción por
-simulator/spread_engine.py::calculate_spread_revenue() — sin su factor
-/2, porque ese factor modela "el bróker captura la mitad del spread
-como revenue al abrir", un concepto distinto de "pagar el spread
-completo de un LP simulado como costo de cobertura".
+A single USD valuation feeds both capacity checks and the cost calculation.
+Only the rehearsal form may supply a fictitious cross rate.
 """
 import logging
 import uuid as _uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Optional
 
 from django.db import transaction
-
-from market_data.symbol_specs import get_spec
+from market_data.symbol_specs import get_spec, normalize_symbol
 
 log = logging.getLogger("simulator.liquidity_engine")
-
-# Same dual-versioning rationale as routing_engine.py: ENGINE_VERSION
-# tracks the pricing/selection LOGIC, SCHEMA_VERSION tracks the SHAPE of
-# inputs_snapshot — independent axes, both start at 1.
-ENGINE_VERSION = 1
-SCHEMA_VERSION = 1
+ENGINE_VERSION = 2
+SCHEMA_VERSION = 2
 
 
-def select_simulated_provider(providers, symbol: str, exposure_usd: Decimal):
-    """
-    Pure selection over an already-loaded collection of LiquidityProvider
-    objects — never queries the ORM itself. `providers` can be any
-    iterable (a list, a pre-evaluated queryset, anything with __iter__).
+def canonical(symbol):
+    if not isinstance(symbol, str):
+        raise ValueError("Instrumento inválido")
+    raw = symbol.strip().upper()
+    key = normalize_symbol(raw)
+    if raw not in (key, key.replace("/", "")):
+        raise ValueError("Formato de instrumento inválido")
+    get_spec(key)
+    return key
 
-    Candidate filter: enabled, covers `symbol`, and has enough capacity
-    for `exposure_usd`. Among candidates, deterministic order:
-        1. lowest simulated_spread_markup_pips (cheapest first)
-        2. lowest max_capacity_usd that still covers exposure_usd
-           (preserves higher-capacity providers for larger exposure)
-        3. name ascending (final, stable tie-break — name is unique=True
-           on LiquidityProvider since BOOK-05a, so this always resolves
-           to exactly one winner)
 
-    Returns the winning LiquidityProvider, or None if no candidate
-    qualifies. Never raises on an empty/no-match `providers`.
-    """
-    exposure_usd = Decimal(str(exposure_usd))
+def covered(provider):
+    raw = provider.symbols_covered
+    if not isinstance(raw, list):
+        return set()
+    result = set()
+    for s in raw:
+        try:
+            result.add(canonical(s))
+        except (ValueError, KeyError):
+            continue
+    return result
 
-    candidates = [
-        p for p in providers
-        if p.enabled
-        and symbol in (p.symbols_covered or [])
-        and exposure_usd <= p.max_capacity_usd
-    ]
-    if not candidates:
+
+def number(value, *, positive=False):
+    n = Decimal(str(value))
+    if not n.is_finite() or n < 0 or (positive and n == 0):
+        raise ValueError("Número fuera de rango")
+    return n
+
+
+@dataclass(frozen=True)
+class Valuation:
+    symbol: str
+    lots: Decimal
+    price: Decimal
+    contract: Decimal
+    pip: Decimal
+    notional_usd: Decimal
+    quote: str
+    conversion_symbol: str
+    rate: Decimal
+
+    def pip_cost(self, pips):
+        # Ratio of USD notional to quote notional, cancelling lots and contract.
+        return pips * self.pip * self.notional_usd / self.price
+
+
+def valuation(symbol, qty, price, *, contract_size=None, rehearsal_rate=None):
+    from .pnl_engine import calculate_margin_notional_account_currency, convert_pnl_to_account_currency
+    from .fx_conversion import ConversionUnavailable
+    from market_data.expansion_catalog import conversion_dependency
+
+    key = canonical(symbol)
+    spec = get_spec(key)
+    lots = number(abs(Decimal(str(qty))), positive=True)
+    px = number(price, positive=True)
+    size = number(spec.contract_size if contract_size is None else contract_size, positive=True)
+    if rehearsal_rate is None:
+        fx = calculate_margin_notional_account_currency(key, px, lots, contract_size=size)
+        usd = fx.notional_account
+    else:
+        pair = conversion_dependency(key)
+        if not pair:
+            raise ValueError("Este instrumento no necesita conversión adicional.")
+        fx = convert_pnl_to_account_currency(
+            px * lots * size, key.split('/')[0], spec.quote_currency, "USD",
+            conversion_prices={pair: number(rehearsal_rate, positive=True)}, conversion_symbol=key,
+        )
+        usd = fx.pnl_account
+    if not fx.converted or usd is None or not usd.is_finite() or usd <= 0:
+        raise ConversionUnavailable("Sin conversión válida a USD. No se simula la cobertura.")
+    return Valuation(key, lots, px, size, number(spec.pip_size, positive=True), usd,
+                     fx.quote_currency, fx.conversion_symbol or "", number(fx.conversion_rate, positive=True))
+
+
+def terms(provider, symbol, rule=None):
+    limit = number(provider.max_capacity_usd)
+    if rule is None:
+        return limit, number(provider.simulated_spread_markup_pips), Decimal(0), Decimal(0)
+    if rule.provider_id != provider.pk or rule.symbol != symbol:
+        raise ValueError("Condiciones de otro proveedor o instrumento")
+    return (min(limit, number(rule.capacity_usd)), number(rule.spread_pips),
+            number(rule.slippage_pips), number(rule.commission_usd))
+
+
+def select_simulated_provider(providers, symbol: str, exposure_usd: Decimal, *, quote=None, rules=None):
+    """No ORM calls. With instrument terms compare complete USD costs, not just spreads."""
+    try:
+        symbol = canonical(symbol)
+    except (ValueError, KeyError):
         return None
+    exposure_usd = number(exposure_usd)
+    if rules and quote is None:
+        raise ValueError("Se necesita una valoración por instrumento")
+    if quote and (quote.symbol != symbol or quote.notional_usd != exposure_usd):
+        raise ValueError("La valoración no corresponde a la orden")
+    candidates = []
+    for p in providers:
+        if not p.enabled or symbol not in covered(p):
+            continue
+        rule = (rules or {}).get(p.pk)
+        if rule and (not rule.enabled or not rule.min_lots <= quote.lots <= rule.max_lots
+                     or rule.step_lots <= 0 or (quote.lots - rule.min_lots) % rule.step_lots):
+            continue
+        try:
+            limit, spread, slip, fee = terms(p, symbol, rule)
+        except (ValueError, ArithmeticError):
+            continue
+        if limit <= 0 or exposure_usd > limit:
+            continue
+        cost = quote.pip_cost(spread + slip) + fee * quote.lots if quote else spread
+        candidates.append((cost, limit, p.name, p))
+    return min(candidates, key=lambda item: item[:3])[-1] if candidates else None
 
-    candidates.sort(key=lambda p: (p.simulated_spread_markup_pips, p.max_capacity_usd, p.name))
-    return candidates[0]
 
-
-def evaluate_simulated_hedge(*, symbol: str, side: str, qty, price, provider, routing_profile: str) -> dict:
-    """
-    Pure calculation — no DB, no network, no writes. `provider` must not
-    be None; the caller is responsible for checking
-    select_simulated_provider()'s result before calling this.
-
-    exposure_usd = abs(qty * price * contract_size) — same notional
-    formula already used by simulator/exposure_engine.py.
-
-    simulated_cost = simulated_spread(pips) * pip_size * abs(qty) * contract_size
-    — see module docstring for why this is the definitive formula, not
-    a basis-points interpretation of simulated_spread_markup_pips.
-
-    Returns a dict — never a model instance, never persisted. See
-    docs/BOOK_05_IMPLEMENTATION_PLAN.md, BOOK-05b for the full contract.
-    """
-    spec = get_spec(symbol)
-
-    qty_d = Decimal(str(qty))
-    price_d = Decimal(str(price))
-    contract_size_d = Decimal(str(spec.contract_size))
-    pip_size_d = Decimal(str(spec.pip_size))
-
-    exposure_usd = abs(qty_d * price_d * contract_size_d)
-    simulated_spread = provider.simulated_spread_markup_pips
-    simulated_cost = simulated_spread * pip_size_d * abs(qty_d) * contract_size_d
-
+def evaluate_simulated_hedge(*, symbol, side, qty, price, provider, routing_profile,
+                             contract_size=None, quote=None, rule=None):
+    key = canonical(symbol)
+    q = quote or valuation(key, qty, price, contract_size=contract_size)
+    if (q.symbol != key or abs(Decimal(str(qty))) != q.lots or Decimal(str(price)) != q.price
+            or str(side).upper() not in ("BUY", "SELL")):
+        raise ValueError("Orden y valoración incompatibles")
+    limit, spread, slip, fee = terms(provider, key, rule)
+    cost = q.pip_cost(spread + slip) + fee * q.lots
     return {
-        "symbol": symbol,
-        "side": side,
-        "qty": qty_d,
-        "price": price_d,
-        "exposure_usd": exposure_usd,
-        "provider_id": provider.id,
-        "provider_name": provider.name,
-        "simulated_spread": simulated_spread,
-        "simulated_cost": simulated_cost,
-        "routing_profile": routing_profile,
-        "engine_version": ENGINE_VERSION,
-        "schema_version": SCHEMA_VERSION,
+        "symbol": key, "side": side, "qty": Decimal(str(qty)), "price": q.price,
+        "exposure_usd": q.notional_usd, "provider_id": provider.pk, "provider_name": provider.name,
+        "simulated_spread": spread, "simulated_cost": cost, "routing_profile": routing_profile,
+        "engine_version": ENGINE_VERSION, "schema_version": SCHEMA_VERSION,
         "inputs_snapshot": {
-            "symbol": symbol,
-            "side": side,
-            "qty": float(qty_d),
-            "price": float(price_d),
-            "exposure_usd": float(exposure_usd),
-            "provider_name": provider.name,
-            "routing_profile": routing_profile,
+            "symbol": key, "side": side, "qty": str(q.lots), "price": str(q.price),
+            "exposure_usd": str(q.notional_usd), "contract_size": str(q.contract),
+            "quote_currency": q.quote, "conversion_symbol": q.conversion_symbol,
+            "conversion_rate": str(q.rate), "pip_size": str(q.pip),
+            "spread_pips": str(spread), "slippage_pips": str(slip),
+            "commission_usd_per_lot": str(fee), "capacity_usd": str(limit),
+            "rule_id": rule.pk if rule else None, "cost_usd": str(cost),
+            "provider_name": provider.name, "routing_profile": routing_profile,
         },
     }
+
+
+def price_providers(providers, rules, quote, side, profile):
+    best = select_simulated_provider(providers, quote.symbol, quote.notional_usd, quote=quote, rules=rules)
+    if best is None:
+        return None
+    return evaluate_simulated_hedge(symbol=quote.symbol, side=side, qty=quote.lots, price=quote.price,
+                                    provider=best, routing_profile=profile, quote=quote, rule=rules.get(best.pk))
+
+
+def demo_rules(providers, symbol):
+    from .models import LiquidityInstrumentRule
+    return {r.provider_id: r for r in LiquidityInstrumentRule.objects.filter(
+        provider_id__in=[p.pk for p in providers], symbol=symbol)}
 
 
 def record_liquidity_decision(

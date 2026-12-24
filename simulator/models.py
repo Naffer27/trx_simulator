@@ -3949,6 +3949,44 @@ class LiquidityProvider(models.Model):
         return f"LiquidityProvider[{self.name}] enabled={self.enabled}"
 
 
+class LiquidityInstrumentRule(models.Model):
+    """Optional terms for DEMO shadow pricing and isolated rehearsals only."""
+    provider = models.ForeignKey(LiquidityProvider, on_delete=models.CASCADE, related_name="instrument_rules")
+    symbol = models.CharField("Instrumento", max_length=12)
+    enabled = models.BooleanField("Disponible", default=True)
+    spread_pips = models.DecimalField("Spread (pips)", max_digits=8, decimal_places=2)
+    slippage_pips = models.DecimalField("Deslizamiento (pips)", max_digits=8, decimal_places=2, default=0)
+    commission_usd = models.DecimalField("USD por lote", max_digits=12, decimal_places=4, default=0)
+    capacity_usd = models.DecimalField("Tope por orden (USD)", max_digits=18, decimal_places=2)
+    min_lots = models.DecimalField("Mín. lotes", max_digits=14, decimal_places=6, default=Decimal("0.01"))
+    step_lots = models.DecimalField("Paso", max_digits=14, decimal_places=6, default=Decimal("0.01"))
+    max_lots = models.DecimalField("Máx. lotes", max_digits=14, decimal_places=6)
+
+    class Meta:
+        verbose_name = "condición DEMO de liquidez"
+        verbose_name_plural = "Condiciones por instrumento · solo simulación DEMO"
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "symbol"], name="lp_rule_provider_symbol"),
+            models.CheckConstraint(
+                condition=models.Q(spread_pips__gte=0, slippage_pips__gte=0, commission_usd__gte=0,
+                                   capacity_usd__gt=0, min_lots__gt=0, step_lots__gt=0,
+                                   max_lots__gte=models.F("min_lots")),
+                name="lp_rule_valid_limits",
+            ),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from market_data.symbol_specs import normalize_symbol
+        from .demo_terms import DEMO_SYMBOLS
+        self.symbol = normalize_symbol(self.symbol.strip()) if self.symbol else ""
+        if self.symbol not in DEMO_SYMBOLS:
+            raise ValidationError({"symbol": "Selecciona un instrumento admitido."})
+
+    def __str__(self):
+        return self.symbol
+
+
 class LiquidityDecision(models.Model):
     """
     BOOK-05a — Liquidity Engine Foundation.

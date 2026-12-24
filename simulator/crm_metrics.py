@@ -192,7 +192,9 @@ def build_metrics(*, period='month', source='all', ib='', account_scope='real', 
     unclassified = accounts.count() - sum(counts.values())
     breakdown = dict(ledger.values('revenue_type').annotate(total=Sum('amount')).values_list('revenue_type', 'total')) if account_scope == 'real' else {}
     lots = LotExecutionEvent.objects.filter(account_id__in=account_ids, created_at__lte=now).aggregate(total=Sum('qty'))['total']
-    return {'period': period, 'source': source, 'ib': str(ib), 'account_scope': account_scope,
+    from .ops_book_flow import report_liquidity
+    return {'liquidity': report_liquidity(account_ids, now),
+            'period': period, 'source': source, 'ib': str(ib), 'account_scope': account_scope,
             'periods': PERIODS, 'source_options': SOURCES, 'scopes': SCOPES,
             'ib_options': referrals, 'now': now, 'start': start, 'totals': totals,
             'funnel': funnel, 'alerts': alerts, 'sources': sources, 'cohorts': cohorts,
