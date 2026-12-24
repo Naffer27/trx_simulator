@@ -5255,3 +5255,7 @@ class PammSuccessFee(models.Model):
     def percent_for(version):
         # All pre-versioning subscriptions agreed to the original 20% tariff.
         return version.percent if version is not None else Decimal("20.00")
+
+
+# Proposed overnight terms are isolated from position and ledger writes.
+from .swap_models import SwapRule  # noqa: E402,F401

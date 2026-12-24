@@ -1,0 +1,9 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+<li><a href="{% url 'admin:simulator_swaprule_preview' %}">Simular cortes</a></li>
+{{ block.super }}
+{% endblock %}
+{% block content %}
+<p><strong>Solo simulación.</strong> Una tarifa por instrumento, tipo de cuenta, producto y fecha de inicio. Las versiones se conservan. No se modifican saldos ni se ejecutan cobros.</p>
+{{ block.super }}
+{% endblock %}

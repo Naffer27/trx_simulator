@@ -1,0 +1,50 @@
+{% extends "admin/base_site.html" %}
+{% load tz %}
+{% block extrastyle %}{{ block.super }}
+<style>
+.swap{max-width:1100px}
+.swap .notice{padding:14px 18px;background:var(--darkened-bg);border-left:4px solid #e5b414;line-height:1.55}
+.swap .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:16px}
+.swap .field{display:flex;flex-direction:column;gap:6px}
+.swap label{font-weight:600}
+.swap input:not([type=submit]),.swap select{width:100%;box-sizing:border-box;min-height:38px}
+.swap .actions{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:20px 0}
+.swap .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+.swap .totals div{background:var(--darkened-bg);padding:16px;border-radius:6px}
+.swap .totals strong{display:block;font-size:20px;margin-top:6px}
+.swap .scroll{overflow:auto}.swap table{width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.swap th,.swap td{padding:10px;text-align:right}.swap th:first-child,.swap td:first-child{text-align:left}
+</style>
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › <a href="{% url 'admin:simulator_swaprule_changelist' %}">Swaps</a> › Simulación</div>
+{% endblock %}
+{% block content %}
+<div class="swap">
+<p class="notice"><strong>Solo simulación en USD.</strong> Usa una posición ficticia con volumen y nominal constantes. No se leen cuentas ni se contabilizan cargos. El saldo simulado solo incluye el efecto del swap.</p>
+<p>Elige hasta 31 días. La fecha corresponde al calendario local de cada tarifa. Se incluye la posición si abrió antes del corte y seguía abierta al pasar el corte. Se usa la tarifa del producto o, si aún no tiene una, la general de su tipo.</p>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}
+<div class="grid">
+{% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+</div>
+<div class="actions"><input type="submit" value="Calcular sin cobrar" class="default">
+<a href="{% url 'admin:simulator_swaprule_changelist' %}">Ver tarifas</a></div>
+</form>
+{% if result %}
+{% if result.ready %}
+<div class="totals"><div>Saldo inicial · USD<strong>{{ result.initial|floatformat:2 }}</strong></div>
+<div>Swap neto · USD<strong>{{ result.total|floatformat:2 }}</strong></div>
+<div>Saldo simulado · USD<strong>{{ result.final|floatformat:2 }}</strong></div></div>
+{% else %}<p class="notice"><strong>Simulación incompleta.</strong> El cálculo se detuvo en la primera fecha pendiente. Resuelve el motivo indicado antes de obtener el total.</p>{% endif %}
+<div class="scroll"><table>
+<thead><tr><th>Fecha local</th><th>Corte UTC</th><th>Tarifa</th><th>Tasa</th><th>Factor</th><th>Estado</th><th>Swap USD</th><th>Saldo USD</th></tr></thead>
+<tbody>{% for r in result.rows %}
+<tr><td>{{ r.day|date:"Y-m-d" }}</td><td>{{ r.utc|utc|date:"Y-m-d H:i"|default:"-" }}</td>
+<td>{% if r.rule %}<a href="{% url 'admin:simulator_swaprule_change' r.rule.pk %}">#{{ r.rule.pk }} · {{ r.rule.get_basis_display }}</a>{% else %}-{% endif %}</td>
+<td>{{ r.rate|default_if_none:"-" }}</td><td>{{ r.factor|default_if_none:"-" }}</td><td>{{ r.status }}</td>
+<td>{{ r.delta|floatformat:2|default:"-" }}</td><td>{{ r.balance|floatformat:2|default:"-" }}</td></tr>
+{% endfor %}</tbody></table></div>
+<p>El signo negativo representa un cargo y el positivo, un abono. Cada corte se redondea sobre el saldo resultante.</p>
+{% endif %}
+</div>
+{% endblock %}

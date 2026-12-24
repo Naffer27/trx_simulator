@@ -5669,6 +5669,7 @@ class FundedConfigAdmin(admin.ModelAdmin):
 # KYC
 # ─────────────────────────────────────────────
 
+from . import swap_admin  # noqa: F401
 from . import aml_admin  # noqa: F401
 from . import residence_admin  # noqa: F401  Register the separate residence review.
 
@@ -6563,6 +6564,7 @@ class MoneyBrokerAdminSite(admin.AdminSite):
             "dealingdeskdecision",
             "brokerauditevent",
             "brokerspreadconfig",
+            "swaprule",
             "instrument",
         ]),
         ("TREASURY", "treasury", [
