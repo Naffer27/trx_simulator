@@ -1208,6 +1208,16 @@ class AccountProduct(models.Model):
         none is assumed."""
         super().clean()
         errors = {}
+        if self.product_type == self.TYPE_DEMO:
+            if self.max_leverage is not None and self.max_leverage < 1:
+                errors["max_leverage"] = "El apalancamiento debe ser positivo."
+            if self.margin_call_level is not None and self.margin_call_level <= 0:
+                errors["margin_call_level"] = "El aviso de margen debe ser positivo."
+            if self.stopout_level is not None and (
+                self.stopout_level <= 0 or
+                (self.margin_call_level is not None and self.stopout_level >= self.margin_call_level)
+            ):
+                errors["stopout_level"] = "El cierre debe ser positivo e inferior al aviso de margen."
         if self.max_margin_per_trade_pct is not None and self.max_margin_per_trade_pct <= 0:
             errors["max_margin_per_trade_pct"] = "Debe ser mayor a 0."
         if self.max_total_margin_pct is not None and self.max_total_margin_pct <= 0:

@@ -792,17 +792,24 @@ class TradingAccountAdmin(admin.ModelAdmin):
                     positions = list(qs)
                     account_currency = getattr(locked_account or account, "currency", "USD") or "USD"
 
-                    for pos in positions:
+                    from . import margin_policy
+                    from .pnl_engine import position_pnl_float
+                    practice = locked_account is not None and margin_policy.enabled(locked_account.account_type)
+
+                    def closing_terms(pos):
                         exit_px = px if px is not None else float(pos.avg_price)
-                        # MARGIN-02 — was missing BOTH contract_size and
-                        # currency conversion; delegates to pnl_engine now,
-                        # same as every other real close path.
-                        from .pnl_engine import position_pnl_float
                         pnl = position_pnl_float(
                             pos.side, float(pos.avg_price), exit_px, float(pos.qty), pos.symbol,
                             account_currency=account_currency,
                             contract_size=crypto_terms.contract(pos),
                         )
+                        fee = crypto_terms.close_fee(pos, pos.qty, exit_px)
+                        return exit_px, float(margin_policy.cents(pnl)) if practice else pnl, fee
+
+                    settlements = ((pos, *closing_terms(pos)) for pos in positions)
+                    if practice:
+                        settlements = sorted(settlements, key=lambda x: (x[3] - margin_policy.cents(x[2]), x[0].pk))
+                    for pos, exit_px, pnl, fee in settlements:
                         force_close_trade = Trade.objects.create(
                             account=locked_account or account, symbol=pos.symbol,
                             execution_terms=pos.execution_terms,
@@ -819,14 +826,20 @@ class TradingAccountAdmin(admin.ModelAdmin):
                             routing_decision=pos.routing_decision,
                         )
                         running_balance += pnl
+                        if practice:
+                            running_balance = float(margin_policy.cents(running_balance))
                         LedgerEntry.objects.create(
                             account=locked_account or account, event_type=LedgerEntry.EV_REALIZED,
                             amount=Decimal(str(pnl)), balance_after=Decimal(str(running_balance)),
                             meta={"reason": "admin_force_close", "symbol": pos.symbol},
                         )
-                        fee = crypto_terms.close_fee(pos, pos.qty, exit_px)
                         running_balance -= float(fee)
+                        if practice:
+                            running_balance = float(margin_policy.cents(running_balance))
                         crypto_terms.record_close_fee(account.id, force_close_trade, fee, Decimal(str(running_balance)))
+                        if practice and running_balance < 0:
+                            margin_policy.protect(locked_account, force_close_trade, Decimal(str(running_balance)))
+                            running_balance = 0.0
                         # BOOK-02 — broker's B-Book counterparty result for
                         # this same Trade, same transaction. This writes
                         # exactly one canonical FINANCIAL audit event

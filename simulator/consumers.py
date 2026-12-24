@@ -17,6 +17,7 @@ from .models import TradingAccount, Position, Trade, LedgerEntry, BrokerLedger, 
 from .spread_engine import broker_price, calculate_spread_revenue, opening_spread_revenue, _get_config as _get_spread_config
 from .observability import security_log
 from . import crypto_runtime as crypto_terms
+from . import margin_policy
 from . import pricing_context as pricing_ctx
 from . import dynamic_spread
 from . import pnl_engine
@@ -1679,7 +1680,10 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 "status": "Suspendido",
                 "reason": event.get("reason"),
             })
-        elif event.get("reason") == "daemon_margin_call" and not self._positions:
+        elif not self._positions and (
+            event.get("reason") == "daemon_margin_call" or
+            (event.get("reason") == "daemon_stopout" and margin_policy.enabled(self.account.get("account_type")))
+        ):
             # FIX-03 — the condition still matches the daemon's own reason
             # string ("daemon_margin_call", set in tasks.py — out of this
             # block's authorized scope, unchanged); only the OUTGOING
@@ -3904,6 +3908,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     "unreachable with current account currencies/enabled symbols.",
                     p["symbol"], account_currency, error_code,
                 )
+                if margin_policy.enabled(self.account.get("account_type")):
+                    raise ConversionUnavailable("Incomplete practice margin")
                 continue
             total += margin
         return total
@@ -4070,14 +4076,22 @@ class TradingConsumer(AsyncWebsocketConsumer):
         elif self.account.get("status") == "Activo" and self._positions:
             _acct_type = self.account.get("account_type", "CHALLENGE")
             from .risk_engine import check_equity_stopout
-            if check_equity_stopout(
-                equity=self.account["equity"],
-                peak_balance=self.account["peak_balance"],
-                tier=self.account.get("tier", "10K"),
-                account_type=_acct_type,
-                margin_used=self.account.get("margin_used", 0.0),
-                stopout_level=self.account.get("stopout_level", 70.0),
-            ):
+            practice = margin_policy.enabled(_acct_type)
+            if practice:
+                stop = margin_policy.below(
+                    self.account["equity"], margin,
+                    margin_policy.threshold(self.account.get("stopout_level")),
+                )
+            else:
+                stop = check_equity_stopout(
+                    equity=self.account["equity"],
+                    peak_balance=self.account["peak_balance"],
+                    tier=self.account.get("tier", "10K"),
+                    account_type=_acct_type,
+                    margin_used=self.account.get("margin_used", 0.0),
+                    stopout_level=self.account.get("stopout_level", 70.0),
+                )
+            if stop:
                 from .models import MARGIN_ENGINE_TYPES
                 if _acct_type in MARGIN_ENGINE_TYPES:
                     await self._do_retail_liquidation()
@@ -4103,6 +4117,16 @@ class TradingConsumer(AsyncWebsocketConsumer):
         # cannot be reused here; re-derive account_type fresh instead.
         from .models import MARGIN_ENGINE_TYPES
         _account_type_for_margin = self.account.get("account_type", "CHALLENGE")
+        notice = None
+        if margin_policy.enabled(_account_type_for_margin):
+            limit = float(self.account.get("margin_call_level") or 100.0)
+            active = self.account.get("status") == "Activo" and margin_policy.below(
+                equity_val, margin_used, limit,
+            )
+            if active and not getattr(self, "_margin_call_active", False):
+                notice = f"Margin Call · {margin_level:.2f}% < {limit:g}%"
+                await self.send_json({"type": "info", "message": notice})
+            self._margin_call_active = active
         if _account_type_for_margin in MARGIN_ENGINE_TYPES:
             from .risk_engine import compute_margin_state
             _ms = compute_margin_state(
@@ -4128,6 +4152,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             "upnl": self.account["pnl_unreal"],
             "margin_used": margin_used,
             "free_margin": free_margin,
+            **({"margin_notice": notice} if notice else {}),
             "used_margin_pct": used_margin_pct,
             "maintenance_margin": maintenance_margin,
             "liquidation_distance": liquidation_distance,
@@ -4331,15 +4356,27 @@ class TradingConsumer(AsyncWebsocketConsumer):
         accum_floating_closed = 0.0
         saw_stale_close = False
 
-        for p in list(self._positions):
-            sym  = p["symbol"]
-            dec  = step_decimals_for(sym)[1]
-            # O.6c-1s — same price-authority fail-safe as _do_stopout()
-            # above: self._feed_close_price() (FeedManager global), never
-            # close_price()/self._bid_state — see O.6c-1r. No fresh price
-            # -> refuse to liquidate this position (never a fictitious
-            # price/loss); it stays open via failed_positions.
-            _raw_cpx = self._feed_close_price(sym, p["side"])
+        practice = margin_policy.enabled(self.account.get("account_type"))
+        liquidation = list(self._positions)
+        quotes = {}
+        if practice:
+            for pos in liquidation:
+                px = self._feed_close_price(pos["symbol"], pos["side"])
+                if px is None or not margin_policy.valid_quote(px, px):
+                    await self._send_account_valuation_pending()
+                    return
+                quotes[pos["id"]] = px
+
+            def net(pos):
+                px = quotes[pos["id"]]
+                return (margin_policy.cents(self._realized_pnl_for(pos, px))
+                        - crypto_terms.close_fee(pos, pos["qty"], px))
+
+            liquidation.sort(key=lambda p: (-net(p), p["id"]))
+        for p in liquidation:
+            sym = p["symbol"]
+            dec = step_decimals_for(sym)[1]
+            _raw_cpx = quotes[p["id"]] if practice else self._feed_close_price(sym, p["side"])
             if _raw_cpx is None:
                 log.warning("[stopout] SKIPPED pos %s sym=%s — no fresh FeedManager price "
                             "(fail-safe, no synthetic fallback)", p["id"], sym)
@@ -4351,7 +4388,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             fp_p = self._unrealized_pnl_for(p, cpx)
             remaining_floating = total_floating_snapshot - accum_floating_closed - fp_p
             new_equity = round(new_balance + remaining_floating, 2)
-            pricing_context_close = self._capture_pricing_context(sym, profile=pricing_ctx.PROFILE_WS_MARGIN_CALL)
+            pricing_context_close = self._capture_pricing_context(sym, profile=pricing_ctx.PROFILE_WS_STOPOUT if practice else pricing_ctx.PROFILE_WS_MARGIN_CALL)
             try:
                 result = await self._db_close_position_atomic(
                     p, cpx, "stopout", realized, new_balance, new_equity,
@@ -6127,6 +6164,9 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _ne = new_equity  if isinstance(new_equity,  Decimal) else Decimal(str(new_equity))
             _remaining_floating = _ne - _nb
 
+            _practice = _acct_row is not None and margin_policy.enabled(_acct_row.account_type)
+            if _practice:
+                realized_pnl = float(margin_policy.cents(realized_pnl))
             _fresh_balance_after = (
                 _acct_row.balance + Decimal(str(realized_pnl)) - _closing_fee if _acct_row is not None else _nb - _closing_fee
             )
@@ -6139,6 +6179,7 @@ class TradingConsumer(AsyncWebsocketConsumer):
             _safe_balance = max(_fresh_balance_after, _ZERO)
             _safe_equity  = max(_safe_balance + _remaining_floating, _ZERO)
             _shortfall    = abs(min(_fresh_balance_after, _ZERO))
+            _journal_balance = _fresh_balance_after if _practice else _safe_balance
             if _shortfall > _ZERO:
                 log.critical(
                     "[db_close] NEGATIVE BALANCE PREVENTED: account=%s realized=%.4f "
@@ -6188,12 +6229,12 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 account_id=self._db_account_id,
                 event_type=LedgerEntry.EV_REALIZED,
                 amount=Decimal(str(realized_pnl)),
-                balance_after=_safe_balance + _closing_fee,
+                balance_after=_journal_balance + _closing_fee,
                 meta={"symbol": pos_mem["symbol"], "side": pos_mem["side"],
                       "reason": reason, "trade_id": trade.id},
             )
 
-            crypto_terms.record_close_fee(trade.account_id, trade, _closing_fee, _safe_balance)
+            crypto_terms.record_close_fee(trade.account_id, trade, _closing_fee, _journal_balance)
 
             # BOOK-02 — broker's B-Book counterparty result for this same
             # Trade, same transaction. See simulator/broker_ledger.py.
@@ -6333,7 +6374,9 @@ class TradingConsumer(AsyncWebsocketConsumer):
                         trade.id, _liquidity_ledger_audit_exc, exc_info=True,
                     )
 
-            if _shortfall > _ZERO:
+            if _practice and _shortfall > _ZERO:
+                margin_policy.protect(_acct_row, trade, _fresh_balance_after)
+            elif _shortfall > _ZERO:
                 LedgerEntry.objects.create(
                     account_id    = self._db_account_id,
                     event_type    = LedgerEntry.EV_ADJUST,

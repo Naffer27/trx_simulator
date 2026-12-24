@@ -8,6 +8,7 @@ Layers:
   Phase 2A execution daemon (scan_positions) — added in Step 3, writes Trades/Ledger.
 """
 from . import crypto_runtime as crypto_terms
+from . import margin_policy
 import logging
 from celery import shared_task
 from django.conf import settings
@@ -680,6 +681,9 @@ def _close_position_sync(
         _ne = new_equity  if isinstance(new_equity,  Decimal) else Decimal(str(new_equity))
         _remaining_floating = _ne - _nb
 
+        _practice = _acct_row is not None and margin_policy.enabled(_acct_row.account_type)
+        if _practice:
+            realized_pnl = float(margin_policy.cents(realized_pnl))
         _fresh_balance_after = (
             _acct_row.balance + Decimal(str(realized_pnl)) - _closing_fee if _acct_row is not None else _nb - _closing_fee
         )
@@ -692,6 +696,7 @@ def _close_position_sync(
         _safe_balance = max(_fresh_balance_after, _ZERO)
         _safe_equity  = max(_safe_balance + _remaining_floating, _ZERO)
         _shortfall    = abs(min(_fresh_balance_after, _ZERO))
+        _journal_balance = _fresh_balance_after if _practice else _safe_balance
         if _shortfall > _ZERO:
             logger.critical(
                 "[close_sync] NEGATIVE BALANCE PREVENTED: account=%s realized=%.4f "
@@ -736,12 +741,12 @@ def _close_position_sync(
             account_id    = account_id,
             event_type    = LedgerEntry.EV_REALIZED,
             amount        = Decimal(str(realized_pnl)),
-            balance_after = _safe_balance + _closing_fee,
+            balance_after = _journal_balance + _closing_fee,
             meta          = {"symbol": pos_mem["symbol"], "side": pos_mem["side"],
                              "reason": reason, "trade_id": trade.id},
         )
 
-        crypto_terms.record_close_fee(trade.account_id, trade, _closing_fee, _safe_balance)
+        crypto_terms.record_close_fee(trade.account_id, trade, _closing_fee, _journal_balance)
 
         # BOOK-02 — broker's B-Book counterparty result for this same
         # Trade, same transaction. See simulator/broker_ledger.py.
@@ -881,7 +886,9 @@ def _close_position_sync(
                     trade.id, _liquidity_ledger_audit_exc, exc_info=True,
                 )
 
-        if _shortfall > _ZERO:
+        if _practice and _shortfall > _ZERO:
+            margin_policy.protect(_acct_row, trade, _fresh_balance_after)
+        elif _shortfall > _ZERO:
             LedgerEntry.objects.create(
                 account_id    = account_id,
                 event_type    = LedgerEntry.EV_ADJUST,
@@ -1045,6 +1052,9 @@ def _compute_offline_equity_margin(pos_list: list, prices: dict, account) -> tup
             contract_size=crypto_terms.contract(pos),
         )
         if pos_margin is None:
+            if margin_policy.enabled(account.account_type):
+                from .fx_conversion import ConversionUnavailable
+                raise ConversionUnavailable("Incomplete practice margin")
             # Unreachable today (every enabled symbol is Case A or B) —
             # same established precedent as position_pnl_float() just
             # above: log loudly, never fabricate a number. Contributing
@@ -1119,6 +1129,13 @@ def _daemon_close_all(
     account_currency      = getattr(account, "currency", "USD") or "USD"
     accum_floating_closed = 0.0
     close_records: list   = []
+    if margin_policy.enabled(account.account_type) and len(pos_list) > 1:
+        # Apply gains before losses to avoid protecting a transient deficit.
+        def net(pos):
+            px = prices[pos.symbol][0 if pos.side == "BUY" else 1]
+            fee = crypto_terms.close_fee(pos, pos.qty, px)
+            return margin_policy.cents(pos_fp_map[pos.id]) - fee
+        pos_list = sorted(pos_list, key=lambda p: (-net(p), p.pk))
 
     for pos in pos_list:
         spec       = get_spec(pos.symbol)
@@ -1170,6 +1187,8 @@ def _daemon_close_all(
             logger.error("[daemon/%s] close failed pos=%s: %s", reason, pos.id, exc, exc_info=True)
             continue
 
+        if margin_policy.enabled(account.account_type) and result.get("ok") is False:
+            continue
         if result.get("already_closed"):
             logger.info("[daemon/%s] pos %s already closed (race), skipping", reason, pos.id)
             continue
@@ -1236,6 +1255,7 @@ def scan_positions_task(self) -> dict:
             "account__id", "account__balance", "account__equity",
             "account__peak_balance", "account__leverage", "account__tier",
             "account__account_type", "account__netting_mode", "account__status",
+            "account__stopout_level_snapshot", "account__currency", "execution_terms",
         )
         .order_by("account_id", "id")
     )
@@ -1259,6 +1279,8 @@ def scan_positions_task(self) -> dict:
         for sym in symbols:
             bid, ask = _read_cached_price(sym)
             if bid is not None and ask is not None:
+                if margin_policy.enabled(pos_list[0].account.account_type) and not margin_policy.valid_quote(bid, ask):
+                    continue
                 prices[sym] = (bid, ask)
 
         account         = pos_list[0].account
@@ -1269,14 +1291,29 @@ def scan_positions_task(self) -> dict:
 
         if all_prices_available:
             from .models import MARGIN_ENGINE_TYPES as _MARGIN_ENGINE_TYPES
-            equity, margin_used, total_floating, pos_fp_map = _compute_offline_equity_margin(
-                pos_list, prices, account
-            )
+            from .fx_conversion import ConversionUnavailable
+            practice = margin_policy.enabled(account.account_type)
+            try:
+                equity, margin_used, total_floating, pos_fp_map = _compute_offline_equity_margin(
+                    pos_list, prices, account
+                )
+            except ConversionUnavailable:
+                if not practice:
+                    raise
+                logger.warning("[daemon] skipped incomplete practice valuation")
+                skipped_stale += len(pos_list)
+                continue
             is_retail         = account.account_type in _MARGIN_ENGINE_TYPES
             stopout_triggered = False
             liq_triggered     = False
 
-            if is_retail:
+            if practice:
+                equity = round(float(account.balance) + round(total_floating, 2), 2)
+                liq_triggered = margin_policy.below(
+                    equity, round(margin_used, 2),
+                    margin_policy.threshold(account.stopout_level_snapshot),
+                )
+            elif is_retail:
                 if margin_used > 0 and (equity / margin_used * 100.0) < 50.0:
                     liq_triggered = True
             else:
@@ -1290,7 +1327,7 @@ def scan_positions_task(self) -> dict:
                 )
 
             if stopout_triggered or liq_triggered:
-                reason_all = "daemon_stopout" if stopout_triggered else "daemon_margin_call"
+                reason_all = "daemon_stopout" if (stopout_triggered or practice) else "daemon_margin_call"
                 logger.warning(
                     "[daemon/%s] triggered: acc=%s equity=%.2f margin_used=%.2f type=%s",
                     reason_all, account_id, equity, margin_used, account.account_type,
@@ -1449,6 +1486,8 @@ def scan_positions_task(self) -> dict:
                 logger.error("[daemon] close failed pos=%s: %s", pos.id, exc, exc_info=True)
                 continue
 
+            if margin_policy.enabled(account.account_type) and result.get("ok") is False:
+                continue
             if result.get("already_closed"):
                 logger.info("[daemon] pos %s already closed (race), skipping", pos.id)
                 continue
