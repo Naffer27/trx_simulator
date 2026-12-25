@@ -131,13 +131,13 @@
       <a href="?window=30d&amp;account_scope={{ account_scope }}" class="win-tab {% if window == '30d' %}active{% endif %}">30d</a>
     </div>
     <div class="ba-nav-links">
-      <a href="{% url 'admin:brokerrevsnap_control' %}"
+      <a href="{% url 'admin:brokerrevsnap_control' %}?account_scope={{ account_scope }}"
          class="ba-btn"
          style="background:rgba(0,212,255,.12);color:#00d4ff;border-color:rgba(0,212,255,.35);">
         ⬡ Control Center
       </a>
       <a href="{{ revenue_url }}"    class="ba-btn ba-btn-ghost">Revenue Ledger</a>
-      <a href="{{ exposure_url }}"   class="ba-btn ba-btn-ghost">Exposure Desk</a>
+      {% include "admin/risk_links.html" with link_class="ba-btn ba-btn-ghost" %}
       <a href="{{ changelist_url }}" class="ba-btn ba-btn-ghost">← Snapshots</a>
     </div>
   </div>
@@ -196,17 +196,17 @@
   </div>
   <div class="ba-op">
     <div class="op-label">Net Exposure</div>
-    <div class="op-val" style="color:{% if ops.net_exposure > 5000 %}var(--bear){% elif ops.net_exposure > 2000 %}var(--warn){% else %}var(--bull){% endif %};">
-      ${{ ops.net_exposure|floatformat:0 }}
+    <div class="op-val" style="color:var(--{{ ops.net_color }});">
+      {% if unpriced_position_count %}Sin valorar{% else %}${{ ops.net_exposure|floatformat:0 }}{% endif %}
     </div>
   </div>
   <div class="ba-op">
     <div class="op-label">Gross Long</div>
-    <div class="op-val" style="color:var(--bull);">${{ ops.gross_long|floatformat:0 }}</div>
+    <div class="op-val" style="color:{% if unpriced_position_count %}var(--warn){% else %}var(--bull){% endif %};">{% if unpriced_position_count %}Sin valorar{% else %}${{ ops.gross_long|floatformat:0 }}{% endif %}</div>
   </div>
   <div class="ba-op">
     <div class="op-label">Gross Short</div>
-    <div class="op-val" style="color:var(--bear);">${{ ops.gross_short|floatformat:0 }}</div>
+    <div class="op-val" style="color:{% if unpriced_position_count %}var(--warn){% else %}var(--bear){% endif %};">{% if unpriced_position_count %}Sin valorar{% else %}${{ ops.gross_short|floatformat:0 }}{% endif %}</div>
   </div>
 </div>
 
@@ -430,8 +430,11 @@
         <td style="text-align:right" class="val">
           {% if row.revenue_30d > 0 %}${{ row.revenue_30d|floatformat:2 }}{% else %}<span class="cnt">—</span>{% endif %}
         </td>
+        {% if unpriced_position_count %}
+        <td colspan="4" style="text-align:center;color:var(--warn)">Valoración incompleta</td>
+        {% else %}
         <td style="text-align:right">
-          <span style="color:{% if row.net_usd < 0 %}var(--bear){% elif row.net_usd > 0 %}var(--bull){% else %}var(--muted){% endif %};font-weight:700;">
+          <span style="color:{% if row.net_usd > 10000 or row.net_usd < -10000 %}var(--bear){% elif row.net_usd > 5000 or row.net_usd < -5000 %}var(--warn){% else %}var(--muted){% endif %};font-weight:700;">
             {% if row.net_usd != 0 %}${{ row.net_usd|floatformat:0 }}{% else %}—{% endif %}
           </span>
         </td>
@@ -458,6 +461,7 @@
             <span class="cnt">—</span>
           {% endif %}
         </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>

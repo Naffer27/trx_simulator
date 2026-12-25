@@ -115,6 +115,8 @@
 <div class="messagelist"><li class="{{ m.tags }}">{{ m }}</li></div>
 {% endfor %}{% endif %}
 
+<p id="risk-watch" role="status">Actualización cada 10 s</p>
+<div id="risk-live" data-scope="{{ data.risk_scope }}">
 {# ── HEADER ── #}
 <div class="da-header">
   <div>
@@ -156,7 +158,7 @@
   {% endfor %}
 </div>
 {% endif %}
-{% if not data.risk_flags %}
+{% if not data.risk_flags and not data.unpriced %}
 <div style="background:rgba(39,174,96,.08);border:1px solid rgba(39,174,96,.2);border-radius:8px;
   padding:10px 14px;margin-bottom:14px;font-size:.75rem;color:#27ae60;">
   ✓ Sin alertas de riesgo detectadas
@@ -168,19 +170,19 @@
 
   <div class="da-metric c-gold">
     <div class="dm-label">Net Exposure</div>
-    <div class="dm-val {% if data.net_exposure_usd >= 0 %}pos{% else %}neg{% endif %}">${{ data.net_exposure_usd|floatformat:2 }}</div>
-    <div class="dm-sub">Long ${{ data.total_long_usd|floatformat:2 }} · Short ${{ data.total_short_usd|floatformat:2 }}</div>
+    <div class="dm-val" style="color:{% if data.unpriced %}var(--warn){% elif data.net_exposure_usd > 10000 or data.net_exposure_usd < -10000 %}var(--bear){% elif data.net_exposure_usd > 5000 or data.net_exposure_usd < -5000 %}var(--warn){% else %}var(--bull){% endif %}">{% if data.unpriced %}Sin valorar{% else %}${{ data.net_exposure_usd|floatformat:2 }}{% endif %}</div>
+    <div class="dm-sub">{% if data.unpriced %}Solo posiciones valoradas · {% endif %}Long ${{ data.total_long_usd|floatformat:2 }} · Short ${{ data.total_short_usd|floatformat:2 }}</div>
   </div>
 
   <div class="da-metric {% if data.total_unrealized_pnl >= 0 %}c-bull{% else %}c-bear{% endif %}">
     <div class="dm-label">Unrealized PnL (traders)</div>
-    <div class="dm-val {% if data.total_unrealized_pnl >= 0 %}pos{% else %}neg{% endif %}">${{ data.total_unrealized_pnl|floatformat:2 }}</div>
+    <div class="dm-val {% if data.unpriced %}warn{% elif data.total_unrealized_pnl >= 0 %}pos{% else %}neg{% endif %}">{% if data.unpriced %}Sin valorar{% else %}${{ data.total_unrealized_pnl|floatformat:2 }}{% endif %}</div>
     <div class="dm-sub">Realizado hoy: ${{ data.total_realized_pnl_today|floatformat:2 }}</div>
   </div>
 
   <div class="da-metric {% if data.broker_pnl_unrealized >= 0 %}c-bull{% else %}c-bear{% endif %}">
     <div class="dm-label">Broker PnL (simulado)</div>
-    <div class="dm-val {% if data.broker_pnl_unrealized >= 0 %}pos{% else %}neg{% endif %}">${{ data.broker_pnl_unrealized|floatformat:2 }}</div>
+    <div class="dm-val {% if data.unpriced %}warn{% elif data.broker_pnl_unrealized >= 0 %}pos{% else %}neg{% endif %}">{% if data.unpriced %}Sin valorar{% else %}${{ data.broker_pnl_unrealized|floatformat:2 }}{% endif %}</div>
     <div class="dm-sub">Realizado hoy: ${{ data.broker_pnl_today|floatformat:2 }}</div>
   </div>
 
@@ -192,14 +194,14 @@
 
   <div class="da-metric c-muted">
     <div class="dm-label">Exposición Internalizada</div>
-    <div class="dm-val" style="color:var(--info)">${{ data.internal_exposure_usd|floatformat:2 }}</div>
+    <div class="dm-val" style="color:var(--info)">{% if data.unpriced %}Sin valorar{% else %}${{ data.internal_exposure_usd|floatformat:2 }}{% endif %}</div>
     <div class="dm-sub">INTERNAL + ELITE → broker es contra-parte</div>
   </div>
 
   <div class="da-metric {% if data.hedge_candidate_usd > 0 %}c-bear{% else %}c-muted{% endif %}">
     <div class="dm-label">Hedge Candidate Exposure</div>
     <div class="dm-val {% if data.hedge_candidate_usd > 0 %}neg{% endif %}">${{ data.hedge_candidate_usd|floatformat:2 }}</div>
-    <div class="dm-sub">REVIEW: ${{ data.review_exposure_usd|floatformat:2 }}</div>
+    <div class="dm-sub">REVIEW: {% if data.unpriced %}Sin valorar{% else %}${{ data.review_exposure_usd|floatformat:2 }}{% endif %}</div>
   </div>
 
 </div>
@@ -238,7 +240,7 @@
           <td class="mono" style="color:var(--muted)">${{ s.price|floatformat:4 }}</td>
           <td class="mono pos">${{ s.long_usd|floatformat:2 }}</td>
           <td class="mono neg">${{ s.short_usd|floatformat:2 }}</td>
-          <td class="mono {% if s.net_usd >= 0 %}pos{% else %}neg{% endif %}">${{ s.net_usd|floatformat:2 }}</td>
+          <td class="mono" style="color:{% if s.net_usd > 10000 or s.net_usd < -10000 %}var(--bear){% elif s.net_usd > 5000 or s.net_usd < -5000 %}var(--warn){% else %}var(--muted){% endif %}">${{ s.net_usd|floatformat:2 }}</td>
           <td class="mono {% if s.unrealized_pnl >= 0 %}pos{% else %}neg{% endif %}">${{ s.unrealized_pnl|floatformat:2 }}</td>
           <td style="color:var(--info);font-weight:700">{{ s.trader_count }}</td>
           <td>
@@ -253,7 +255,7 @@
           <td>
             {% if s.is_high_risk %}
               <span style="color:#ef5350;font-weight:800;font-size:.7rem;">⚠ HIGH</span>
-            {% elif s.is_one_sided %}
+            {% elif data.unpriced %}Parcial{% elif s.is_one_sided %}
               <span style="color:#e67e22;font-weight:700;font-size:.7rem;">△ ONE-SIDE</span>
             {% else %}
               <span style="color:#27ae60;font-size:.7rem;">✓</span>
@@ -262,7 +264,7 @@
         </tr>
         {% endfor %}
       {% else %}
-        <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;font-style:italic">Sin posiciones abiertas</td></tr>
+        <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;font-style:italic">{% if data.unpriced %}Sin posiciones valoradas{% else %}Sin posiciones abiertas{% endif %}</td></tr>
       {% endif %}
     </tbody>
   </table>
@@ -289,12 +291,12 @@
           <td style="color:var(--info);font-weight:700">{{ c.account_count }}</td>
           <td class="mono pos">${{ c.long_usd|floatformat:2 }}</td>
           <td class="mono neg">${{ c.short_usd|floatformat:2 }}</td>
-          <td class="mono {% if c.net_usd >= 0 %}pos{% else %}neg{% endif %}">${{ c.net_usd|floatformat:2 }}</td>
+          <td class="mono" style="color:{% if c.net_usd > 10000 or c.net_usd < -10000 %}var(--bear){% elif c.net_usd > 5000 or c.net_usd < -5000 %}var(--warn){% else %}var(--muted){% endif %}">${{ c.net_usd|floatformat:2 }}</td>
           <td class="mono {% if c.unrealized_pnl >= 0 %}pos{% else %}neg{% endif %}">${{ c.unrealized_pnl|floatformat:2 }}</td>
         </tr>
         {% endfor %}
       {% else %}
-        <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;font-style:italic">Sin posiciones abiertas</td></tr>
+        <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;font-style:italic">{% if data.unpriced %}Sin posiciones valoradas{% else %}Sin posiciones abiertas{% endif %}</td></tr>
       {% endif %}
     </tbody>
   </table>
@@ -310,9 +312,9 @@
       <span class="rt rt-internal">INTERNAL + ELITE</span>
     </div>
     <div class="da-card-body">
-      <div class="kv"><span class="kv-k">Exposición bruta</span><span class="kv-v" style="color:var(--info)">${{ data.internal_exposure_usd|floatformat:2 }}</span></div>
+      <div class="kv"><span class="kv-k">Exposición bruta</span><span class="kv-v" style="color:var(--info)">{% if data.unpriced %}Sin valorar{% else %}${{ data.internal_exposure_usd|floatformat:2 }}{% endif %}</span></div>
       <div class="kv"><span class="kv-k">Broker UPnL (sim)</span>
-        <span class="kv-v {% if data.broker_pnl_unrealized >= 0 %}pos{% else %}neg{% endif %}">${{ data.broker_pnl_unrealized|floatformat:2 }}</span></div>
+        <span class="kv-v {% if data.unpriced %}warn{% elif data.broker_pnl_unrealized >= 0 %}pos{% else %}neg{% endif %}">{% if data.unpriced %}Sin valorar{% else %}${{ data.broker_pnl_unrealized|floatformat:2 }}{% endif %}</span></div>
       <div class="kv"><span class="kv-k">Broker realizado hoy</span>
         <span class="kv-v {% if data.broker_pnl_today >= 0 %}pos{% else %}neg{% endif %}">${{ data.broker_pnl_today|floatformat:2 }}</span></div>
       <div style="margin-top:10px;font-size:.68rem;color:var(--muted);">
@@ -330,7 +332,7 @@
       <div class="kv"><span class="kv-k">Exposición bruta</span>
         <span class="kv-v {% if data.hedge_candidate_usd > 0 %}neg{% endif %}">${{ data.hedge_candidate_usd|floatformat:2 }}</span></div>
       <div class="kv"><span class="kv-k">En revisión</span>
-        <span class="kv-v warn">${{ data.review_exposure_usd|floatformat:2 }}</span></div>
+        <span class="kv-v warn">{% if data.unpriced %}Sin valorar{% else %}${{ data.review_exposure_usd|floatformat:2 }}{% endif %}</span></div>
       <div style="margin-top:10px;font-size:.68rem;color:var(--muted);">
         TOXIC + RISKY. Exposición peligrosa — candidata a hedge con LP cuando esté disponible.
       </div>
@@ -367,4 +369,6 @@
 </div>
 {% endif %}
 
+</div>
+{% include "simulator/risk_watch.html" with feed="desk" %}
 {% endblock %}

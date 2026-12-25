@@ -109,23 +109,45 @@ body,#content{background:var(--bg)!important;}
 /* ── spinner / error ─────────────────────── */
 .cc-error{color:var(--bear);font-size:.68rem;padding:4px 8px;
           border:1px solid rgba(239,83,80,.3);border-radius:3px;display:none;}
+#cc-values.is-old .kpi-val,#cc-values.is-old .pnl-value{color:var(--muted)!important}
+#cc-values.is-old .cc-table{opacity:.65}
+#scope-seen[hidden]{display:none}
+#scope-seen:disabled{color:var(--muted)}
 </style>
 
 <!-- ── Navigation ─────────────────────────────────────────── -->
 <div class="cc-nav">
   <span class="cc-title">⬡ Broker Control Center</span>
-  <span class="cc-badge live" id="cc-status">● LIVE</span>
-  <span class="cc-error" id="cc-error">Feed error</span>
+  <span class="cc-badge stale" id="cc-status">Cargando</span>
+  <span class="cc-error" id="cc-error" role="alert">Últimos datos recibidos · reintentando</span>
   <a href="{{ analytics_url }}"  class="cc-link">Analytics →</a>
   <a href="{{ revenue_url }}"    class="cc-link">Revenue →</a>
-  <a href="{{ exposure_url }}"   class="cc-link">Exposure →</a>
+  {% include "admin/risk_links.html" with link_class="cc-link" %}
   {% if is_superuser %}<a href="{{ shadow_exposure_url }}" class="cc-link">Shadow Exposure →</a>{% endif %}
   <a href="{{ changelist_url }}" class="cc-link">Snapshots</a>
   <span class="cc-ts" id="cc-ts">Connecting…</span>
 </div>
 
 <!-- ── Broker Health (RISK-03) ─────────────────────────────── -->
-<div class="cc-section">Broker Health</div>
+<div id="cc-values">
+<div class="tpanel" style="margin-bottom:14px;overflow-wrap:anywhere">
+  <div class="cc-section" style="margin-top:0">Avisos · {{ scope_label }} · Precios <span id="scope-coverage">—</span></div>
+  <div id="scope-text" role="alert" aria-atomic="true" style="white-space:pre-line;max-height:13em;overflow:auto">Consultando…</div>
+  <button type="button" hidden id="scope-seen" class="cc-link" style="margin-top:8px">Silenciar en esta pestaña</button>
+</div>
+<section id="reviews" hidden class="tpanel" style="margin-bottom:14px">
+  <div class="cc-section" style="margin-top:0">Seguimiento · GLOBAL · alertas registradas</div>
+  <p>Solo en el panel. Cerrar la revisión conserva el aviso y el riesgo activo.</p>
+  {% csrf_token %}
+  <div id="review-items"></div>
+  <p id="review-result" role="status"></p>
+  <button id="reviews-new" hidden type="button" class="cc-link">Más recientes</button>
+  <button id="reviews-old" hidden type="button" class="cc-link">Anteriores</button>
+  {% if perms.simulator.view_auditlog %}
+  <a class="cc-link" href="{% url 'admin:simulator_auditlog_changelist' %}?event_type__exact=risk.panel.review">Historial de revisiones</a>
+  {% endif %}
+</section>
+<div class="cc-section">Broker Health · GLOBAL · todas las categorías</div>
 <div class="kpi-grid">
   <div class="kpi c-bull" id="bh-status-kpi">
     <div class="kpi-lbl">Status</div>
@@ -154,7 +176,7 @@ body,#content{background:var(--bg)!important;}
   </div>
 </div>
 <div class="tpanel" id="bh-critical-panel" style="margin-bottom:12px;">
-  <div class="cc-section" style="margin-top:0;">Top Critical Alerts</div>
+  <div class="cc-section" style="margin-top:0;">Top Critical Alerts · GLOBAL</div>
   <table class="cc-table">
     <thead><tr><th>Severity</th><th>Category</th><th>Title</th></tr></thead>
     <tbody id="bh-critical-body">
@@ -165,7 +187,7 @@ body,#content{background:var(--bg)!important;}
 
 <!-- ── Broker Audit Trail (AUDIT-01) ───────────────────────── -->
 <div class="tpanel" id="audit-recent-panel" style="margin-bottom:12px;">
-  <div class="cc-section" style="margin-top:0;">Recent Broker Audit Events</div>
+  <div class="cc-section" style="margin-top:0;">Recent Broker Audit Events · GLOBAL</div>
   <table class="cc-table">
     <thead><tr><th>Time</th><th>Severity</th><th>Category</th><th>Event</th><th>Account</th><th>Symbol</th><th>Description</th></tr></thead>
     <tbody id="audit-recent-body">
@@ -215,7 +237,7 @@ body,#content{background:var(--bg)!important;}
 </div>
 
 <!-- ── KPI Row 2: Operations ──────────────────────────────── -->
-<div class="cc-section">Operations</div>
+<div class="cc-section">Operations · {{ scope_label }}</div>
 <div class="kpi-grid">
   <div class="kpi c-bull">
     <div class="kpi-lbl">Active Traders</div>
@@ -243,9 +265,9 @@ body,#content{background:var(--bg)!important;}
     <div class="kpi-sub">realized + unrealized</div>
   </div>
   <div class="kpi c-muted">
-    <div class="kpi-lbl">Snap Age</div>
+    <div class="kpi-lbl">Antigüedad</div>
     <div class="kpi-val" id="kpi-snap-age">—</div>
-    <div class="kpi-sub">seconds since snapshot</div>
+    <div class="kpi-sub">desde el cálculo</div>
   </div>
 </div>
 
@@ -382,13 +404,12 @@ body,#content{background:var(--bg)!important;}
 
 </div>
 
+</div>
 <!-- ── Live Polling JS ─────────────────────────────────────── -->
 <script>
 (function(){
   const DATA_URL    = "{{ data_url|escapejs }}";
   const POLL_MS     = 10000;
-  const STALE_S     = 600;   // show stale badge if snap > 10 min old
-
   // ── formatters ──────────────────────────────────────
   function fmtMoney(v){
     if(v==null||isNaN(v)) return "$—";
@@ -428,20 +449,6 @@ body,#content{background:var(--bg)!important;}
     document.getElementById("cc-ts").textContent =
       "Updated " + ts.toLocaleTimeString();
 
-    // Stale badge
-    const statusEl = document.getElementById("cc-status");
-    if(d.snap_age_s >= 0 && d.snap_age_s > STALE_S){
-      statusEl.textContent = "⚠ STALE";
-      statusEl.className = "cc-badge stale";
-    } else {
-      statusEl.textContent = "● LIVE";
-      statusEl.className = "cc-badge live";
-    }
-
-    // Snap age
-    document.getElementById("kpi-snap-age").textContent =
-      d.snap_age_s >= 0 ? d.snap_age_s+"s" : "—";
-
     // Growth %
     const g = d.revenue.growth_pct;
     const gEl = document.getElementById("kpi-growth");
@@ -451,8 +458,8 @@ body,#content{background:var(--bg)!important;}
     // Net exposure color
     const exp = d.ops.net_exposure_usd;
     const nExp = document.getElementById("kpi-net-exp");
-    nExp.textContent = fmtMoney(exp);
-    nExp.className = "kpi-val " + (exp>10000?"bear":exp>5000?"warn":"bull");
+    nExp.textContent = partial ? "Sin valorar" : fmtMoney(exp);
+    nExp.className = "kpi-val " + (partial ? "warn" : Math.abs(exp)>10000?"bear":Math.abs(exp)>5000?"warn":"bull");
     document.getElementById("kpi-gross-long").textContent  = fmtMoney(d.ops.gross_long);
     document.getElementById("kpi-gross-short").textContent = fmtMoney(d.ops.gross_short);
 
@@ -506,7 +513,7 @@ body,#content{background:var(--bg)!important;}
           <td style="color:var(--muted);width:20px">${i+1}</td>
           <td class="bar-cell">
             <div class="bar-fill" style="width:${pct}%"></div>
-            <span class="bar-text">${r.symbol}</span>
+            <span class="bar-text">${encode(r.symbol)}</span>
           </td>
           <td class="right gold">${fmtMoney(r.rev_24h)}</td>
         </tr>`;
@@ -525,7 +532,7 @@ body,#content{background:var(--bg)!important;}
           <td style="color:var(--muted);width:20px">${i+1}</td>
           <td class="bar-cell">
             <div class="bar-fill" style="width:${pct}%"></div>
-            <span class="bar-text">${r.account_number}</span>
+            <span class="bar-text">${encode(r.account_number)}</span>
           </td>
           <td class="right gold">${fmtMoney(r.rev_24h)}</td>
         </tr>`;
@@ -534,7 +541,14 @@ body,#content{background:var(--bg)!important;}
 
     // Dangerous exposure
     const expBody = document.getElementById("exp-body");
-    if(!d.dangerous_exposure.length){
+    if (partial) {
+      for (const key of ["kpi-gross-long","kpi-gross-short","kpi-unrealized","kpi-net-pnl","pnl-unrealized-risk","pnl-net"]) {
+        const el = document.getElementById(key);
+        el.textContent = "—";
+        el.classList.remove("bull","bear","gold");
+      }
+      expBody.innerHTML = '<tr><td colspan="5">Valoración incompleta · consulte Exposure</td></tr>';
+    } else if(!d.dangerous_exposure.length){
       expBody.innerHTML = '<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:10px;">No exposure data</td></tr>';
     } else {
       expBody.innerHTML = d.dangerous_exposure.map(e=>{
@@ -543,7 +557,7 @@ body,#content{background:var(--bg)!important;}
           : '<span style="color:var(--muted);font-size:.65rem;">—</span>';
         const pnlColor = e.unrealized_pnl < 0 ? "bear" : e.unrealized_pnl > 0 ? "bull" : "";
         return `<tr>
-          <td><strong>${e.symbol}</strong></td>
+          <td><strong>${encode(e.symbol)}</strong></td>
           <td class="right warn">${fmtMoney(e.net_usd)}</td>
           <td class="right ${pnlColor}">${fmtMoney(e.unrealized_pnl)}</td>
           <td class="right" style="color:var(--muted);">${Number(e.concentration_pct).toFixed(1)}%</td>
@@ -578,9 +592,9 @@ body,#content{background:var(--bg)!important;}
         bhBody.innerHTML = '<tr><td colspan="3" style="color:var(--muted);text-align:center;padding:10px;">No critical alerts</td></tr>';
       } else {
         bhBody.innerHTML = bh.top_critical_alerts.map(a => `<tr>
-          <td style="color:var(--bear);font-weight:700;">${a.severity}</td>
-          <td>${a.category}</td>
-          <td>${a.title}</td>
+          <td style="color:var(--bear);font-weight:700;">${encode(a.severity)}</td>
+          <td>${encode(a.category)}</td>
+          <td>${encode(a.title)}</td>
         </tr>`).join("");
       }
     }
@@ -596,12 +610,12 @@ body,#content{background:var(--bg)!important;}
           const t = new Date(e.timestamp);
           return `<tr>
             <td style="color:var(--muted);white-space:nowrap;">${t.toLocaleTimeString()}</td>
-            <td style="color:${sevColor[e.severity]||'var(--muted)'};font-weight:700;">${e.severity}</td>
-            <td>${e.category}</td>
-            <td>${e.event_type}</td>
-            <td>${e.account_id ?? "—"}</td>
-            <td>${e.symbol || "—"}</td>
-            <td>${e.description}</td>
+            <td style="color:${sevColor[e.severity]||'var(--muted)'};font-weight:700;">${encode(e.severity)}</td>
+            <td>${encode(e.category)}</td>
+            <td>${encode(e.event_type)}</td>
+            <td>${encode(e.account_id ?? "—")}</td>
+            <td>${encode(e.symbol || "—")}</td>
+            <td>${encode(e.description)}</td>
           </tr>`;
         }).join("");
       }
@@ -622,21 +636,167 @@ body,#content{background:var(--bg)!important;}
     document.getElementById("cc-error").style.display = "none";
   }
 
-  // ── fetch ────────────────────────────────────────────
-  function refresh(){
-    fetch(DATA_URL, {credentials:"same-origin"})
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then(d => { updateUI(d); })
-      .catch(()=>{
-        document.getElementById("cc-error").style.display = "inline-block";
-        document.getElementById("cc-status").textContent = "● ERR";
-        document.getElementById("cc-status").className = "cc-badge stale";
-      });
+  const scope = "{{ account_scope|escapejs }}";
+  const byId = id => document.getElementById(id);
+  const originalTitle = document.title;
+  let latest = -Infinity, last = 0, baseAge = 0, staleAfter = 20;
+  let fetching = false, failed = false, partial = false, previous = "";
+  const encode = value => {
+    const span = document.createElement("span");
+    span.textContent = String(value);
+    return span.innerHTML;
+  };
+  function paintStatus(){
+    const age = baseAge + Math.max(0, (Date.now()-last)/1000);
+    const stale = !last || failed || age >= staleAfter;
+    const el = byId("cc-status");
+    el.className = "cc-badge " + (stale || partial ? "stale" : "live");
+    el.textContent = failed ? "Sin conexión" : !last ? "Cargando" :
+      stale ? "Datos atrasados" : partial ? "Valoración incompleta" : "● LIVE";
+    byId("kpi-snap-age").textContent = last ? Math.floor(age)+"s" : "—";
+    byId("cc-error").style.display = failed ? "inline-block" : "none";
+    byId("cc-values").classList.toggle("is-old",stale);
   }
-
-  // Immediate load + interval
+  const reviewRoot = byId("reviews");
+  let riskBefore = null, previousReviews = "", sending = false;
+  function renderReviews(data){
+    reviewRoot.hidden = !data;
+    if (!data) { byId("review-items").replaceChildren(); previousReviews = ""; return; }
+    const version = JSON.stringify([riskBefore,data]);
+    if (previousReviews === version || sending) return;
+    const parts = document.createDocumentFragment();
+    if (!data.items.length) parts.append("Sin avisos registrados en esta página.");
+    for (const item of data.items) {
+      const row = document.createElement("div");
+      row.style.cssText = "margin:6px 0;padding:8px 0;border-top:1px solid var(--border);overflow-wrap:anywhere";
+      const title = document.createElement("strong");
+      title.textContent = item.severity+" · "+item.description;
+      const meta = document.createElement("div");
+      meta.style.cssText = "margin:4px 0;font-size:.85em";
+      meta.textContent = "#"+item.id+" · "+new Date(item.timestamp).toLocaleString()+" · "+item.label+
+        (item.updated ? " · "+new Date(item.updated).toLocaleString() : "");
+      if (item.state === "escalated") meta.style.color = "var(--bear)";
+      row.append(title,meta);
+      for (const state of item.actions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cc-link";
+        button.textContent = {seen:"Confirmar recepción",escalated:"Escalar en panel",closed:"Cerrar revisión"}[state];
+        button.addEventListener("click",()=>review(item.id,state,button));
+        row.append(button);
+      }
+      parts.append(row);
+    }
+    byId("review-items").replaceChildren(parts);
+    byId("reviews-new").hidden = !riskBefore;
+    byId("reviews-old").hidden = !data.before;
+    byId("reviews-new").onclick = ()=>{ riskBefore=null; refresh(); };
+    byId("reviews-old").onclick = ()=>{ riskBefore=data.before; refresh(); };
+    previousReviews = version;
+  }
+  async function review(id,state,button){
+    if (sending) return;
+    if (fetching) { byId("review-result").textContent = "Actualizando los avisos. Inténtalo de nuevo."; return; }
+    if (state==="closed" && !confirm("¿Cerrar esta revisión? El riesgo activo seguirá visible.")) return;
+    sending = true;
+    button.disabled = true;
+    const result = byId("review-result");
+    result.textContent = "Registrando…";
+    const request = new AbortController();
+    const timer = setTimeout(()=>request.abort(),8500);
+    try {
+      const url = "{% url 'admin:brokerrevsnap_review' 1234567 %}".replace("/1234567/","/"+id+"/");
+      const response = await fetch(url, {
+        method:"POST",credentials:"same-origin",redirect:"error",signal:request.signal,
+        headers:{"X-CSRFToken":reviewRoot.querySelector("[name=csrfmiddlewaretoken]").value},
+        body:new URLSearchParams({state})
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      result.textContent = "Revisión registrada · aviso "+id;
+    } catch {
+      result.textContent = "Sin confirmación. Comprueba el estado del aviso y vuelve a intentarlo.";
+    } finally {
+      clearTimeout(timer);
+      sending = false;
+      button.disabled = false;
+      refresh();
+    }
+  }
+  function notices(d){
+    const risk = d.risk_exposure;
+    const rows = d.scope_alerts;
+    const urgent = rows.filter(x=>x.level==="CRITICAL").length;
+    const missing = risk.missing_symbols || [];
+    const frozen = risk.frozen_symbols || [];
+    const info = [
+      partial ? "Valoración incompleta · faltan precios o conversiones para "+risk.unpriced_position_count+" posición(es) "+missing.join(", ") : "",
+      frozen.length ? "Precios de cierre · "+frozen.join(", ") : "",
+      ...rows.map(row=>row.level+" · "+row.text)
+    ].filter(Boolean);
+    renderReviews(d.reviews);
+    const message = info.join("\n") || "Sin alertas activas en esta categoría.";
+    const global = d.broker_health;
+    const key = JSON.stringify([message,global.status,global.top_critical_alerts]);
+    if (key !== previous) {
+      byId("scope-text").textContent = message;
+      byId("scope-text").style.color = urgent ? "var(--bear)" :
+        partial || rows.length || frozen.length ? "var(--warn)" : "var(--muted)";
+      byId("scope-seen").hidden = !info.length && !global.critical_count;
+      byId("scope-seen").disabled = false;
+      byId("scope-seen").textContent = "Silenciar en esta pestaña";
+      previous = key;
+      document.title = (urgent || global.critical_count ? "⚠ " : "") + originalTitle;
+    }
+    byId("scope-coverage").textContent = fmtPct(risk.pricing_coverage_pct);
+  }
+  byId("scope-seen").addEventListener("click", function(){
+    this.disabled = true;
+    this.textContent = "Silenciado en esta pestaña";
+    document.title = originalTitle;
+  });
+  async function refresh(){
+    if (fetching || sending || document.hidden) return;
+    fetching = true;
+    const start = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),8500);
+    try {
+      const page = riskBefore;
+      const endpoint = new URL(DATA_URL, location.href);
+      if (page) endpoint.searchParams.set("risk_before",page);
+      const response = await fetch(endpoint,{credentials:"same-origin",cache:"no-store",
+        redirect:"error",signal:controller.signal});
+      if (!response.ok) throw Error();
+      const d = await response.json();
+      if (page !== riskBefore) return;
+      const stamp = Number.isFinite(Date.parse(d.ts)) ? Date.parse(d.ts) + Number((d.ts.match(/\.(\d{6})/) || ["","000000"])[1].slice(3))/1000 : NaN;
+      if (d.account_scope!==scope || !Number.isFinite(stamp) || stamp<latest ||
+          !Number.isFinite(d.snap_age_s) || d.snap_age_s<0 || Date.now()-start>10000 ||
+          !Array.isArray(d.scope_alerts) || !d.broker_health || !d.risk_exposure) throw Error();
+      partial = d.valuation_complete !== true || d.risk_exposure.unpriced_position_count > 0 ||
+        d.risk_exposure.pricing_coverage_pct !== 100 || !Number.isFinite(d.ops.net_exposure_usd);
+      updateUI(d);
+      notices(d);
+      const age = d.snap_age_s + Math.max(0,(Date.now()-start)/1000);
+      const now = Date.now();
+      baseAge = stamp===latest ? Math.max(age, baseAge+(now-last)/1000) : age;
+      last = now;
+      latest = stamp;
+      staleAfter = d.stale_after_s || 20;
+      failed = false;
+    } catch {
+      failed = true;
+    } finally {
+      clearTimeout(timer);
+      fetching = false;
+      paintStatus();
+    }
+  }
+  document.addEventListener("visibilitychange",()=>{ paintStatus(); if (!document.hidden) refresh(); });
+  paintStatus();
   refresh();
-  setInterval(refresh, POLL_MS);
+  setInterval(paintStatus,1000);
+  setInterval(refresh,POLL_MS);
 })();
 </script>
 {% endblock %}

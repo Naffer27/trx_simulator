@@ -572,6 +572,7 @@ tr:hover td { background:#fafaf7; }
     <div class="section-title-group">
       <span class="section-icon">📊</span>
       <span class="section-title">Broker Risk</span>
+      <span class="badge" id="risk-flag" role="status"></span>
       <span class="section-desc">Exposure, margin alerts, PnL, and stuck withdrawals</span>
     </div>
     <div class="section-meta">
@@ -589,104 +590,9 @@ tr:hover td { background:#fafaf7; }
   <div class="ops-section-body" id="body-sec-risk">
     {% include "admin/book_b_scope.html" %}
     <p class="ops-chart-note">Exposición y resultado de trading · {{ scope_label }}. Servicios y seguridad se muestran para toda la plataforma.</p>
-    {% if broker_report.alerts.overall_status == 'incomplete' or broker_report.errors %}
-    <p class="badge badge-warn">Evaluación incompleta: faltan precios, conversiones o una comprobación. No equivale a riesgo cero.</p>
-    {% elif broker_report.alerts.overall_status == 'critical' %}
-    <p class="badge badge-err">Se detectó riesgo crítico en las cuentas de esta categoría.</p>
-    {% endif %}
-
-    <!-- Broker Exposure -->
-    {% with exp=broker_report.exposure %}
-    {% if exp %}
-    <div class="subsection">
-      <div class="subsection-header">
-        <span class="subsection-title">Net Exposure</span>
-      </div>
-      <div class="metric-grid">
-        <div class="metric-card">
-          <div class="label">Net Exposure</div>
-          <div class="value">$&nbsp;{{ exp.risk01_net_notional|floatformat:2 }}</div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Gross Long</div>
-          <div class="value">$&nbsp;{{ exp.risk01_long_notional|floatformat:2 }}</div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Gross Short</div>
-          <div class="value">$&nbsp;{{ exp.risk01_short_notional|floatformat:2 }}</div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Open Positions</div>
-          <div class="value">{% if history_links.positions.all %}<a href="{{ history_links.positions.all }}">{{ exp.total_open_positions }}</a>{% else %}{{ exp.total_open_positions }}{% endif %}</div>
-        </div>
-      </div>
-      <p>Cobertura de precios: {{ exp.risk01_pricing_coverage_pct|floatformat:1 }} %. Posiciones sin precio válido: {{ exp.risk01_unpriced_position_count }}. La valoración puede estar incompleta.</p>
-      {% if exp.risk01_by_symbol %}
-      <div class="table-scroll"><table>
-        <tr><th>Symbol</th><th>Direction</th><th>Net Qty</th><th>Long USD</th><th>Short USD</th><th>Concentration</th></tr>
-        {% for row in exp.risk01_by_symbol %}
-        <tr>
-          <td>{{ row.symbol }}</td>
-          <td>
-            <span class="badge {% if row.net_quantity > 0 %}badge-ok{% elif row.net_quantity < 0 %}badge-err{% else %}badge-info{% endif %}">
-              {% if row.net_quantity > 0 %}LONG{% elif row.net_quantity < 0 %}SHORT{% else %}FLAT{% endif %}
-            </span>
-          </td>
-          <td>{{ row.net_quantity|floatformat:4 }}</td>
-          <td>${{ row.long_notional|floatformat:2 }}</td>
-          <td>${{ row.short_notional|floatformat:2 }}</td>
-          <td>
-            {% if row.concentration_pct > 25 %}
-              <span style="color:#e74c3c;">{{ row.concentration_pct|floatformat:1 }}%</span>
-            {% else %}
-              {{ row.concentration_pct|floatformat:1 }}%
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </table></div>
-      {% endif %}
-    </div>
-    {% endif %}
-    {% endwith %}
-
-    <!-- Critical Margin Accounts -->
-    {% with margins=broker_report.critical_margin %}
-    {% if margins %}
-    <div class="subsection">
-      <div class="subsection-header">
-        <span class="subsection-title">Margen de cuentas con posiciones ({{ margins|length }})</span>
-      </div>
-      <p class="ops-chart-note">Respeta el contrato y apalancamiento guardados de cada posición. Equity indicativa al precio medio; los importes se muestran en la moneda de la cuenta. Esta vista no liquida ni modifica operaciones.</p>
-      <div class="table-scroll"><table>
-        <tr><th>Cuenta</th><th>Usuario</th><th>Moneda</th><th>Equity indicativa</th><th>Margen usado</th><th>Nivel de margen</th><th>Margen libre</th><th>Estado</th></tr>
-        {% for acc in margins %}
-        <tr>
-          <td>#{{ acc.account_id }}</td>
-          <td>{{ acc.username|default:"—" }}</td>
-          <td>{{ acc.currency }}</td>
-          <td>{% if acc.valuation_complete %}{{ acc.equity|floatformat:2 }}{% else %}—{% endif %}</td>
-          <td>{% if acc.margin_used != None %}{{ acc.margin_used|floatformat:2 }}{% else %}—{% endif %}</td>
-          <td>
-            <span class="badge {% if acc.risk_level == 'critical' %}badge-err{% elif acc.risk_level == 'ok' %}badge-ok{% else %}badge-warn{% endif %}">
-              {% if acc.valuation_complete %}{{ acc.margin_level_pct|floatformat:1 }}%{% else %}Sin valoración completa{% endif %}
-            </span>
-          </td>
-          <td>{% if acc.valuation_complete %}{{ acc.free_margin|floatformat:2 }}{% else %}—{% endif %}</td>
-          <td>
-            <span class="badge {% if acc.risk_level == 'critical' %}badge-err{% elif acc.risk_level == 'ok' %}badge-ok{% else %}badge-warn{% endif %}">
-              {% if acc.risk_level == 'critical' %}Crítico{% elif acc.risk_level == 'warning' %}Atención{% elif acc.risk_level == 'incomplete' %}Incompleto{% else %}Dentro del umbral{% endif %}
-            </span>
-            {% if acc.missing_symbols %}<div>Sin valorar: {{ acc.missing_symbols|join:", " }}</div>{% endif %}
-            {% if acc.frozen_symbols %}<div>Mercado cerrado; último precio válido: {{ acc.frozen_symbols|join:", " }}</div>{% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </table></div>
-    </div>
-    {% endif %}
-    {% endwith %}
-
+    <div id="risk-watch" class="ops-chart-note" role="status">Riesgo · actualización cada 10 s</div>
+    {% include "simulator/risk_feed.html" %}
+    {% include "simulator/risk_watch.html" with feed="ops" %}
     <!-- Book A / Book B flow (read-only) -->
     <div class="subsection">
       <div class="subsection-header">
@@ -749,45 +655,6 @@ tr:hover td { background:#fafaf7; }
       <p class="ops-chart-note">No hay cuentas en este alcance.</p>
       {% endif %}
     </div>
-
-    <!-- Broker PnL -->
-    {% with pnl=broker_report.pnl %}
-    {% if pnl %}
-    <div class="subsection">
-      <div class="subsection-header">
-        <span class="subsection-title">PnL Summary</span>
-      </div>
-      <div class="metric-grid">
-        <div class="metric-card">
-          <div class="label">Ingresos por tarifas del broker</div>
-          <div class="value">${{ pnl.broker_fee_revenue_all_time|floatformat:2 }}</div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Resultado de contraparte del broker</div>
-          <div class="value">${{ pnl.broker_counterparty_pnl_all_time|floatformat:2 }}</div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Resultado realizado del broker</div>
-          <div class="value {% if pnl.broker_realized_pnl_all_time >= 0 %}ok{% else %}err{% endif %}">
-            ${{ pnl.broker_realized_pnl_all_time|floatformat:2 }}
-          </div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Resultado flotante del broker</div>
-          <div class="value {% if broker_report.exposure.risk01_broker_unrealized_counterparty_pnl >= 0 %}ok{% else %}err{% endif %}">
-            ${{ broker_report.exposure.risk01_broker_unrealized_counterparty_pnl|floatformat:2 }}
-          </div>
-        </div>
-        <div class="metric-card">
-          <div class="label">Pending Deposits</div>
-          <div class="value {% if pnl.pending_deposits > 0 %}warn{% else %}ok{% endif %}">
-            {{ pnl.pending_deposits }}
-          </div>
-        </div>
-      </div>
-    </div>
-    {% endif %}
-    {% endwith %}
 
     <!-- Stuck Withdrawals -->
     <div class="subsection">

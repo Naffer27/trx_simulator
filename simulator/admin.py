@@ -4904,9 +4904,11 @@ def _compute_control_data(account_scope="real") -> dict:
     import datetime
     from .reporting_scope import normalize_scope, scope_ledger, scope_accounts, reporting_exposure, ACCOUNT_SCOPES
     account_scope = normalize_scope(account_scope)
+    from .risk_panel import scope_alerts, valuation_ready
+    from django.utils import timezone
+    snapshot_start = timezone.now()
     live_exposure = reporting_exposure(account_scope)
     from django.db.models import Sum, Q
-    from django.utils import timezone
 
     def _f(v): return float(v or 0)
 
@@ -5013,7 +5015,7 @@ def _compute_control_data(account_scope="real") -> dict:
     elapsed_s = max(1, (now - today_start).total_seconds())
     pace_eod  = round(t_today * (86400 / elapsed_s), 2) if t_today > 0 else 0.0
 
-    snap_age_s = 0
+    snap_age_s = max(0, int((timezone.now() - snapshot_start).total_seconds()))
 
     # RISK-01 — live open-position exposure, single source of truth
     # (simulator/broker_exposure.py). Kept in its OWN block, separate from
@@ -5045,7 +5047,9 @@ def _compute_control_data(account_scope="real") -> dict:
     from . import broker_audit as _audit
 
     return {
-        "ts":         now.isoformat(),
+        "ts": snapshot_start.isoformat(),
+        "scope_alerts": scope_alerts(account_scope, live_exposure),
+        "valuation_complete": valuation_ready(live_exposure),
         "account_scope": account_scope, "scope_label": ACCOUNT_SCOPES[account_scope],
         "broker_health_scope": "global",
         "snap_age_s": snap_age_s,
@@ -5064,7 +5068,7 @@ def _compute_control_data(account_scope="real") -> dict:
         "ops": {
             "active_accounts":  scope_accounts(TradingAccount.objects.filter(status="Activo"), account_scope).count(),
             "open_positions":   live_exposure.open_position_count,
-            "net_exposure_usd": float(live_exposure.net_notional),
+            "net_exposure_usd": float(live_exposure.net_notional) if valuation_ready(live_exposure) else None,
             "gross_long":       float(live_exposure.long_notional),
             "gross_short":      float(live_exposure.short_notional),
         },
@@ -5130,6 +5134,8 @@ def _compute_control_data(account_scope="real") -> dict:
             "largest_symbol_gross_notional": float(live_exposure.largest_symbol_gross_notional),
             "pricing_coverage_pct": float(live_exposure.pricing_coverage_pct),
             "unpriced_position_count": live_exposure.unpriced_position_count,
+            "missing_symbols": sorted(live_exposure.stale_or_missing_symbols),
+            "frozen_symbols": sorted(live_exposure.market_closed_frozen_symbols),
             # BOOK-03 realized_net_pnl + RISK-01 unrealized counterparty PnL.
             "projected_broker_result": projected_broker_result,
         },
@@ -5228,6 +5234,11 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
                 name="brokerrevsnap_control",
             ),
             path(
+                "broker-control/review/<int:event_id>/",
+                self.admin_site.admin_view(self.review_observation),
+                name="brokerrevsnap_review",
+            ),
+            path(
                 "broker-control/data/",
                 self.admin_site.admin_view(self.broker_control_data),
                 name="brokerrevsnap_control_data",
@@ -5236,8 +5247,12 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
 
     # ── Broker Control Center ─────────────────────────────────────────────────
 
+    def review_observation(self, request, event_id):
+        from .risk_panel import review
+        return review(request, event_id)
+
     def broker_control_data(self, request):
-        """JSON live-data endpoint. Redis-cached for 30 s; falls back to DB if Redis is down."""
+        """Short per-scope cache. Recompute if unavailable, stale or from an older build."""
         import json
         from django.http import JsonResponse
         from django.conf import settings as _s
@@ -5247,8 +5262,20 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
         if not request.user.has_perm("simulator.view_brokerledger"):
             raise PermissionDenied
         scope = normalize_scope(request.GET.get("account_scope"))
+        from .risk_panel import CACHE_SECONDS, MAX_AGE_SECONDS, observations, snapshot_age
+        before = request.GET.get("risk_before", "")
+        if before and (not before.isascii() or not before.isdigit() or len(before) > 19
+                       or not 0 < int(before) < 2**63):
+            return JsonResponse({"ok": False}, status=400)
         _KEY = "trx:broker:control:scoped-v1:" + scope
-        _TTL = 30
+
+        def respond(payload):
+            data = dict(payload, snap_age_s=snapshot_age(payload), stale_after_s=MAX_AGE_SECONDS)
+            # Per-viewer permissions and acknowledgements must stay outside Redis.
+            data["reviews"] = observations(request.user, int(before) if before else None)
+            response = JsonResponse(data)
+            response["Cache-Control"] = "private, no-store"
+            return response
 
         def _redis():
             import redis as _r
@@ -5259,7 +5286,11 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
         try:
             cached = _redis().get(_KEY)
             if cached:
-                return JsonResponse(json.loads(cached))
+                data = json.loads(cached)
+                age = snapshot_age(data)
+                if (age is not None and age < CACHE_SECONDS and data.get("account_scope") == scope
+                        and "scope_alerts" in data and "valuation_complete" in data):
+                    return respond(data)
         except Exception:
             pass
 
@@ -5268,11 +5299,11 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
 
         # 3. Write cache (non-fatal if Redis is unavailable)
         try:
-            _redis().setex(_KEY, _TTL, json.dumps(payload))
+            _redis().setex(_KEY, CACHE_SECONDS, json.dumps(payload))
         except Exception:
             pass
 
-        return JsonResponse(payload)
+        return respond(payload)
 
     def broker_control_view(self, request):
         """HTML shell for the Broker Control Center. JS polls /data/ every 10 s."""
@@ -5286,7 +5317,7 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
             account_scope=scope, account_scopes=ACCOUNT_SCOPES.items(), scope_label=ACCOUNT_SCOPES[scope],
             title             = "Broker Control Center",
             data_url          = reverse("admin:brokerrevsnap_control_data") + "?account_scope=" + scope,
-            analytics_url     = reverse("admin:brokerrevsnap_analytics"),
+            analytics_url     = reverse("admin:brokerrevsnap_analytics") + "?account_scope=" + scope,
             changelist_url    = reverse("admin:simulator_brokerrevenuesnapshot_changelist"),
             revenue_url       = reverse("admin:brokerledger_revenue_dashboard"),
             exposure_url      = reverse("admin:broker_live_analytics"),
@@ -5427,11 +5458,13 @@ class BrokerRevenueSnapshotAdmin(admin.ModelAdmin):
             })
         exp_rev.sort(key=lambda r: (-r["revenue_30d"], -abs(r["net_usd"])))
 
+        from .risk_panel import risk_color, valuation_ready
         # ── Operational state from latest revenue snapshot ─────────────
         ops = {
             "active_accounts": scope_accounts(TradingAccount.objects.filter(status="Activo"), scope).count(),
             "open_positions":  exposure.open_position_count,
             "net_exposure":    float(exposure.net_notional),
+            "net_color": risk_color(exposure.net_notional) if valuation_ready(exposure) else "warn",
             "gross_long":      float(exposure.long_notional),
             "gross_short":     float(exposure.short_notional),
         }

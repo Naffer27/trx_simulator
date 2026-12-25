@@ -101,11 +101,11 @@ def net_broker_exposure(account_scope="real") -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. Risk concentration by trader
 # ─────────────────────────────────────────────────────────────────────────────
-def trader_risk_concentration(top_n: int = 20, account_scope="real") -> list[dict]:
+def trader_risk_concentration(top_n: int | None = 20, account_scope="real", *, log_breaches=True) -> list[dict]:
     """
     Ranks active accounts by equity loss %.
-    Emits operational WARNING/INFO logs for threshold breaches.
-    Returns top_n sorted by highest equity loss.
+    Logs threshold breaches except during periodic dashboard refreshes.
+    Pass None for all accounts before counting breaches. Only trim the display list.
     """
     accounts = list(
         _accounts(account_scope)
@@ -133,13 +133,13 @@ def trader_risk_concentration(top_n: int = 20, account_scope="real") -> list[dic
         elif equity_loss_pct >= EQUITY_LOSS_WARN_PCT:
             risk_level = "warning"
 
-        if risk_level == "critical":
+        if log_breaches and risk_level == "critical":
             log.warning(
                 "[risk.concentration] CRITICAL account_id=%d user=%s "
                 "equity_loss=%.1f%% equity=%.2f initial=%.2f",
                 acc["id"], acc["user__username"], equity_loss_pct, equity, initial,
             )
-        elif risk_level == "warning":
+        elif log_breaches and risk_level == "warning":
             log.info(
                 "[risk.concentration] WARNING account_id=%d user=%s equity_loss=%.1f%%",
                 acc["id"], acc["user__username"], equity_loss_pct,
@@ -161,7 +161,7 @@ def trader_risk_concentration(top_n: int = 20, account_scope="real") -> list[dic
         })
 
     flagged.sort(key=lambda x: x["equity_loss_pct"], reverse=True)
-    return flagged[:top_n]
+    return flagged if top_n is None else flagged[:top_n]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -174,7 +174,7 @@ def critical_margin_accounts(account_scope="real") -> list[dict]:
     Missing prices, conversions or terms produce INCOMPLETE, never a green zero.
     All values in a row use that account's currency. No position/account is saved.
     """
-    from . import crypto_runtime, pnl_engine
+    from . import crypto_runtime, margin_policy, pnl_engine
     from .broker_exposure import _resolve_symbol_prices
     positions = list(_positions(account_scope).filter(
         account__status="Activo", account__account_type__in=MARGIN_ENGINE_TYPES,
@@ -216,17 +216,21 @@ def critical_margin_accounts(account_scope="real") -> list[dict]:
 
     result = []
     for aid, row in grouped.items():
+        # Operational warning bands supplement the contract, never change execution.
         acc = row['account']
         complete = not (row['margin_missing'] or row['price_missing'])
         equity = Decimal(str(acc.balance)) + row['pnl'] if complete else None
         margin = row['margin'] if not row['margin_missing'] else None
         level = equity / margin * 100 if complete and margin and margin > 0 else None
-        risk = ('incomplete' if level is None else 'critical' if level <= MARGIN_CRIT_PCT
-                else 'warning' if level <= MARGIN_WARN_PCT else 'ok')
+        call = float(acc.margin_call_level_snapshot or 100)
+        stop = margin_policy.threshold(acc.stopout_level_snapshot)
+        risk = ('incomplete' if level is None else 'critical' if level <= max(MARGIN_CRIT_PCT, stop)
+                else 'warning' if level <= max(MARGIN_WARN_PCT, call) else 'ok')
         result.append({
             'account_id': aid, 'username': acc.user.username, 'account_type': acc.account_type,
             'currency': acc.currency or 'USD', 'open_positions': row['count'],
             'equity': float(equity) if equity is not None else None,
+            'margin_call_pct': call, 'stopout_pct': stop,
             'recorded_equity': float(acc.equity),
             'margin_used': float(margin) if margin is not None else None,
             'margin_level_pct': float(level) if level is not None else None,
@@ -496,7 +500,7 @@ def alerts_summary(
 # ─────────────────────────────────────────────────────────────────────────────
 # Full report
 # ─────────────────────────────────────────────────────────────────────────────
-def full_report(account_scope="real") -> dict:
+def full_report(account_scope="real", *, polling=False) -> dict:
     """
     All broker monitoring sections in one call.
     Each section runs independently — failure in one does not block others.
@@ -518,7 +522,7 @@ def full_report(account_scope="real") -> dict:
     exp_data,    exp_ms,    exp_err     = _timed(net_broker_exposure, account_scope=account_scope)
     pos_data,    pos_ms,    pos_err     = _timed(position_metrics, account_scope=account_scope)
     acc_data,    acc_ms,    acc_err     = _timed(account_summary, account_scope=account_scope)
-    conc_data,   con_ms,    con_err     = _timed(trader_risk_concentration, account_scope=account_scope)
+    conc_data,   con_ms,    con_err     = _timed(trader_risk_concentration, top_n=None, account_scope=account_scope, log_breaches=not polling)
     marg_data,   marg_ms,   marg_err   = _timed(critical_margin_accounts, account_scope=account_scope)
 
     # RISK-03 — structured broker-wide alert engine, single source of
@@ -538,7 +542,7 @@ def full_report(account_scope="real") -> dict:
     }.items() if v}
 
     alerts = alerts_summary(conc_data or [], marg_data or [], exp_data or {}, errors=errors)
-    if alerts["overall_status"] == "critical":
+    if not polling and alerts["overall_status"] == "critical":
         log.warning(
             "[broker_monitoring] CRITICAL STATE — "
             "critical_margin=%d critical_equity_loss=%d",
@@ -560,7 +564,7 @@ def full_report(account_scope="real") -> dict:
         "exposure":            exp_data,
         "positions":           pos_data,
         "accounts":            acc_data,
-        "concentration_risk":  conc_data,
+        "concentration_risk":  conc_data[:20] if conc_data is not None else None,
         "critical_margin":     marg_data,
         # RISK-03 — structured alert list (simulator/broker_alerts.py),
         # ordered by severity. Separate from "alerts" above (legacy,

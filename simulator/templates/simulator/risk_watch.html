@@ -1,0 +1,70 @@
+<script>
+(() => {
+  const box = document.getElementById("risk-live");
+  const note = document.getElementById("risk-watch");
+  const badge = document.getElementById("risk-flag");
+  const target = new URL(location.href);
+  const ops = "{{ feed|escapejs }}" === "ops";
+  const link = box.querySelector("[data-pos-count] a");
+  const initialScope = box.dataset.scope;
+  if (ops) {
+    target.searchParams.set("fragment", "risk");
+    target.searchParams.set("account_scope", initialScope);
+  } else target.searchParams.set("scope", initialScope);
+  let busy = false, failed = false, last = Date.now();
+  function status(){
+    const age = Math.max(0, Math.floor((Date.now()-last)/1000));
+    const stale = failed || age >= 20;
+    note.textContent = (stale ? "Sin actualizar · última lectura hace " : "Última lectura hace ") +
+      age + " s · " + (stale ? "Reintentando" : "actualización cada 10 s");
+    note.style.color = stale ? (ops ? "#ae3027" : "#ff927b") : "";
+    if (badge) {
+      const state = box.querySelector("[data-risk-state]")?.dataset.riskState;
+      const labels = {critical:"Crítico",warning:"Atención",incomplete:"Incompleto",ok:""};
+      const text = (labels[state] ?? "Sin datos") + (stale ? " · sin actualizar" : "");
+      if (badge.textContent !== text) badge.textContent = text;
+      badge.hidden = !text;
+      badge.className = "badge " + (state === "critical" ? "badge-err" : "badge-warn");
+    }
+  }
+  async function poll(){
+    if (busy || document.hidden) return;
+    busy = true;
+    const start = Date.now();
+    const request = new AbortController();
+    const timer = setTimeout(() => request.abort(), 8500);
+    try {
+      const response = await fetch(target,{signal:request.signal,cache:"no-store",redirect:"error",credentials:"same-origin"});
+      if (!response.ok) throw Error();
+      const html = await response.text();
+      const fragment = document.createElement("template");
+      fragment.innerHTML = html;
+      const next = fragment.content.querySelector("#risk-live");
+      if (!next || next.dataset.scope !== initialScope || Date.now()-start > 10000) throw Error();
+      const count = next.querySelector("[data-pos-count]");
+      if (link && count) {
+        const anchor = link.cloneNode(false);
+        anchor.textContent = count.textContent;
+        count.replaceChildren(anchor);
+      }
+      const active = document.activeElement;
+      const focus = box.contains(active) && active.matches("a,button") ?
+        [...box.querySelectorAll("a,button")].indexOf(active) : -1;
+      box.replaceChildren(...next.childNodes);
+      if (focus >= 0) box.querySelectorAll("a,button")[focus]?.focus({preventScroll:true});
+      last = start;
+      failed = false;
+    } catch {
+      failed = true;
+    } finally {
+      busy = false;
+      clearTimeout(timer);
+      status();
+    }
+  }
+  document.addEventListener("visibilitychange",()=>{ status(); if (!document.hidden) poll(); });
+  status();
+  setInterval(status,1000);
+  setInterval(poll,10000);
+})();
+</script>

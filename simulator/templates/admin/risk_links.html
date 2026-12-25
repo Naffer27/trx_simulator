@@ -1,0 +1,6 @@
+{% if account_scope == 'real' or account_scope == 'demo' %}
+  <a href="{{ exposure_url }}?scope={{ account_scope }}" class="{{ link_class }}">Exposure · {{ scope_label }} →</a>
+{% elif account_scope == 'prop' %}
+  <a href="{{ exposure_url }}?scope=challenge" class="{{ link_class }}">Exposure · Desafío →</a>
+  <a href="{{ exposure_url }}?scope=funded" class="{{ link_class }}">Exposure · Fondeada →</a>
+{% endif %}

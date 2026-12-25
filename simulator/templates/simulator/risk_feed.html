@@ -1,0 +1,156 @@
+<div id="risk-live" data-scope="{{ account_scope }}">
+    {% with a=broker_report.alerts %}
+    <div data-risk-state="{{ a.overall_status|default:'incomplete' }}">
+      {% if a.overall_status == 'critical' %}
+      <p class="badge badge-err" role="alert">Se detectó riesgo crítico en las cuentas de esta categoría.</p>
+      {% endif %}
+      {% if not a or a.overall_status == 'incomplete' or a.valuation_complete == False or broker_report.errors or broker_report.error %}
+      <p class="badge badge-warn" role="alert">Evaluación incompleta. Faltan precios, conversiones o alguna comprobación. No equivale a riesgo cero.</p>
+      {% endif %}
+      {% if a %}
+      <p class="ops-chart-note">Margen crítico · {{ a.critical_margin_count|default_if_none:"—" }} · Pérdida crítica · {{ a.critical_equity_loss|default_if_none:"—" }} · Avisos de margen · {{ a.warning_margin_count }} · Avisos de pérdida · {{ a.warning_equity_loss }} · Concentración · {{ a.concentration_alerts }}</p>
+      {% endif %}
+    </div>
+    {% endwith %}
+    <!-- Broker Exposure -->
+    {% with exp=broker_report.exposure %}
+    {% if exp %}
+    <div class="subsection">
+      <div class="subsection-header">
+        <span class="subsection-title">Net Exposure</span>
+      </div>
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="label">Net Exposure</div>
+          <div class="value">{% if exp.risk01_unpriced_position_count or exp.risk01_pricing_coverage_pct < 100 %}Sin valorar{% else %}$&nbsp;{{ exp.risk01_net_notional|floatformat:2 }}{% endif %}</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">Gross Long</div>
+          <div class="value">{% if exp.risk01_unpriced_position_count or exp.risk01_pricing_coverage_pct < 100 %}Sin valorar{% else %}$&nbsp;{{ exp.risk01_long_notional|floatformat:2 }}{% endif %}</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">Gross Short</div>
+          <div class="value">{% if exp.risk01_unpriced_position_count or exp.risk01_pricing_coverage_pct < 100 %}Sin valorar{% else %}$&nbsp;{{ exp.risk01_short_notional|floatformat:2 }}{% endif %}</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">Open Positions</div>
+          <div class="value" data-pos-count>{% if history_links.positions.all %}<a href="{{ history_links.positions.all }}">{{ exp.total_open_positions }}</a>{% else %}{{ exp.total_open_positions }}{% endif %}</div>
+        </div>
+      </div>
+      <p>Cobertura de precios: {{ exp.risk01_pricing_coverage_pct|floatformat:1 }} %. Posiciones sin precio válido: {{ exp.risk01_unpriced_position_count }}. {% if exp.risk01_unpriced_position_count %}Valoración incompleta · {{ exp.missing_symbols|join:", " }}{% endif %}
+      {% if exp.frozen_symbols %}Último cierre · {{ exp.frozen_symbols|join:", " }}{% endif %}</p>
+      {% if exp.risk01_by_symbol %}
+      <div class="table-scroll"><table>
+        <tr><th>Symbol</th><th>Direction</th><th>Net Qty</th><th>Long USD</th><th>Short USD</th><th>Concentration</th></tr>
+        {% for row in exp.risk01_by_symbol %}
+        <tr>
+          <td>{{ row.symbol }}</td>
+          <td>
+            <span class="badge {% if row.net_quantity > 0 %}badge-ok{% elif row.net_quantity < 0 %}badge-err{% else %}badge-info{% endif %}">
+              {% if row.net_quantity > 0 %}LONG{% elif row.net_quantity < 0 %}SHORT{% else %}FLAT{% endif %}
+            </span>
+          </td>
+          <td>{{ row.net_quantity|floatformat:4 }}</td>
+          {% if row.unpriced_position_count %}
+          <td colspan="3">Sin valoración completa</td>
+          {% else %}
+          <td>${{ row.long_notional|floatformat:2 }}</td>
+          <td>${{ row.short_notional|floatformat:2 }}</td>
+          <td>
+            {% if exp.risk01_unpriced_position_count %}—{% elif row.concentration_pct > 25 %}
+              <span style="color:#e74c3c;">{{ row.concentration_pct|floatformat:1 }}%</span>
+            {% else %}
+              {{ row.concentration_pct|floatformat:1 }}%
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </table></div>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- Critical Margin Accounts -->
+    {% with margins=broker_report.critical_margin %}
+    {% if margins %}
+    <div class="subsection">
+      <div class="subsection-header">
+        <span class="subsection-title">Margen de cuentas con posiciones ({{ margins|length }})</span>
+      </div>
+      <p class="ops-chart-note">Respeta el contrato y apalancamiento guardados de cada posición. Equity indicativa al precio medio; los importes se muestran en la moneda de la cuenta. Esta vista no liquida ni modifica operaciones.</p>
+      <div class="table-scroll"><table>
+        <tr><th>Cuenta</th><th>Usuario</th><th>Moneda</th><th>Equity indicativa</th><th>Margen usado</th><th>Nivel de margen</th><th>Margen libre</th><th>Estado</th></tr>
+        {% for acc in margins %}
+        <tr>
+          <td>#{{ acc.account_id }}</td>
+          <td>{{ acc.username|default:"—" }}</td>
+          <td>{{ acc.currency }}</td>
+          <td>{% if acc.valuation_complete %}{{ acc.equity|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td>{% if acc.margin_used != None %}{{ acc.margin_used|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td>
+            <span class="badge {% if acc.risk_level == 'critical' %}badge-err{% elif acc.risk_level == 'ok' %}badge-ok{% else %}badge-warn{% endif %}">
+              {% if acc.valuation_complete %}{{ acc.margin_level_pct|floatformat:1 }}%{% else %}Sin valoración completa{% endif %}
+            </span>
+          </td>
+          <td>{% if acc.valuation_complete %}{{ acc.free_margin|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td>
+            <span class="badge {% if acc.risk_level == 'critical' %}badge-err{% elif acc.risk_level == 'ok' %}badge-ok{% else %}badge-warn{% endif %}">
+              {% if acc.risk_level == 'critical' %}Crítico{% elif acc.risk_level == 'warning' %}Atención{% elif acc.risk_level == 'incomplete' %}Incompleto{% else %}Dentro del umbral{% endif %}
+            </span>
+            {% if acc.margin_call_pct %}<div>Margin call {{ acc.margin_call_pct|floatformat:1 }} % · Stop out {{ acc.stopout_pct|floatformat:1 }} %</div>{% endif %}
+            {% if acc.missing_symbols %}<div>Sin valorar: {{ acc.missing_symbols|join:", " }}</div>{% endif %}
+            {% if acc.frozen_symbols %}<div>Mercado cerrado; último precio válido: {{ acc.frozen_symbols|join:", " }}</div>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </table></div>
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- Broker PnL -->
+    {% with pnl=broker_report.pnl %}
+    {% if pnl %}
+    <div class="subsection">
+      <div class="subsection-header">
+        <span class="subsection-title">PnL Summary</span>
+      </div>
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="label">Ingresos por tarifas del broker</div>
+          <div class="value">${{ pnl.broker_fee_revenue_all_time|floatformat:2 }}</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">Resultado de contraparte del broker</div>
+          <div class="value">${{ pnl.broker_counterparty_pnl_all_time|floatformat:2 }}</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">Resultado realizado del broker</div>
+          <div class="value {% if pnl.broker_realized_pnl_all_time >= 0 %}ok{% else %}err{% endif %}">
+            ${{ pnl.broker_realized_pnl_all_time|floatformat:2 }}
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="label">Resultado flotante del broker</div>
+          {% if not broker_report.exposure or broker_report.exposure.risk01_unpriced_position_count or broker_report.exposure.risk01_pricing_coverage_pct < 100 %}
+          <div class="value warn">Sin valorar</div>
+          {% else %}
+          <div class="value {% if broker_report.exposure.risk01_broker_unrealized_counterparty_pnl >= 0 %}ok{% else %}err{% endif %}">
+            ${{ broker_report.exposure.risk01_broker_unrealized_counterparty_pnl|floatformat:2 }}
+          </div>
+          {% endif %}
+        </div>
+        <div class="metric-card">
+          <div class="label">Pending Deposits</div>
+          <div class="value {% if pnl.pending_deposits > 0 %}warn{% else %}ok{% endif %}">
+            {{ pnl.pending_deposits }}
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+    {% endwith %}
+
+</div>

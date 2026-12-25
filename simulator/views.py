@@ -4181,10 +4181,22 @@ def snapshots_view(request):
 #
 # GET /staff/ops/
 # Read-only aggregation of operational state.
-# No polling, no WebSocket — manual refresh.
+# The risk fragment refreshes independently of the rest of the page.
 # ──────────────────────────────────────────────────────────────
 @staff_require_2fa
 def ops_panel_view(request):
+    if request.method == "GET" and request.GET.get("fragment") == "risk":
+        from .broker_monitoring import full_report
+        from .reporting_scope import ACCOUNT_SCOPES
+        scope = request.GET.get("account_scope")
+        if scope not in ACCOUNT_SCOPES:
+            return HttpResponse(status=400)
+        response = render(request, "simulator/risk_feed.html", {
+            "account_scope": scope, "scope_label": ACCOUNT_SCOPES[scope],
+            "broker_report": full_report(account_scope=scope, polling=True),
+        })
+        response["Cache-Control"] = "private, no-store"
+        return response
     log_audit(request, EV_ADMIN_VIEW, "Staff accessed ops panel")
 
     import subprocess
