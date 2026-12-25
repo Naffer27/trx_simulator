@@ -218,14 +218,25 @@ def _sum_by_status(qs, field_name, status_field, status_value):
     return v if v is not None else _ZERO
 
 
+def _ib_expense_rows():
+    # Open obligations belong to origination. Paid cash belongs to its settlement date.
+    from django.db.models import Case, DateTimeField, F, When
+    return IBCommissionObligation.objects.annotate(
+        _ib_period_at=Case(
+            When(status=IBCommissionObligation.ST_CREDITED, then=F("credited_at")),
+            default=F("created_at"), output_field=DateTimeField(),
+        )
+    )
+
+
 def _ib_expense_summary(*, period, start, end, now, referral_id=None, rule_type=None) -> IBExpenseSummary:
     p_start, p_end = utc_period_window(period, now=now, start=start, end=end)
 
-    obligations = IBCommissionObligation.objects.all()
+    obligations = _ib_expense_rows().all()
     if p_start is not None:
-        obligations = obligations.filter(created_at__gte=p_start)
+        obligations = obligations.filter(_ib_period_at__gte=p_start)
     if p_end is not None:
-        obligations = obligations.filter(created_at__lte=p_end)
+        obligations = obligations.filter(_ib_period_at__lte=p_end)
     if referral_id is not None:
         obligations = obligations.filter(referral_id=referral_id)
     if rule_type is not None:
@@ -246,6 +257,8 @@ def _ib_expense_summary(*, period, start, end, now, referral_id=None, rule_type=
         adjustments_qs = adjustments_qs.filter(executed_at__lte=p_end)
     if referral_id is not None:
         adjustments_qs = adjustments_qs.filter(referral_id=referral_id)
+    if rule_type is not None:
+        adjustments_qs = adjustments_qs.filter(obligation__rule_type=rule_type)
     reversed_or_adjusted = adjustments_qs.aggregate(t=Sum("amount"))["t"] or _ZERO
 
     net_paid = credited - reversed_or_adjusted
@@ -281,11 +294,11 @@ def ib_expense_breakdown(
         raise ValueError(f"unsupported group_by: {group_by!r}")
 
     p_start, p_end = utc_period_window(period, now=now, start=start, end=end)
-    obligations = IBCommissionObligation.objects.select_related("referral").all()
+    obligations = _ib_expense_rows().select_related("referral").all()
     if p_start is not None:
-        obligations = obligations.filter(created_at__gte=p_start)
+        obligations = obligations.filter(_ib_period_at__gte=p_start)
     if p_end is not None:
-        obligations = obligations.filter(created_at__lte=p_end)
+        obligations = obligations.filter(_ib_period_at__lte=p_end)
 
     adjustments_qs = IBCommissionAdjustment.objects.filter(status=IBCommissionAdjustment.ST_EXECUTED)
     if p_start is not None:

@@ -28,7 +28,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import Permission
-from django.test import RequestFactory, TestCase, TransactionTestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from market_data.feeds import get_feed_manager
@@ -165,14 +165,16 @@ class HappyPathTests(TestCase):
         obligation = generate_spread_revenue_share_obligation(ctx["row"])
         self.assertEqual(obligation.basis_amount, ctx["row"].amount)
 
+    @override_settings(IB_SETTLEMENT_FROM="2020-01-01T00:00:00+00:00")
     def test_no_independent_recalculation(self):
         """Deliberately never constructs qty/price/contract_size/pips
         anywhere in this test — proves the generator has nothing to
         recompute spread revenue FROM."""
         ctx = _referred_setup(percentage="33.00", amount="9.17")
         obligation = generate_spread_revenue_share_obligation(ctx["row"])
-        expected = (Decimal("9.17") * Decimal("33.00") / Decimal("100")).quantize(Decimal("0.01"))
-        self.assertEqual(obligation.calculated_amount, expected)
+        exact = Decimal("9.17") * Decimal("33.00") / Decimal("100")
+        self.assertEqual(obligation.calculated_amount, Decimal("3.02"))
+        self.assertEqual(obligation.calculated_amount + Decimal(obligation.metadata["carry_after"]), exact)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -442,23 +444,31 @@ class MultiplicityIsolationTests(TestCase):
 # ─────────────────────────────────────────────────────────────────────────
 
 class DecimalCorrectnessTests(TestCase):
+    @override_settings(IB_SETTLEMENT_FROM="2020-01-01T00:00:00+00:00")
     def test_no_float_artifacts(self):
         ctx = _referred_setup(percentage="33.333", amount="10.01")
         obligation = generate_spread_revenue_share_obligation(ctx["row"])
         self.assertIsInstance(obligation.calculated_amount, Decimal)
         self.assertIsInstance(obligation.basis_amount, Decimal)
         self.assertIsInstance(obligation.applied_percentage_rate, Decimal)
-        # 10.01 * 33.333 / 100 = 3.3366333 -> ROUND_HALF_EVEN to 3.34
+        exact = Decimal("10.01") * Decimal("33.333") / Decimal("100")
+        self.assertEqual(obligation.calculated_amount, Decimal("3.33"))
+        self.assertEqual(Decimal(obligation.metadata["exact_increment"]), exact)
+        self.assertEqual(Decimal(obligation.metadata["carry_after"]), Decimal("0.0066333"))
+
+    @override_settings(IB_SETTLEMENT_FROM="2090-01-01T00:00:00+00:00")
+    def test_legacy_rate_uses_original_rounding(self):
+        ctx = _referred_setup(percentage="33.333", amount="10.01")
+        obligation = generate_spread_revenue_share_obligation(ctx["row"])
         expected = (Decimal("10.01") * Decimal("33.333") / Decimal("100")).quantize(
             Decimal("0.01"), rounding="ROUND_HALF_EVEN",
         )
         self.assertEqual(obligation.calculated_amount, expected)
 
-    def test_zero_percent_yields_zero_amount(self):
+    def test_zero_percent_creates_no_payable_obligation(self):
         ctx = _referred_setup(percentage="0.00", amount="5.00")
-        obligation = generate_spread_revenue_share_obligation(ctx["row"])
-        self.assertIsNotNone(obligation)
-        self.assertEqual(obligation.calculated_amount, Decimal("0.00"))
+        self.assertIsNone(generate_spread_revenue_share_obligation(ctx["row"]))
+        self.assertFalse(IBCommissionObligation.objects.exists())
 
     def test_100_percent_yields_full_amount(self):
         ctx = _referred_setup(percentage="100.00", amount="5.00")

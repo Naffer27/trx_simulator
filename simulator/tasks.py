@@ -2010,10 +2010,10 @@ def sweep_ib_commission_triggers_task(self, minutes_back: int = 30) -> dict:
     # that insert once under PER_LOT, distinct from the upper-level awards.
     for key in ("scanned", "generated"):
         per_lot[key] += network["direct_created"]
-    challenge_percent = sweep_challenge_percent(cutoff)
-    deposit_percent = sweep_deposit_percent(cutoff)
-    trading_commission_revenue_share = sweep_trading_commission_revenue_share(cutoff)
-    spread_revenue_share = sweep_spread_revenue_share(cutoff)
+    challenge_percent = sweep_challenge_percent(cutoff, scheduled=True)
+    deposit_percent = sweep_deposit_percent(cutoff, scheduled=True)
+    trading_commission_revenue_share = sweep_trading_commission_revenue_share(cutoff, scheduled=True)
+    spread_revenue_share = sweep_spread_revenue_share(cutoff, scheduled=True)
 
     elapsed_ms = round((_t.monotonic() - t0) * 1000)
     result = {

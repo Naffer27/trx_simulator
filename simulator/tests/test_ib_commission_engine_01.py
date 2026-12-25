@@ -222,15 +222,10 @@ class PerLotCalculationTests(TestCase):
         obligation = generate_per_lot_obligation(event)
         self.assertEqual(obligation.calculated_amount, Decimal("1000.00"))
 
-    def test_10_zero_rate_creates_a_zero_dollar_obligation(self):
-        """$0 is a valid economic value per the approved design — the
-        engine has no special-casing to skip it: a $0 rule still
-        generates a real, permanent PENDING obligation for $0.00."""
+    def test_10_zero_rate_creates_no_payable_obligation(self):
         referral, event = _referred_setup(fixed_amount="0.00", qty="1.00")
-        obligation = generate_per_lot_obligation(event)
-        self.assertIsNotNone(obligation)
-        self.assertEqual(obligation.calculated_amount, Decimal("0.00"))
-        self.assertEqual(obligation.status, IBCommissionObligation.ST_PENDING)
+        self.assertIsNone(generate_per_lot_obligation(event))
+        self.assertFalse(IBCommissionObligation.objects.filter(referral=referral).exists())
 
     def test_17_decimal_calculation_no_float_artifacts(self):
         """0.1 lot at a rate classically prone to float rounding error

@@ -2648,7 +2648,10 @@ class IBCommissionObligation(models.Model):
     ST_CANCELLED = "CANCELLED"
     ST_REVERSED  = "REVERSED"
 
+    ST_ACCRUED = "ACCRUED"
+
     STATUS_CHOICES = [
+        (ST_ACCRUED,   "Fracción acumulada"),
         (ST_PENDING,   "Pending"),
         (ST_APPROVED,  "Approved"),
         (ST_CREDITED,  "Credited"),

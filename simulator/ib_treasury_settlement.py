@@ -416,7 +416,8 @@ def sync_obligation_from_treasury(obligation):
                               current status, or None if not linked.
     """
     with transaction.atomic():
-        locked = IBCommissionObligation.objects.select_for_update().get(pk=obligation.pk)
+        from .ib_reconciliation import lock_pair, verified
+        locked, treasury_request = lock_pair(IBCommissionObligation, obligation.pk)
 
         if locked.status == IBCommissionObligation.ST_CREDITED:
             return {
@@ -438,10 +439,6 @@ def sync_obligation_from_treasury(obligation):
                 "treasury_status": None,
             }
 
-        treasury_request = TreasuryOperationRequest.objects.select_for_update().get(
-            pk=locked.treasury_operation_id,
-        )
-
         if treasury_request.status in _TREASURY_TERMINAL_NON_SUCCESS_STATUSES:
             return {
                 "obligation": locked, "outcome": OUTCOME_TREASURY_TERMINAL_NON_SUCCESS,
@@ -455,8 +452,15 @@ def sync_obligation_from_treasury(obligation):
                 "treasury_status": treasury_request.status,
             }
 
+        if not verified(locked, treasury_request):
+            logger.warning("Conciliación IB pendiente para obligation #%s", locked.pk)
+            return {
+                "obligation": locked, "outcome": "treasury_mismatch",
+                "treasury_status": treasury_request.status,
+            }
+
         locked.status = IBCommissionObligation.ST_CREDITED
-        locked.credited_at = treasury_request.executed_at or timezone.now()
+        locked.credited_at = treasury_request.executed_at
         locked.save(update_fields=["status", "credited_at"])
     # ── transaction closed — the CREDITED transition is committed from here on ──
 
@@ -494,12 +498,8 @@ def reconcile_approved_obligations(batch_size=500):
     aborts the batch; it is logged and counted as "skipped", next run
     retries it.
     """
-    obligations = list(
-        IBCommissionObligation.objects.filter(
-            status=IBCommissionObligation.ST_APPROVED,
-            treasury_operation__isnull=False,
-        ).order_by("id")[:batch_size]
-    )
+    from .ib_reconciliation import reconciliation_batch
+    obligations = reconciliation_batch(IBCommissionObligation, batch_size)
     scanned = len(obligations)
     credited = 0
     skipped = 0
@@ -517,7 +517,7 @@ def reconcile_approved_obligations(batch_size=500):
         outcome = result["outcome"]
         if outcome == OUTCOME_CREDITED:
             credited += 1
-        elif outcome == OUTCOME_TREASURY_TERMINAL_NON_SUCCESS:
+        elif outcome in (OUTCOME_TREASURY_TERMINAL_NON_SUCCESS, "treasury_mismatch"):
             failed += 1
         else:
             skipped += 1

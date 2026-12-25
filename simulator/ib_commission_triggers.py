@@ -44,24 +44,6 @@ from .models import (
 logger = logging.getLogger("simulator.ib_commission_triggers")
 
 
-def _already_obligated(source_event_type, source_event_id):
-    """
-    Cheap pre-check used only for this module's own "generated" vs.
-    "skipped" bookkeeping below — NOT the idempotency guarantee itself
-    (that remains entirely owned by IBCommissionObligation's own DB
-    UniqueConstraint, enforced inside each generate_*_obligation() call
-    regardless of this check). source_event_type/source_event_id alone
-    are sufficient here: they're already known from the source row
-    itself, before resolving which referral (if any) applies, and that
-    tuple's uniqueness doesn't depend on the referral half of the real
-    constraint — at most one obligation of a given rule_type can ever
-    exist for a given source event, for any referral.
-    """
-    return IBCommissionObligation.objects.filter(
-        source_event_type=source_event_type, source_event_id=source_event_id,
-    ).exists()
-
-
 def recovery_cutoff(cutoff):
     """Extend the normal sweep only for events after the installation boundary.
 
@@ -107,7 +89,7 @@ def sweep_per_lot(cutoff, batch_size=500, *, scheduled=False):
         source_event_type="per_lot_execution", source_event_id=OuterRef("pk"))
     owner = "account__user__referral_attribution__referral_id"
     rates = IBCommissionRule.objects.filter(
-        rule_type=IBCommissionRule.RULE_PER_LOT, enabled=True,
+        rule_type=IBCommissionRule.RULE_PER_LOT, enabled=True, fixed_amount__gt=0,
         effective_from__lte=OuterRef("created_at")
     ).filter(Q(referral=None) | Q(referral_id=OuterRef(owner))).filter(
         Q(effective_until=None) | Q(effective_until__gt=OuterRef("created_at")))
@@ -154,189 +136,104 @@ def sweep_per_lot(cutoff, batch_size=500, *, scheduled=False):
     return result
 
 
-def sweep_challenge_percent(cutoff, batch_size=500):
-    """
-    Scan ChallengeEnrollment rows created (enrolled_at) at or after
-    `cutoff` and generate any missing CHALLENGE_PERCENT
-    IBCommissionObligation for each, via the unmodified
-    generate_challenge_percent_obligation() — which itself enforces the
-    locked Owner policy that deposit=None (admin/manual) enrollments
-    never generate a commission. Never touches ChallengeEnrollment or the
-    payment engine that writes it.
-    """
-    enrollments = list(
-        ChallengeEnrollment.objects.filter(enrolled_at__gte=cutoff)
-        .select_related("product")
-        .order_by("id")[:batch_size]
-    )
-    generated = 0
-    skipped = 0
-    for enrollment in enrollments:
-        if _already_obligated("challenge_enrollment", enrollment.pk):
-            skipped += 1
-            continue
-        try:
-            obligation = generate_challenge_percent_obligation(enrollment)
-        except Exception:
-            logger.exception(
-                "[ib_commission_triggers] sweep_challenge_percent failed for "
-                "enrollment=%d — skipping, next sweep will retry",
-                enrollment.pk,
-            )
-            skipped += 1
-            continue
-        if obligation is None:
-            skipped += 1
+def _sweep_other(cutoff, batch_size, scheduled, *, source, rule_type, generate,
+                 field, owner, queryset):
+    """Give outstanding eligible events the first slots, even after downtime."""
+    import time
+    from django.db.models import Exists, F, OuterRef, Q
+    from django.utils import timezone
+    from .ib_commission import settlement_start
+    from .ib_reconciliation import rotating_batch, remember_position
+    result = dict(scanned=0, generated=0, skipped=0)
+    if batch_size <= 0:
+        return result
+    start = settlement_start() if scheduled else None
+    if start:
+        cutoff = min(cutoff, start)
+    now = timezone.now()
+    qs = queryset.filter(**{field + "__gte": cutoff, field + "__lte": now})
+    if queryset.model == BrokerLedger:
+        qs = qs.filter(economic_date__gte=cutoff.date(), economic_date__lte=now.date())
+    existing = IBCommissionObligation.objects.filter(
+        source_event_type=source, source_event_id=OuterRef("pk"))
+    attr = owner + "__referral_attribution"
+    rates = IBCommissionRule.objects.filter(
+        rule_type=rule_type, enabled=True, percentage__gt=0, effective_from__lte=OuterRef(field),
+    ).filter(Q(referral=None) | Q(referral_id=OuterRef(attr + "__referral_id"))).filter(
+        Q(effective_until=None) | Q(effective_until__gt=OuterRef(field)))
+    eligible = qs.filter(~Exists(existing), Exists(rates), **{
+        owner + "__is_staff": False, owner + "__is_superuser": False,
+        attr + "__attributed_at__lte": F(field),
+        attr + "__referral__risk_status": Referral.RISK_ACTIVE,
+    })
+    if scheduled:
+        if queryset.model == ChallengeEnrollment:
+            eligible = eligible.filter(deposit__credited=True, deposit__user_id=F("user_id"),
+                                       deposit__challenge_product_id=F("product_id"), deposit__amount_usd__gt=0)
+        elif queryset.model == BrokerLedger:
+            eligible = eligible.filter(amount__gt=0)
         else:
-            generated += 1
-    result = {"scanned": len(enrollments), "generated": generated, "skipped": skipped}
-    logger.info("[ib_commission_triggers] sweep_challenge_percent %s", result)
+            eligible = eligible.filter(amount_usd__gt=0)
+    rows = rotating_batch(eligible, batch_size, source, advance=False)
+    deadline = time.monotonic() + 1.3
+    for event in rows:
+        if scheduled and time.monotonic() >= deadline:
+            break
+        result["scanned"] += 1
+        try:
+            item = generate(event)
+        except Exception:
+            logger.exception("Retained for IB retry %s #%s", source, event.pk)
+            item = None
+        result["generated" if item else "skipped"] += 1
+    if result["scanned"]:
+        remember_position(source, rows[result["scanned"] - 1].pk)
+    if not scheduled and not rows:
+        # Explicit reports count already handled and ineligible items as skipped.
+        result["scanned"] = result["skipped"] = qs[:batch_size].count()
     return result
 
 
-def sweep_deposit_percent(cutoff, batch_size=500):
-    """
-    Scan credited, non-challenge Deposit rows (credited_at at or after
-    `cutoff`) and generate any missing DEPOSIT_PERCENT
-    IBCommissionObligation for each, via the unmodified
-    generate_deposit_percent_obligation(). Never touches Deposit or
-    deposit_callback.
-    """
-    deposits = list(
-        Deposit.objects.filter(
-            credited=True, challenge_product__isnull=True, credited_at__gte=cutoff,
-        ).order_by("id")[:batch_size]
+def sweep_challenge_percent(cutoff, batch_size=500, *, scheduled=False):
+    return _sweep_other(
+        cutoff, batch_size, scheduled, source="challenge_enrollment",
+        rule_type=IBCommissionRule.RULE_CHALLENGE_PERCENT,
+        generate=generate_challenge_percent_obligation, field="enrolled_at", owner="user",
+        queryset=ChallengeEnrollment.objects.select_related("user", "deposit", "product"),
     )
-    generated = 0
-    skipped = 0
-    for deposit in deposits:
-        if _already_obligated("deposit", deposit.pk):
-            skipped += 1
-            continue
-        try:
-            obligation = generate_deposit_percent_obligation(deposit)
-        except Exception:
-            logger.exception(
-                "[ib_commission_triggers] sweep_deposit_percent failed for "
-                "deposit=%d — skipping, next sweep will retry",
-                deposit.pk,
-            )
-            skipped += 1
-            continue
-        if obligation is None:
-            skipped += 1
-        else:
-            generated += 1
-    result = {"scanned": len(deposits), "generated": generated, "skipped": skipped}
-    logger.info("[ib_commission_triggers] sweep_deposit_percent %s", result)
-    return result
 
 
-def sweep_trading_commission_revenue_share(cutoff, batch_size=500):
-    """
-    IB-COMMISSION-TRIGGERS-02C. Scan BrokerLedger REV_COMMISSION rows
-    created at or after `cutoff` and generate any missing
-    TRADING_COMMISSION_REVENUE_SHARE IBCommissionObligation for each, via
-    the unmodified generate_trading_commission_revenue_share_obligation().
-    Reads BrokerLedger directly — the already-durable broker revenue
-    record — and never scans/recomputes from Trade, Position,
-    LotExecutionEvent, or LedgerEntry. Never touches BrokerLedger or the
-    engine that writes it. Never consumes REV_SPREAD (excluded by the
-    revenue_type filter below) — that is sweep_spread_revenue_share()'s
-    own, separate domain (IB-COMMISSION-PARITY-09C.1).
-
-    BROKER-ECONOMICS-05 — Backfill Safety Guard. Both created_at AND
-    economic_date must be inside the window. economic_date=NULL (every
-    pre-05 legacy row, or any future row a writer failed to set it on)
-    never satisfies economic_date__gte=... — ordinary SQL NULL
-    comparison semantics, identical on SQLite and PostgreSQL — so such
-    rows are permanently excluded here, never swept.
-    """
-    rows = list(
-        BrokerLedger.objects.filter(
-            source_account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
-            revenue_type=BrokerLedger.REV_COMMISSION,
-            created_at__gte=cutoff,
-            economic_date__gte=cutoff.date(),
-        ).order_by("id")[:batch_size]
+def sweep_deposit_percent(cutoff, batch_size=500, *, scheduled=False):
+    return _sweep_other(
+        cutoff, batch_size, scheduled, source="deposit",
+        rule_type=IBCommissionRule.RULE_DEPOSIT_PERCENT,
+        generate=generate_deposit_percent_obligation, field="credited_at", owner="user",
+        queryset=Deposit.objects.filter(credited=True, challenge_product__isnull=True).select_related("user"),
     )
-    generated = 0
-    skipped = 0
-    for row in rows:
-        if _already_obligated("broker_ledger_commission", row.pk):
-            skipped += 1
-            continue
-        try:
-            obligation = generate_trading_commission_revenue_share_obligation(row)
-        except Exception:
-            logger.exception(
-                "[ib_commission_triggers] sweep_trading_commission_revenue_share "
-                "failed for broker_ledger=%d — skipping, next sweep will retry",
-                row.pk,
-            )
-            skipped += 1
-            continue
-        if obligation is None:
-            skipped += 1
-        else:
-            generated += 1
-    result = {"scanned": len(rows), "generated": generated, "skipped": skipped}
-    logger.info("[ib_commission_triggers] sweep_trading_commission_revenue_share %s", result)
-    return result
 
 
-def sweep_spread_revenue_share(cutoff, batch_size=500):
-    """
-    IB-COMMISSION-PARITY-09C.1. Scan BrokerLedger REV_SPREAD rows
-    created at or after `cutoff` and generate any missing
-    SPREAD_REVENUE_SHARE IBCommissionObligation for each, via the
-    unmodified generate_spread_revenue_share_obligation(). Reads
-    BrokerLedger directly — the already-durable broker revenue record —
-    and never scans/recomputes from Trade, Position, LotExecutionEvent,
-    or LedgerEntry, never re-queries market data. Never touches
-    BrokerLedger or the engine that writes it. Never consumes
-    REV_COMMISSION (excluded by the revenue_type filter below) — that
-    is sweep_trading_commission_revenue_share()'s own, separate domain.
+def _ledger_rows(revenue_type):
+    return BrokerLedger.objects.filter(
+        source_account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
+        revenue_type=revenue_type,
+    ).select_related("source_account__user")
 
-    IB-COMMISSION-PARITY-09C's certified fact, unchanged by this
-    function: REV_SPREAD rows simply do not exist for the pending/stop/
-    limit-trigger execution path — this sweep only ever finds rows for
-    executions where one was actually written, exactly mirroring the
-    (already-shipped, already-certified) commission sweep's own
-    "scan what's durable, never synthesize" discipline.
 
-    BROKER-ECONOMICS-05 — Backfill Safety Guard. Same double-filter
-    discipline as sweep_trading_commission_revenue_share() above — see
-    its docstring for the NULL-exclusion rationale.
-    """
-    rows = list(
-        BrokerLedger.objects.filter(
-            source_account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
-            revenue_type=BrokerLedger.REV_SPREAD,
-            created_at__gte=cutoff,
-            economic_date__gte=cutoff.date(),
-        ).order_by("id")[:batch_size]
+def sweep_trading_commission_revenue_share(cutoff, batch_size=500, *, scheduled=False):
+    return _sweep_other(
+        cutoff, batch_size, scheduled, source="broker_ledger_commission",
+        rule_type=IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE,
+        generate=generate_trading_commission_revenue_share_obligation,
+        field="created_at", owner="source_account__user",
+        queryset=_ledger_rows(BrokerLedger.REV_COMMISSION),
     )
-    generated = 0
-    skipped = 0
-    for row in rows:
-        if _already_obligated("broker_ledger_spread", row.pk):
-            skipped += 1
-            continue
-        try:
-            obligation = generate_spread_revenue_share_obligation(row)
-        except Exception:
-            logger.exception(
-                "[ib_commission_triggers] sweep_spread_revenue_share "
-                "failed for broker_ledger=%d — skipping, next sweep will retry",
-                row.pk,
-            )
-            skipped += 1
-            continue
-        if obligation is None:
-            skipped += 1
-        else:
-            generated += 1
-    result = {"scanned": len(rows), "generated": generated, "skipped": skipped}
-    logger.info("[ib_commission_triggers] sweep_spread_revenue_share %s", result)
-    return result
+
+
+def sweep_spread_revenue_share(cutoff, batch_size=500, *, scheduled=False):
+    return _sweep_other(
+        cutoff, batch_size, scheduled, source="broker_ledger_spread",
+        rule_type=IBCommissionRule.RULE_SPREAD_REVENUE_SHARE,
+        generate=generate_spread_revenue_share_obligation,
+        field="created_at", owner="source_account__user",
+        queryset=_ledger_rows(BrokerLedger.REV_SPREAD),
+    )

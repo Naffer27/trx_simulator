@@ -613,6 +613,7 @@ class DateBoundaryTests(TestCase):
                                    status=IBCommissionObligation.ST_CREDITED)
         IBCommissionObligation.objects.filter(pk=old_ob.pk).update(
             created_at=timezone.now() - timezone.timedelta(days=30),
+            credited_at=timezone.now() - timezone.timedelta(days=29),
         )
         from simulator.broker_economics_summary import PERIOD_CUSTOM
         s = broker_economics_summary(

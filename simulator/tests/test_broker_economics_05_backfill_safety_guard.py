@@ -104,7 +104,7 @@ def _referred_setup(rule_type, revenue_type, percentage="20.00", amount="7.00", 
     referral = _make_referral(ib_owner)
     trader = make_user()
     _make_attribution(trader, referral)
-    account = make_account(user=trader, balance=Decimal("10000"))
+    account = make_account(user=trader, account_type="STANDARD", balance=Decimal("10000"))
     rule = _make_rule(rule_type, percentage=Decimal(percentage))
     ledger_kwargs = dict(revenue_type=revenue_type, amount=Decimal(amount), source_account=account, symbol="EUR/USD")
     if economic_date is not _UNSET:
@@ -357,7 +357,7 @@ class SameDayRateVersioningPrecisionPreservedTests(TestCase):
         trader = make_user()
         referral = _make_referral()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(user=trader, account_type="STANDARD", balance=Decimal("10000"))
         rule_v1 = _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE,
                               referral=referral, percentage=Decimal("20.00"))
         row1 = make_broker_ledger(revenue_type=BrokerLedger.REV_COMMISSION, amount=Decimal("8.00"),

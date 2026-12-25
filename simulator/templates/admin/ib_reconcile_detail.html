@@ -1,0 +1,21 @@
+{% if ib_exception %}
+<section class="module aligned" aria-label="Conciliación IB">
+  <h2>Revisión de Tesorería · #{{ ib_case.pk }} · {{ ib_case.get_status_display }}</h2>
+  <div class="form-row">
+    {% if ib_resolution_url %}
+      <p>Comprueba que la solicitud terminó sin movimiento. Esta revisión quedará en el historial.</p>
+      <form action="{{ ib_resolution_url }}" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="operation" value="{{ ib_case.pk }}">
+        <p><label for="ib-reason">Motivo de revisión</label>
+        <textarea id="ib-reason" name="reason" rows="2" minlength="6" maxlength="300" required></textarea></p>
+        <p><label><input type="checkbox" name="reviewed" value="yes" required>
+        Revisé la solicitud y confirmé que no hubo movimiento de cartera.</label></p>
+        <button class="button" type="submit">{% if ib_debit %}Rechazar ajuste y liberar reserva{% else %}Devolver a aprobación manual{% endif %}</button>
+      </form>
+    {% else %}
+      <p>Requiere conciliación por un revisor independiente. Comprueba el importe, la cartera y el movimiento antes de continuar.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}

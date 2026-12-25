@@ -148,6 +148,62 @@ def _referral_is_active(referral: Referral) -> bool:
     return referral.risk_status == Referral.RISK_ACTIVE
 
 
+def settlement_start():
+    """Prospective boundary shared by the sweeps and direct generation."""
+    from datetime import datetime
+    from pathlib import Path
+    from django.conf import settings
+    try:
+        value = getattr(settings, "IB_SETTLEMENT_FROM", None)
+        if value is None:
+            value = (Path(settings.BASE_DIR) / ".env.ib-settlement-start").read_text().strip()
+        start = datetime.fromisoformat(value)
+        if not timezone.is_aware(start):
+            raise ValueError("IB settlement date must have a timezone")
+        return start
+    except FileNotFoundError:
+        return None
+
+
+def _record_direct(*, referral, rule_type, source_event_type, source_event_id,
+                   defaults, event_at, exact):
+    """Called inside atomic(). Serialize by IB, as in the existing network.
+    One unique receipt per event. Only completed cents can become PENDING.
+    """
+    key = dict(referral=referral, rule_type=rule_type, source_event_type=source_event_type,
+               source_event_id=source_event_id)
+    ib = Referral.objects.select_for_update().get(pk=referral.pk)
+    rows = IBCommissionObligation.objects
+    existing = rows.filter(**key).first()
+    if existing:
+        return existing, False
+    if not _referral_is_active(ib) or not exact.is_finite() or exact <= 0:
+        return None, False
+    start = settlement_start()
+    if start is None or event_at >= start:
+        # Every new receipt freezes the amount even for an exact whole cent.
+        # Rate revisions and other currencies have independent remainders.
+        previous = rows.filter(
+            referral=ib, rule=defaults["rule"], currency=defaults["currency"],
+            rule_type=rule_type, metadata__ib_fraction_v=1,
+        ).order_by("-pk").values_list("metadata", flat=True).first()
+        before = Decimal(previous["carry_after"]) if previous else Decimal("0")
+        if not Decimal("0") <= before < Decimal("0.01"):
+            raise ValueError("Invalid IB fraction")
+        total = before + exact
+        amount = total.quantize(Decimal("0.01"), rounding="ROUND_DOWN")
+        defaults["metadata"] = dict(ib_fraction_v=1, exact_increment=str(exact),
+                                    carry_before=str(before), carry_after=str(total-amount))
+        defaults["calculated_amount"] = amount
+        if not amount:
+            defaults["status"] = IBCommissionObligation.ST_ACCRUED
+    elif not defaults["calculated_amount"]:
+        # Close the legacy window without creating a payable zero or affecting
+        # new fractional balances. No receipt is backfilled by this release.
+        return None, False
+    return rows.get_or_create(**key, defaults=defaults)
+
+
 def generate_per_lot_obligation(lot_execution_event: LotExecutionEvent):
     """
     Calculate (never credit) the PER_LOT IB commission owed for a single
@@ -226,7 +282,8 @@ def get_or_create_per_lot(lot_execution_event):
     # elsewhere in this codebase.
     try:
         with transaction.atomic():
-            obligation, created = IBCommissionObligation.objects.get_or_create(
+            obligation, created = _record_direct(
+                event_at=lot_execution_event.created_at, exact=basis_quantity * applied_fixed_rate,
                 referral=referral,
                 rule_type=IBCommissionRule.RULE_PER_LOT,
                 source_event_type="per_lot_execution",
@@ -268,8 +325,7 @@ def generate_challenge_percent_obligation(enrollment: ChallengeEnrollment):
         enrollment's time (enrolled_at)
       - the rule tier is ambiguous (fail-closed, logged)
 
-    basis_amount is enrollment.product.price_usd (the catalog price of
-    the challenge purchased). Idempotent — same DB-constraint-backed
+    The credited payment records the agreed price of the challenge. Idempotent — same DB-constraint-backed
     guarantee as generate_per_lot_obligation(). Never moves money.
     """
     if enrollment.deposit_id is None:
@@ -303,7 +359,11 @@ def generate_challenge_percent_obligation(enrollment: ChallengeEnrollment):
     if rule is None:
         return None
 
-    basis_amount = enrollment.product.price_usd
+    payment = enrollment.deposit
+    if (not payment.credited or payment.user_id != enrollment.user_id
+            or payment.challenge_product_id != enrollment.product_id or payment.amount_usd <= 0):
+        return None
+    basis_amount = payment.amount_usd
     applied_percentage_rate = rule.percentage
     calculated_amount = _money_round(basis_amount * applied_percentage_rate / Decimal("100"))
 
@@ -314,7 +374,8 @@ def generate_challenge_percent_obligation(enrollment: ChallengeEnrollment):
 
     try:
         with transaction.atomic():
-            obligation, created = IBCommissionObligation.objects.get_or_create(
+            obligation, created = _record_direct(
+                event_at=enrollment.enrolled_at, exact=basis_amount * applied_percentage_rate / Decimal("100"),
                 referral=referral,
                 rule_type=IBCommissionRule.RULE_CHALLENGE_PERCENT,
                 source_event_type="challenge_enrollment",
@@ -402,7 +463,8 @@ def generate_deposit_percent_obligation(deposit: Deposit):
 
     try:
         with transaction.atomic():
-            obligation, created = IBCommissionObligation.objects.get_or_create(
+            obligation, created = _record_direct(
+                event_at=at_time, exact=basis_amount * applied_percentage_rate / Decimal("100"),
                 referral=referral,
                 rule_type=IBCommissionRule.RULE_DEPOSIT_PERCENT,
                 source_event_type="deposit",
@@ -532,7 +594,8 @@ def generate_trading_commission_revenue_share_obligation(broker_ledger: BrokerLe
 
     try:
         with transaction.atomic():
-            obligation, created = IBCommissionObligation.objects.get_or_create(
+            obligation, created = _record_direct(
+                event_at=broker_ledger.created_at, exact=basis_amount * applied_percentage_rate / Decimal("100"),
                 referral=referral,
                 rule_type=IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE,
                 source_event_type="broker_ledger_commission",
@@ -666,7 +729,8 @@ def generate_spread_revenue_share_obligation(broker_ledger: BrokerLedger):
 
     try:
         with transaction.atomic():
-            obligation, created = IBCommissionObligation.objects.get_or_create(
+            obligation, created = _record_direct(
+                event_at=broker_ledger.created_at, exact=basis_amount * applied_percentage_rate / Decimal("100"),
                 referral=referral,
                 rule_type=IBCommissionRule.RULE_SPREAD_REVENUE_SHARE,
                 source_event_type="broker_ledger_spread",

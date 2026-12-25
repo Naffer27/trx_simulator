@@ -248,6 +248,8 @@ def submit_adjustment(obligation, *, amount, reason,
         raise PermissionDenied(f"Missing permission: {TREASURY_SUBMIT_PERMISSION}")
 
     amount = Decimal(str(amount))
+    if not amount.is_finite() or amount != amount.quantize(Decimal("0.01")):
+        raise ValueError("El ajuste debe indicarse en centavos completos.")
     if amount <= 0:
         raise ValueError(f"Adjustment amount must be positive, got {amount}.")
 
@@ -501,7 +503,8 @@ def sync_adjustment_from_treasury(adjustment):
         dict with keys "adjustment", "outcome", "treasury_status".
     """
     with transaction.atomic():
-        locked = IBCommissionAdjustment.objects.select_for_update().get(pk=adjustment.pk)
+        from .ib_reconciliation import lock_pair, verified
+        locked, treasury_request = lock_pair(IBCommissionAdjustment, adjustment.pk)
 
         if locked.status == IBCommissionAdjustment.ST_EXECUTED:
             return {"adjustment": locked, "outcome": "already_executed", "treasury_status": None}
@@ -511,10 +514,6 @@ def sync_adjustment_from_treasury(adjustment):
 
         if locked.treasury_operation_id is None:
             return {"adjustment": locked, "outcome": "not_linked", "treasury_status": None}
-
-        treasury_request = TreasuryOperationRequest.objects.select_for_update().get(
-            pk=locked.treasury_operation_id,
-        )
 
         if treasury_request.status in _TREASURY_TERMINAL_NON_SUCCESS_STATUSES:
             return {
@@ -528,8 +527,15 @@ def sync_adjustment_from_treasury(adjustment):
                 "treasury_status": treasury_request.status,
             }
 
+        if not verified(locked, treasury_request):
+            logger.warning("Conciliación IB pendiente para adjustment #%s", locked.pk)
+            return {
+                "adjustment": locked, "outcome": "treasury_mismatch",
+                "treasury_status": treasury_request.status,
+            }
+
         locked.status = IBCommissionAdjustment.ST_EXECUTED
-        locked.executed_at = treasury_request.executed_at or timezone.now()
+        locked.executed_at = treasury_request.executed_at
         locked.save(update_fields=["status", "executed_at"])
     # ── transaction closed ──
 
@@ -559,11 +565,8 @@ def reconcile_pending_adjustments(batch_size=500):
     scheduling is a later concern) — callable directly or from a future
     task.
     """
-    adjustments = list(
-        IBCommissionAdjustment.objects.filter(
-            status=IBCommissionAdjustment.ST_APPROVED, treasury_operation__isnull=False,
-        ).order_by("id")[:batch_size]
-    )
+    from .ib_reconciliation import reconciliation_batch
+    adjustments = reconciliation_batch(IBCommissionAdjustment, batch_size)
     scanned = len(adjustments)
     executed = 0
     skipped = 0
@@ -581,7 +584,7 @@ def reconcile_pending_adjustments(batch_size=500):
         outcome = result["outcome"]
         if outcome == "executed":
             executed += 1
-        elif outcome == "treasury_terminal_non_success":
+        elif outcome in ("treasury_terminal_non_success", "treasury_mismatch"):
             failed += 1
         else:
             skipped += 1

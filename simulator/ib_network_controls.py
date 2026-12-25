@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 
 from .models import (
     IBCommissionObligation as Obligation, IBCommissionRule as Rule,
-    IBNetworkAccrual, Referral, ReferralAttribution, TreasuryOperationRequest, Wallet,
+    IBNetworkAccrual, Referral, ReferralAttribution, TreasuryOperationRequest,
 )
 
 
@@ -25,7 +25,7 @@ def client_attribution(user_id, at_time):
 
 def require_direct(direct):
     if direct.is_held or direct.status not in (
-        Obligation.ST_PENDING, Obligation.ST_APPROVED, Obligation.ST_CREDITED,
+        Obligation.ST_PENDING, Obligation.ST_APPROVED, Obligation.ST_CREDITED, Obligation.ST_ACCRUED,
     ):
         raise IBPaymentBlocked('La comisión directa requiere revisión antes de pagar a la red.')
 
@@ -67,6 +67,17 @@ def _sources(obligation):
 
 def require_network_sources(obligation):
     """Called in the same transaction as approval, linking or wallet credit."""
+    metadata = obligation.metadata or {}
+    if metadata.get("ib_fraction_v") == 1:
+        before = Fraction(metadata["carry_before"])
+        after = Fraction(metadata["carry_after"])
+        exact = Fraction(metadata["exact_increment"])
+        basis = (Fraction(obligation.basis_quantity) * Fraction(obligation.applied_fixed_rate)
+                 if obligation.rule_type == Rule.RULE_PER_LOT else
+                 Fraction(obligation.basis_amount) * Fraction(obligation.applied_percentage_rate) / 100)
+        if (not 0 <= before < Fraction(1, 100) or not 0 <= after < Fraction(1, 100)
+                or exact != basis or before + exact != Fraction(obligation.calculated_amount) + after):
+            raise IBPaymentBlocked("Revisar el cálculo de fracciones de la comisión IB.")
     if obligation.rule_type != Rule.RULE_SUB_IB_PER_LOT:
         return
     sources = _sources(obligation)
@@ -90,7 +101,21 @@ def require_network_sources(obligation):
 
 def require_treasury_eligibility(operation):
     """Recheck linked IB obligations under lock, also after Treasury approval."""
+    from .ib_reconciliation import matches_request
+    from .models import IBCommissionAdjustment
+    adjustment = IBCommissionAdjustment.objects.select_for_update().filter(
+        treasury_operation_id=operation.pk).first()
+    if adjustment:
+        if (adjustment.status != adjustment.ST_APPROVED or not matches_request(adjustment, operation)
+                or Obligation.objects.filter(treasury_operation_id=operation.pk).exists()):
+            raise IBPaymentBlocked('Revisar el débito IB antes de continuar.')
+        return
+    if (operation.reference or '').startswith('IBCommissionAdjustment #'):
+        raise IBPaymentBlocked('Falta el vínculo con el ajuste IB.')
     if operation.operation_type != TreasuryOperationRequest.OP_IB_COMMISSION:
+        if ((operation.reference or '').startswith('IBCommissionObligation #')
+                or Obligation.objects.filter(treasury_operation_id=operation.pk).exists()):
+            raise IBPaymentBlocked('Tipo de operación IB incorrecto.')
         return
     linked = Obligation.objects.filter(treasury_operation_id=operation.pk)
     referral_id = linked.values_list('referral_id', flat=True).first()
@@ -104,7 +129,6 @@ def require_treasury_eligibility(operation):
     if (referral.risk_status != Referral.RISK_ACTIVE or obligation.is_held or
             obligation.status != Obligation.ST_APPROVED or
             obligation.referral_id != referral.pk or
-            not Wallet.objects.filter(pk=operation.wallet_id, user_id=referral.user_id).exists() or
-            operation.amount != obligation.calculated_amount):
+            not matches_request(obligation, operation)):
         raise IBPaymentBlocked('La comisión IB está retenida o requiere revisión de Tesorería.')
     require_network_sources(obligation)

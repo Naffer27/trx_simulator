@@ -35,6 +35,7 @@ in this file — only read, to compute remaining_reversible() for
 display and to pass through to submit_adjustment().
 """
 from django.contrib import admin, messages
+from .ib_reconciliation import ResolutionAdmin, detail_context
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -53,7 +54,7 @@ _RECENT_LIMIT = 10
 
 
 @admin.register(IBCommissionAdjustment)
-class IBCommissionAdjustmentAdmin(admin.ModelAdmin):
+class IBCommissionAdjustmentAdmin(ResolutionAdmin, admin.ModelAdmin):
     list_display = (
         "id", "obligation", "referral", "adjustment_type", "amount", "status",
         "created_by", "created_at", "treasury_operation",
@@ -98,6 +99,7 @@ class IBCommissionAdjustmentAdmin(admin.ModelAdmin):
         extra_context = extra_context or {}
         instance = IBCommissionAdjustment.objects.filter(pk=object_id).first()
         if instance is not None and request.user.is_authenticated:
+            extra_context.update(detail_context(request, instance))
             if (
                 instance.status == IBCommissionAdjustment.ST_PENDING
                 and request.user.has_perm(TREASURY_REVIEW_PERMISSION)
@@ -132,6 +134,8 @@ class IBCommissionAdjustmentAdmin(admin.ModelAdmin):
     def get_urls(self):
         urls = super().get_urls()
         custom = [
+            path("<int:pk>/ib-resolution/", self.admin_site.admin_view(self.resolve_ib_view),
+                 name="ib_resolve_ibcommissionadjustment"),
             path(
                 "<int:obligation_id>/ib-adjustment/submit/",
                 self.admin_site.admin_view(self.ib_adjustment_submit_view),
@@ -371,6 +375,8 @@ class IBCommissionAdjustmentAdmin(admin.ModelAdmin):
 
         if outcome == "executed":
             messages.success(request, f"✓ Adjustment #{instance.pk} is now EXECUTED.")
+        elif outcome == "treasury_mismatch":
+            messages.error(request, "La solicitud y el movimiento no coinciden. Revisar Tesorería.")
         elif outcome == "treasury_terminal_non_success":
             messages.warning(
                 request,

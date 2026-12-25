@@ -87,6 +87,7 @@ import logging
 from decimal import Decimal
 
 from django.contrib import admin, messages
+from .ib_reconciliation import ResolutionAdmin, detail_context, needs_review
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -555,19 +556,7 @@ def change_commission_rate(referral, new_value, *, request,
 
 
 def ib_needs_attention(obligation):
-    """True when an obligation is stuck APPROVED with a linked Treasury
-    request that reached a terminal non-success state — display only,
-    per the locked reversals/fraud boundary (no action offered here,
-    deferred to IB-REVERSALS-FRAUD-05)."""
-    if obligation.status != IBCommissionObligation.ST_APPROVED:
-        return False
-    if obligation.treasury_operation_id is None:
-        return False
-    return obligation.treasury_operation.status in (
-        TreasuryOperationRequest.ST_REJECTED,
-        TreasuryOperationRequest.ST_CANCELLED,
-        TreasuryOperationRequest.ST_FAILED,
-    )
+    return needs_review(obligation)
 
 
 # ─────────────────────────────────────────────
@@ -677,7 +666,7 @@ class TradingSourceReview(admin.SimpleListFilter):
 
 
 @admin.register(IBCommissionObligation)
-class IBCommissionObligationAdmin(admin.ModelAdmin):
+class IBCommissionObligationAdmin(ResolutionAdmin, admin.ModelAdmin):
     list_display = (
         "id", "referral", "rule_type", "calculated_amount", "status", "is_held",
         "source_event_type", "source_event_id", "created_at", "approved_by",
@@ -727,6 +716,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
         extra_context = extra_context or {}
         instance = IBCommissionObligation.objects.filter(pk=object_id).first()
         if instance is not None and request.user.is_authenticated:
+            extra_context.update(detail_context(request, instance))
             if (
                 instance.status == IBCommissionObligation.ST_PENDING
                 and request.user.has_perm(TREASURY_REVIEW_PERMISSION)
@@ -791,6 +781,8 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
     def get_urls(self):
         urls = super().get_urls()
         custom = [
+            path("<int:pk>/ib-resolution/", self.admin_site.admin_view(self.resolve_ib_view),
+                 name="ib_resolve_ibcommissionobligation"),
             path("ib-directory/", self.admin_site.admin_view(self.ib_directory_view), name="ib_directory"),
             path("ib-directory/<int:referral_id>/", self.admin_site.admin_view(self.ib_detail_view), name="ib_detail"),
             path("<int:pk>/ib-approve/", self.admin_site.admin_view(self.ib_obligation_approve_view), name="ib_obligation_approve"),
@@ -1112,6 +1104,8 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
                 extra={"treasury_status": result["treasury_status"]},
             )
             messages.success(request, f"✓ Obligation #{synced.pk} is now CREDITED.")
+        elif outcome == "treasury_mismatch":
+            messages.error(request, "La solicitud y el movimiento no coinciden. Revisar Tesorería.")
         elif outcome == "treasury_terminal_non_success":
             messages.warning(
                 request,

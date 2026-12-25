@@ -55,6 +55,7 @@
 
 {% block object-tools %}
 {{ block.super }}
+{% include "admin/ib_reconcile_detail.html" %}
 {% if change %}
   {% if original.is_held %}
   <div style="background:#0f0f1c;border:1px solid rgba(231,76,60,.35);border-radius:8px;
@@ -65,19 +66,6 @@
     <div style="font-size:.78rem;color:#c8ccd8;">
       This obligation cannot be approved or linked to Treasury while held.
       Reason: {{ original.hold_reason }}
-    </div>
-  </div>
-  {% endif %}
-  {% if ib_needs_attention %}
-  <div style="background:#0f0f1c;border:1px solid rgba(231,76,60,.35);border-radius:8px;
-              padding:14px 18px;margin:0 0 14px 0;">
-    <div style="font-size:.85rem;font-weight:800;color:#e74c3c;letter-spacing:.04em;margin-bottom:6px;">
-      ⚠ Needs Attention
-    </div>
-    <div style="font-size:.78rem;color:#c8ccd8;">
-      The linked Treasury request reached a terminal non-success state (rejected/cancelled/failed).
-      This obligation remains APPROVED — no money moved, and no automatic replacement/reversal is
-      performed here. See IB-REVERSALS-FRAUD-05 for future resolution policy.
     </div>
   </div>
   {% endif %}
