@@ -1,0 +1,103 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#stress14{max-width:1220px;margin:auto;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#stress14 *{box-sizing:border-box}
+#stress14 header{padding:20px 22px;background:#101b28;color:#edf4fc;border-radius:14px}
+#stress14 header strong{color:#ffcf32;font-size:12px;letter-spacing:.1em}
+#stress14 h2{font-size:19px;margin:0 0 8px;font-weight:650}
+#stress14 header h2{margin-top:6px;font-size:26px;color:white}
+#stress14 section,#stress14 .metric{padding:16px;border:1px solid var(--hairline-color);background:var(--body-bg);border-radius:12px}
+#stress14 section,#stress14 .grid{margin:14px 0}
+#stress14 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
+#stress14 .metric b{display:block;font-size:21px;font-variant-numeric:tabular-nums;margin:.2em 0}
+#stress14 .metric small{font-size:13px;color:var(--body-quiet-color)}
+#stress14 input:not([type=hidden]),#stress14 select{width:100%;height:41px;font-size:16px;margin:4px 0}
+#stress14 label{font-weight:600;display:block}
+#stress14 button,#stress14 .link{border:none;padding:11px 15px;background:#ffcf32;color:#162230;border-radius:8px;font-weight:bold;cursor:pointer;font-size:14px}
+#stress14 .secondary{background:#253c53;color:#fff}
+#stress14 .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0}
+#stress14 table{width:100%;font-variant-numeric:tabular-nums}
+#stress14 th,#stress14 td{font-size:13px;padding:10px 7px;text-align:right;vertical-align:middle}
+#stress14 th:first-child,#stress14 td:first-child,#stress14 td:last-child{text-align:left}
+#stress14 th{background:#1e3145;color:white;white-space:normal;overflow-wrap:normal;letter-spacing:0;font-size:12px}
+#stress14 td:last-child{max-width:190px}
+#stress14 tr:nth-child(even){background:var(--darkened-bg)}
+#stress14 .badge{display:inline-block;padding:3px 8px;border-radius:7px;background:#dcf5e9;color:#06543a}
+#stress14 .alert{background:#ffe4e1;color:#86221d}
+#stress14 .incomplete{background:#ffefbb;color:#624700}
+#stress14 summary{font-weight:600;cursor:pointer;padding:6px 0}
+#stress14 .detail{font-size:13px;margin-top:6px}
+#stress14 .errorlist{color:var(--error-fg);padding:0}
+@media(max-width:1190px){
+#stress14 table,#stress14 tbody,#stress14 tr,#stress14 td{display:block;width:100%}
+#stress14 thead{position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden}
+#stress14 tr{margin:10px 0;padding:6px;border-radius:9px;border:1px solid var(--hairline-color)}
+#stress14 td{display:flex;text-align:right;justify-content:space-between;gap:8px;padding:6px}
+#stress14 td:first-child{font-weight:bold;display:block}
+#stress14 td:last-child{max-width:none}
+#stress14 td[data-k]::before{content:attr(data-k);font-weight:500;text-align:left}
+}
+@media(max-width:540px){#stress14 section,#stress14 header{padding:12px}#stress14 .fields{grid-template-columns:repeat(2,minmax(0,1fr))}#stress14 label{font-size:13px}}
+</style>
+{% endblock %}
+{% block content %}
+<div id="stress14">
+<header><strong>MONEY BROKER &nbsp; / &nbsp; LIBRO B &nbsp; / &nbsp; DEMO</strong>
+<h2>Laboratorio de estrés financiero</h2>
+Cuentas ficticias y precios simulados. El ensayo no envía órdenes ni modifica límites o fondos.</header>
+{% if record %}<section><h2>Ensayo guardado #{{ record.pk }}</h2>
+{{ record.created_at|date:"d/m/Y H:i" }} · Responsable #{{ record.user_id }} · Versión {{ report.version }}
+<div class="actions"><a class="link" href="{{ url }}?report={{ record.pk }}&amp;download=json">Descargar informe JSON</a><a href="{{ url }}">Nuevo ensayo</a></div>
+{% if review %}<p>Revisión #{{ review.user_id }} · {{ review.created_at|date:"d/m/Y H:i" }} · <b>{% if review.detail.decision == "approve" %}Informe validado{% else %}Requiere corrección{% endif %}</b> · {{ review.detail.note }}</p>
+{% elif allow_review %}<form action="{{ url }}" method="post">{% csrf_token %}<input type="hidden" name="report" value="{{ record.pk }}">
+<label>Observaciones de la revisión<input name="note" required maxlength="300"></label>
+<button name="action" value="approve">Validar informe</button> <button class="secondary" name="action" value="reject">Pedir corrección</button></form>
+{% else %}<p>Falta la revisión de otro responsable de riesgo.</p>{% endif %}
+<p>La validación del informe no autoriza operaciones reales.</p></section>{% endif %}
+<section><form action="{{ url }}" method="post">{% csrf_token %}
+<h2>{% if record %}Repetir con estos parámetros{% else %}Parámetros de prueba{% endif %}</h2>
+{% for fieldset, fields in fieldsets %}
+<details {% if forloop.first or form.errors %}open{% endif %}><summary>{{ fieldset }}</summary>
+<div class="grid fields">{% for f in fields %}<div>{{ f.label_tag }}{{ f }}{{ f.errors }}</div>{% endfor %}</div></details>
+{% endfor %}
+{{ form.non_field_errors }}
+<div class="actions"><button name="action" value="run">Simular 16 escenarios</button>
+{% if editable %}<button class="secondary" name="action" value="save">Simular y guardar</button>{% endif %}
+<a href="{{ url }}">Restablecer ejemplo</a></div>
+</form></section>
+{% if report %}
+<h2>{% if record %}Resultados guardados{% elif form.is_bound %}Resultados del ensayo{% else %}Ejemplo inicial{% endif %} · USD</h2>
+<div class="grid">
+<div class="metric">Peor resultado del bróker<b>{{ report.worst_net|floatformat:"2g" }}</b><small>{{ report.worst }}</small></div>
+<div class="metric">Capital tras ese escenario<b>{{ report.remaining|floatformat:"2g" }}</b><small>Fondos propios simulados</small></div>
+<div class="metric">Mayor déficit de efectivo<b>{{ report.funding_gap|floatformat:"2g" }}</b><small>{% if report.funding_gap|floatformat:"2u" == "0.00" %}Sin déficit{% else %}{{ report.worst_cash }}{% endif %}</small></div>
+<div class="metric">Escenarios con alerta<b>{{ report.alerts }} de {{ report.rows|length }}</b><small>{{ report.incomplete }} sin valorar · Hasta {{ report.max_stops }} cierres por margen</small></div>
+</div>
+<section><h2>Concentración inicial · nominal bruto en USD</h2>
+<p>{% for s, n in report.symbols.items %}{{ s }} <b>{{ n|floatformat:"2g" }}</b> &nbsp; {% endfor %}</p>
+Total <b>{{ report.gross|floatformat:"2g" }}</b> · Mayor cliente <b>{{ report.client|floatformat:"2g" }}</b> · Red IB <b>{{ report.ib|floatformat:"2g" }}</b>
+<p>Los grupos incluyen las cuentas de mayor nominal. El cliente forma parte de la red. No se suman al total.</p></section>
+<section><h2>Impacto de cada escenario</h2>
+<p>Cada fila parte de la cartera inicial. El resultado incluye la protección de saldo. El efectivo se compara por separado con los retiros solicitados.</p>
+<table><thead><tr><th>Escenario</th><th>Resultado</th><th>Protección</th><th>Stop out</th><th>Capital final</th><th>Retiros</th><th>Caja restante</th><th>Evaluación</th></tr></thead>
+<tbody>{% for r in report.rows %}<tr><td>{{ r.name }}</td>
+{% if r.status == 'incomplete' %}<td colspan="7"><span class="badge incomplete">{{ r.reason }}</span></td>
+{% else %}<td data-k="Resultado"><b>{{ r.broker|floatformat:"2g" }}</b></td>
+<td data-k="Protección">{{ r.adjustment|floatformat:"2g" }}</td><td data-k="Stop out">{{ r.stopouts }}</td>
+<td data-k="Capital final">{{ r.capital|floatformat:"2g" }}</td><td data-k="Retiros">{{ r.due|floatformat:"2g" }}</td>
+<td data-k="Caja restante">{{ r.liquidity|floatformat:"2g" }}</td><td><span class="badge {{ r.status }}">{{ r.reason|capfirst }}</span></td>{% endif %}</tr>{% endfor %}</tbody></table></section>
+<section><h2>Precios y conciliación por escenario</h2>
+{% for r in report.rows %}{% if r.groups %}<details><summary>{{ r.name }} · {{ r.buys }} compras · {{ r.calls }} avisos de margen</summary>
+<div class="detail">Movimientos de EUR/USD, XAU/USD y BTCUSD en % · {{ r.moves|join:" / " }} · Diferencial {{ r.spread }} pb · Deslizamiento {{ r.slip }} pb · Retiros {{ r.withdrawals }} %
+{% for g in r.groups %}<p>{{ g.symbol }} · {% if g.side == 'BUY' %}Compra{% else %}Venta{% endif %} × {{ g.accounts }} · Precio {{ g.mark }} · Cierre {{ g.price }} · Resultado del bróker {{ g.broker|floatformat:"2g" }} USD</p>{% endfor %}
+<p>Resultado de clientes antes de la protección {{ r.raw|floatformat:"2g" }} USD · Saldos finales {{ r.balance|floatformat:"2g" }} USD</p></div></details>{% endif %}{% endfor %}
+</section>
+{% endif %}
+<section><h2>Cómo interpretar el ensayo</h2>
+<p>Una posición por cuenta. Entrada y unidades por lote ficticias de EUR/USD (1,1000 y 100.000), oro (2.400 y 100) y bitcoin (60.000 y 1). La cartera mixta reparte las cuentas entre los tres instrumentos. Los escenarios de un solo símbolo mantienen los demás precios sin cambios.</p>
+<p>El margen se calcula al abrir. Se mide el stop out al precio de cada lado y se estima el cierre de toda la cartera con deslizamiento y saldo mínimo de cero por cuenta. Un punto básico equivale al 0,01 %. Se excluyen comisiones, swaps y coberturas externas.</p>
+<p>Los límites son supuestos del ensayo. Una alerta requiere revisar el riesgo antes de abrir posiciones. Los valores iniciales no son recomendaciones ni acreditan solvencia.</p></section>
+<section><h2>Últimos 20 ensayos guardados</h2>
+{% for h in history %}<p><a href="{{ url }}?report={{ h.pk }}">Ensayo #{{ h.pk }}</a> · {{ h.created_at|date:"d/m/Y H:i" }} · Responsable #{{ h.user_id }}</p>{% empty %}Todavía no hay informes guardados.{% endfor %}</section>
+</div>{% endblock %}

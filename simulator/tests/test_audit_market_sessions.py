@@ -31,6 +31,10 @@ class ExplicitTimestampTests(TestCase):
         self.assertIn("EUR/USD    FOREX_24_5       WEEKEND", out)
         self.assertIn("BTCUSD     CRYPTO_24_7      OPEN", out)
         self.assertIn("Total: 41  OPEN=8  OTHER=33", out)
+        opened = {cols[0] for line in out.splitlines()
+                  if len(cols := line.split()) >= 3 and cols[2] == "OPEN"}
+        self.assertEqual(opened, {"BTCUSD", "ETHUSD", "SOLUSD", "LTCUSD",
+                                  "XRPUSD", "ADAUSD", "DOGEUSD", "BCHUSD"})
 
     def test_reproducible_across_runs(self):
         out1, _ = run_audit("--at", "2026-07-15T14:00:00+00:00")

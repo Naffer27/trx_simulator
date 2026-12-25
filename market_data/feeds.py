@@ -1258,6 +1258,12 @@ class FeedManager:
             return set(Position.objects.values_list("symbol", flat=True).distinct())
 
         db_symbols = await database_sync_to_async(_open_symbols)()
+        if 'XAU/USD' in db_symbols:
+            try:
+                from simulator.demo_gold_close import schedule_refresh
+                schedule_refresh()
+            except Exception as exc:
+                log.warning('DEMO gold refresh unavailable (%s)', type(exc).__name__)
         with self._lock:
             previously_marked = set(self._position_symbols)
         to_add    = db_symbols - previously_marked

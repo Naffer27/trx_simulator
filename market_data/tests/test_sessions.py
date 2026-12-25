@@ -10,7 +10,7 @@ simulator/tests/test_feeds_market_session_integration.py).
 import ast
 import pathlib
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import market_data.sessions as sessions_pkg
@@ -82,6 +82,50 @@ class MetalsCalendarTests(unittest.TestCase):
         self.assertEqual(result.order_policy, OrderPolicy.MARKET_CLOSED)
         self.assertEqual(result.reason_code, SessionReasonCode.DAILY_MAINTENANCE)
         self.assertEqual(result.next_open_at, _dt(2026, 7, 15, 22, 0))
+
+    def test_metals_maintenance_tracks_new_york_time(self):
+        for close in (_dt(2026, 12, 14, 22), _dt(2026, 7, 15, 21)):
+            reopen = close + timedelta(hours=1)
+            for symbol in ("XAU/USD", "XAG/USD"):
+                with self.subTest(symbol=symbol, close=close):
+                    for now in (close - timedelta(minutes=21), close - timedelta(microseconds=1)):
+                        before = evaluate_market_session_for_symbol(symbol, now=now)
+                        self.assertEqual(before.state, MarketSessionState.OPEN)
+                        self.assertEqual(before.next_close_at, close)
+                        self.assertIsNone(before.next_open_at)
+                    for now in (close, close + timedelta(minutes=39), reopen - timedelta(microseconds=1)):
+                        paused = evaluate_market_session_for_symbol(symbol, now=now)
+                        self.assertEqual(paused.timezone, "America/New_York")
+                        self.assertEqual(paused.state, MarketSessionState.MAINTENANCE)
+                        self.assertEqual(paused.reason_code, SessionReasonCode.DAILY_MAINTENANCE)
+                        self.assertEqual(paused.order_policy, OrderPolicy.MARKET_CLOSED)
+                        self.assertEqual(paused.next_open_at, reopen)
+                        self.assertIsNone(paused.next_close_at)
+                    for now in (reopen, reopen + timedelta(hours=2)):
+                        after = evaluate_market_session_for_symbol(symbol, now=now)
+                        self.assertEqual(after.order_policy, OrderPolicy.OPEN_NORMAL)
+                        self.assertEqual(after.next_close_at, close + timedelta(days=1))
+
+    def test_gold_weekend_including_dst_transitions(self):
+        for friday, sunday in (
+            (_dt(2026, 3, 6, 22), _dt(2026, 3, 8, 22)),
+            (_dt(2026, 7, 17, 21), _dt(2026, 7, 19, 22)),
+            (_dt(2026, 10, 30, 21), _dt(2026, 11, 1, 23)),
+            (_dt(2026, 12, 11, 22), _dt(2026, 12, 13, 23)),
+        ):
+            with self.subTest(friday=friday):
+                before = evaluate_market_session_for_symbol("XAU/USD", now=friday - timedelta(microseconds=1))
+                self.assertEqual(before.next_close_at, friday)
+                for now in (friday, friday + timedelta(days=1), sunday - timedelta(microseconds=1)):
+                    weekend = evaluate_market_session_for_symbol("XAU/USD", now=now)
+                    self.assertEqual(weekend.state, MarketSessionState.WEEKEND)
+                    self.assertEqual(weekend.reason_code, SessionReasonCode.WEEKEND_CLOSURE)
+                    self.assertEqual(weekend.order_policy, OrderPolicy.MARKET_CLOSED)
+                    self.assertEqual(weekend.next_open_at, sunday)
+                    self.assertIsNone(weekend.next_close_at)
+                opened = evaluate_market_session_for_symbol("XAU/USD", now=sunday)
+                self.assertEqual(opened.order_policy, OrderPolicy.OPEN_NORMAL)
+                self.assertEqual(opened.next_close_at, sunday + timedelta(hours=23))
 
     def test_closed_on_weekend_too(self):
         result = evaluate_market_session_for_symbol("XAU/USD", now=_dt(2026, 7, 11, 12, 0))  # Saturday

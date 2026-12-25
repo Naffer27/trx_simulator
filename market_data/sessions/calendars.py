@@ -73,7 +73,7 @@ def _next_weekday_open(now_local: datetime, *, hour: int, minute: int = 0) -> da
             return candidate
 
 
-# ─── weekly Sun 22:00 UTC -> Fri 22:00 UTC window (forex, metals) ──────────
+# ─── weekly Sun 22:00 UTC -> Fri 22:00 UTC window (forex only) ──────────
 
 _WEEK_OPEN_WEEKDAY = 6   # Sunday
 _WEEK_OPEN_HOUR = 22
@@ -110,36 +110,41 @@ def forex_24_5(now_utc: datetime) -> _RawEvaluation:
     )
 
 
-# 21:00-22:00 UTC daily settlement gap, Mon-Fri, in addition to the weekly window.
-_METALS_MAINT_START_HOUR = 21
-_METALS_MAINT_END_HOUR = 22
+# Metals settle on New York time. Return all session boundaries in UTC.
+_METALS_CLOSE_HOUR = 17
+_METALS_OPEN_HOUR = 18
 
 
 def metals_23_5(now_utc: datetime) -> _RawEvaluation:
-    """Documented approximation: same weekly window as forex, plus a short
-    daily maintenance gap. No holiday calendar."""
-    week_open, week_close = _weekly_window(now_utc)
-    if not (week_open <= now_utc < week_close):
-        next_open = week_open + timedelta(days=7)
+    """Sunday 18:00 to Friday 17:00 ET, paused 17:00-18:00 Mon-Thu.
+    No holiday calendar."""
+    local = now_utc.astimezone(_NY_TZ)
+    weekday = local.weekday()
+    if (
+        (weekday == 4 and local.hour >= _METALS_CLOSE_HOUR)
+        or weekday == 5
+        or (weekday == 6 and local.hour < _METALS_OPEN_HOUR)
+    ):
+        # The UTC offset can change between Friday's close and Sunday's open.
+        next_open = _next_weekday_at(local, weekday=6, hour=_METALS_OPEN_HOUR)
         return _RawEvaluation(
             state=MarketSessionState.WEEKEND, reason_code=SessionReasonCode.WEEKEND_CLOSURE,
-            timezone="UTC", next_open_at=next_open,
+            timezone=_NY_TZ.key, next_open_at=next_open.astimezone(_UTC),
         )
 
-    maint_start = now_utc.replace(hour=_METALS_MAINT_START_HOUR, minute=0, second=0, microsecond=0)
-    maint_end = now_utc.replace(hour=_METALS_MAINT_END_HOUR, minute=0, second=0, microsecond=0)
-
-    if maint_start <= now_utc < maint_end:
+    if _METALS_CLOSE_HOUR <= local.hour < _METALS_OPEN_HOUR:
+        next_open = local.replace(hour=_METALS_OPEN_HOUR, minute=0, second=0, microsecond=0)
         return _RawEvaluation(
             state=MarketSessionState.MAINTENANCE, reason_code=SessionReasonCode.DAILY_MAINTENANCE,
-            timezone="UTC", next_open_at=maint_end,
+            timezone=_NY_TZ.key, next_open_at=next_open.astimezone(_UTC),
         )
 
-    next_close = maint_start if now_utc < maint_start else maint_start + timedelta(days=1)
-    next_close = min(next_close, week_close)
+    next_close = local.replace(hour=_METALS_CLOSE_HOUR, minute=0, second=0, microsecond=0)
+    if local >= next_close:
+        next_close += timedelta(days=1)
     return _RawEvaluation(
         state=MarketSessionState.OPEN, reason_code=SessionReasonCode.MARKET_OPEN,
-        timezone="UTC", next_close_at=next_close,
+        timezone=_NY_TZ.key, next_close_at=next_close.astimezone(_UTC),
     )
 
 

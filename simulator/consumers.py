@@ -5390,6 +5390,13 @@ class TradingConsumer(AsyncWebsocketConsumer):
             # evaluate_market_session_for_symbol() gate).
             from .broker_exposure import _resolve_symbol_prices
             _price_resolution = _resolve_symbol_prices({p.symbol for p in open_positions})
+            _demo_gold = None
+            if (account.account_type == 'DEMO'
+                    and _price_resolution.get('XAU/USD') == (None, 'UNAVAILABLE')):
+                from .demo_gold_close import for_order
+                _demo_gold = for_order(account.account_type, symbol)
+                if _demo_gold is not None:
+                    _price_resolution['XAU/USD'] = (_demo_gold['mid'], _demo_gold['state'])
             _unpriced_symbols = [
                 p.symbol for p in open_positions
                 if _price_resolution.get(p.symbol, (None, "UNAVAILABLE"))[1] not in ("FRESH", "MARKET_CLOSED_FROZEN")
@@ -5445,7 +5452,8 @@ class TradingConsumer(AsyncWebsocketConsumer):
                     )
                 else:
                     from .closed_market_valuation import closed_quote
-                    _frozen = closed_quote(_p.symbol)
+                    _frozen = (_demo_gold if _p.symbol == 'XAU/USD' and _demo_gold is not None
+                               else closed_quote(_p.symbol))
                     _close_px = float(_frozen['bid' if _p.side == 'BUY' else 'ask'])
                 fresh_floating_pnl += pnl_engine.position_pnl_float(
                     _p.side.lower(), float(_p.avg_price), _close_px, float(_p.qty), _p.symbol,

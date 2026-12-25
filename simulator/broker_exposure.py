@@ -392,6 +392,7 @@ def calculate_broker_exposure(
     simulated_residual: bool = False,
     simulation_accounts: "frozenset | None" = None,
     risk_scope: "str | None" = None,
+    demo_crypto_order: "str | None" = None,
 ) -> BrokerExposureBreakdown:
     """
     The one aggregation function — every broker_exposure_for_* helper
@@ -456,6 +457,12 @@ def calculate_broker_exposure(
         positions = [p for p in positions if residual.get(p.pk) != 0]
     symbols = {p.symbol for p in positions}
     price_resolution = _resolve_symbol_prices(symbols)
+    if (risk_scope == RISK_SCOPE_DEMO and demo_crypto_order
+            and price_resolution.get('XAU/USD') == (None, 'UNAVAILABLE')):
+        from .demo_gold_close import for_order
+        archive = for_order('DEMO', demo_crypto_order)
+        if archive is not None:
+            price_resolution['XAU/USD'] = (archive['mid'], archive['state'])
     specs = _spec_cache_for_symbols(symbols)
 
     by_symbol: dict[str, SymbolExposureBreakdown] = {}

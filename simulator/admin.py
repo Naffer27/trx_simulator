@@ -1405,7 +1405,10 @@ class RiskRuleAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         from .exposure_admin import desk
-        return [path("limites-demo/", self.admin_site.admin_view(
+        from .stress_admin import desk as stress_desk
+        return [path("estres-demo/", self.admin_site.admin_view(
+            lambda request: stress_desk(request, self)), name="simulator_stress_demo"),
+                path("limites-demo/", self.admin_site.admin_view(
             lambda request: desk(self, request)), name="simulator_exposure_demo")] + super().get_urls()
 
     @admin.display(description="Límite de exposición DEMO")

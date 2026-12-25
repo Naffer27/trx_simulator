@@ -8,3 +8,8 @@
 {% if account_scope == 'demo' and perms.simulator.view_riskrule %}
   <a href="{% url 'admin:simulator_exposure_demo' %}" class="{{ link_class }}">Límites DEMO →</a>
 {% endif %}
+
+{% url 'admin:simulator_stress_demo' as stress_url %}
+{% if stress_url and account_scope == 'demo' and perms.simulator.view_riskrule and perms.simulator.view_brokersnapshot %}
+  <a href="{{ stress_url }}" class="{{ link_class }}">Estrés financiero · DEMO →</a>
+{% endif %}

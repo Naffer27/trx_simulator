@@ -637,6 +637,15 @@ def validate_new_order(
         book = _exposure.broker_exposure_snapshot(risk_scope=risk_scope)
     else:
         book = _resolve_broker_exposure_for_validation(account_id, risk_scope=risk_scope)
+    # Only attempt a second full valuation on an incomplete, unadjusted
+    # demo book. All positions, USD conversions and all nine checks still apply.
+    if (risk_scope == _exposure.RISK_SCOPE_DEMO
+            and book.unavailable_symbols == ['XAU/USD'] and not book.stale_symbols
+            and not _should_use_dealing_desk_adjusted_exposure(account_id)):
+        from .demo_gold_close import for_order
+        if for_order(account_type, symbol) is not None:
+            book = _exposure.calculate_broker_exposure(
+                risk_scope=risk_scope, demo_crypto_order=symbol)
 
     # USD value of one base unit: supports quote-USD, base-USD and FX crosses
     # through the same conversion rules as required margin. This is a local
