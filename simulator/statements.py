@@ -7,7 +7,8 @@ from decimal import Decimal
 
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
-from django.db.models import Max, Q, Sum
+from django.db.models import Count, Max, Q, Sum
+from django.db.models.functions import TruncDate
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -155,9 +156,24 @@ def withdrawal_summary(qs, span):
     )
 
 
-def ib_totals(ref, span):
+def commissions(ref, direct=None):
+    obligations = Obligation.objects.filter(referral=ref, currency="USD")
+    adjustments = Adjustment.objects.filter(
+        referral=ref, obligation__referral=ref, obligation__currency="USD", status=Adjustment.ST_EXECUTED
+    )
+    if direct is not None:
+        # A registration cohort is limited to the affiliate's direct clients.
+        direct_ids = direct.order_by().values("pk")
+        obligations = obligations.filter(attribution_id__in=direct_ids).exclude(
+            rule_type=IBCommissionRule.RULE_SUB_IB_PER_LOT
+        )
+        adjustments = adjustments.filter(obligation__in=obligations.order_by().values("pk"))
+    return obligations, adjustments
+
+
+def ib_totals(ref, span, direct=None):
     """Generation, settlement and reversals are independent events, even across months."""
-    base = Obligation.objects.filter(referral=ref, currency="USD")
+    base, adjustments = commissions(ref, direct)
     created = Q(**span.bounds("created_at"))
     paid = Q(status=Obligation.ST_CREDITED, **span.bounds("credited_at"))
     pending = created & (
@@ -175,13 +191,7 @@ def ib_totals(ref, span):
             )
         }
     )
-    rev = Adjustment.objects.filter(
-        referral=ref,
-        obligation__referral=ref,
-        obligation__currency="USD",
-        status=Adjustment.ST_EXECUTED,
-        **span.bounds("executed_at"),
-    )
+    rev = adjustments.filter(**span.bounds("executed_at"))
     amounts["reversed"] = rev.aggregate(total=Sum("amount", default=ZERO))["total"]
     amounts["net"] = amounts["credited"] - amounts["reversed"]
     return amounts
@@ -221,14 +231,14 @@ def account_report(user, key, span):
     """Scope at the database boundary. Never switch the session's trading account."""
     if key == "wallet":
         obj = get_object_or_404(Wallet, user=user)
-        report = Report("Cartera", f"Cliente {user.pk} / Cartera {obj.pk}", span, obj.currency)
+        report = Report("Cartera · Movimientos", f"Cliente {user.pk} / Cartera {obj.pk}", span, obj.currency)
         entries = obj.transactions.select_related("deposit", "lumaquote", "wallet", "internal_transfer")
         stored = obj.available_balance
     else:
         if not key.isascii() or not key.isdecimal() or len(key) > 18:
             raise Http404
         obj = get_object_or_404(TradingAccount, pk=int(key), user=user)
-        report = Report("Cuenta de trading", f"Cuenta {obj.pk} / {obj.account_type}", span, obj.currency)
+        report = Report("Trading · Movimientos", f"Cuenta {obj.pk} / {obj.account_type}", span, obj.currency)
         entries = LedgerEntry.objects.filter(account=obj)
         stored = obj.balance
     ordered = entries.order_by("created_at", "pk")
@@ -312,9 +322,41 @@ def check_posting(item, ref, expected, kind):
         raise InvalidReport("El movimiento IB requiere una revisión de cartera.")
 
 
-def ib_report(ref, span):
-    report = Report("Comisiones IB", f"Afiliado {ref.pk}", span)
-    totals = ib_totals(ref, span)
+def ib_report(ref, span, basis="activity"):
+    from .ib_reporting import commercial_lots, direct_clients
+
+    clients = direct_clients(ref, span.end).filter(attributed_at__lt=span.end)
+    direct = None
+    if basis == "registration":
+        clients = clients.filter(**span.bounds("referred_user__date_joined"))
+        direct = clients
+        report = Report("Comisiones IB · Altas directas", f"Afiliado {ref.pk}", span)
+        report.notes.append(
+            "Filtro por fecha de registro. Solo referidos directos dados de alta en el intervalo. "
+            "Importes acumulados hasta el cierre. Se excluyen las comisiones de red."
+        )
+        days = (
+            clients.order_by()
+            .annotate(day=TruncDate("referred_user__date_joined", tzinfo=UTC))
+            .values("day")
+            .annotate(total=Count("pk"))
+            .order_by("day")
+        )
+        for day in days.iterator():
+            report.add(
+                datetime.combine(day["day"], time.min, UTC),
+                "Altas del día",
+                "",
+                f"Clientes directos {day['total']}",
+            )
+        # Keep the chosen dates on the document. Use all recorded activity through that cutoff.
+        span = Window(None, span.end)
+    elif basis == "activity":
+        report = Report("Comisiones IB · Movimientos", f"Afiliado {ref.pk}", span)
+        report.notes.append("Filtro por fecha de movimiento. Incluye clientes de cualquier fecha de alta.")
+    else:
+        raise InvalidReport("Elige fecha de movimiento o de registro.")
+    totals = ib_totals(ref, span, direct)
     report.totals = {
         "Generado": totals["generated"],
         "Pendiente": totals["pending"],
@@ -323,12 +365,10 @@ def ib_report(ref, span):
         "Neto acreditado": totals["net"],
     }
     report.notes += [
-        "Neto = acreditaciones menos ajustes ejecutados en el período. Las altas usan su propia fecha.",
-        "Pendiente incluye aprobaciones sin abono de las comisiones generadas en el período.",
+        "Neto = acreditaciones menos ajustes ejecutados en el intervalo contable.",
+        "Pendiente incluye aprobaciones sin abono de las comisiones del informe.",
     ]
-    from .ib_reporting import commercial_lots, direct_clients
-
-    users = direct_clients(ref, span.end).values("referred_user_id")
+    users = clients.values("referred_user_id")
     lots = commercial_lots(span.end).filter(account__user_id__in=users, **span.bounds("created_at"))
     volume = lots.aggregate(total=Sum("qty", default=ZERO))["total"]
     deposits = sum(
@@ -349,7 +389,7 @@ def ib_report(ref, span):
             f"Solicitudes completadas sin fecha de pago verificable {payout['unknown']:.2f} USD. Se excluyen del total pagado."
         )
     report.notes.append(f"Retenido dentro del pendiente según registro disponible {totals['held']:.2f} USD.")
-    base = Obligation.objects.filter(referral=ref, currency="USD")
+    base, adjustments = commissions(ref, direct)
     created = Q(**span.bounds("created_at"))
     paid = Q(status=Obligation.ST_CREDITED, **span.bounds("credited_at"))
     credited = adjusted = generated = ZERO
@@ -359,12 +399,12 @@ def ib_report(ref, span):
         .order_by("created_at", "pk")
         .iterator()
     ):
-        direct = (
+        is_direct = (
             ob.rule_type != IBCommissionRule.RULE_SUB_IB_PER_LOT
             and ob.attribution_id
             and ob.attribution.referral_id == ref.pk
         )
-        source = f"Directa / Ref. {ob.attribution_id}" if direct else "Red"
+        source = f"Directa / Ref. {ob.attribution_id}" if is_direct else "Red"
         if span.contains(ob.created_at):
             detail = [source, ob.rule_type]
             if ob.basis_quantity is not None:
@@ -387,19 +427,11 @@ def ib_report(ref, span):
             check_posting(ob, ref, ob.calculated_amount, WalletTransaction.TX_REBATE)
             credited += ob.calculated_amount
             report.add(ob.credited_at, "Abono", ob.pk, source, ob.calculated_amount)
-    adjustments = Adjustment.objects.filter(
-        referral=ref,
-        obligation__referral=ref,
-        obligation__currency="USD",
-        status=Adjustment.ST_EXECUTED,
-        **span.bounds("executed_at"),
-    )
-    if Adjustment.objects.filter(
-        referral=ref, status=Adjustment.ST_EXECUTED, executed_at=None, **span.bounds("created_at")
-    ).exists():
+    if adjustments.filter(executed_at=None, **span.bounds("created_at")).exists():
         raise InvalidReport("Hay ajustes sin fecha de ejecución. Solicita revisión.")
     for adj in (
-        adjustments.select_related("treasury_operation__wallet_transaction__wallet")
+        adjustments.filter(**span.bounds("executed_at"))
+        .select_related("treasury_operation__wallet_transaction__wallet")
         .order_by("executed_at", "pk")
         .iterator()
     ):
@@ -429,7 +461,9 @@ def download(request, *, affiliate=False):
                     cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             span = window(request.GET, timezone.now())
             if affiliate:
-                report = ib_report(get_object_or_404(Referral, user=request.user), span)
+                report = ib_report(
+                    get_object_or_404(Referral, user=request.user), span, request.GET.get("basis", "activity")
+                )
             else:
                 report = account_report(request.user, request.GET.get("account", "wallet"), span)
     except InvalidReport as exc:

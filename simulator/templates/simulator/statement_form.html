@@ -9,7 +9,14 @@
 </style>
 <form class="mb-report" method="get" action="{% if report_ib %}{% url 'simulator:ib_statement' %}{% else %}{% url 'simulator:customer_statement' %}{% endif %}">
   <strong>{% if ui_lang == 'en' %}Statement{% else %}Extracto{% endif %} {% if report_ib %}IB{% endif %} · UTC</strong>
-  {% if not report_ib %}
+  {% if report_ib %}
+  <label class="mb-for">{% if ui_lang == 'en' %}Filter by{% else %}Filtrar por{% endif %}
+    <select name="basis">
+      <option value="activity">{% if ui_lang == 'en' %}Activity date{% else %}Fecha del movimiento{% endif %}</option>
+      <option value="registration">{% if ui_lang == 'en' %}Sign-up · direct clients{% else %}Alta · clientes directos{% endif %}</option>
+    </select>
+  </label>
+  {% else %}
   <label class="mb-for">{% if ui_lang == 'en' %}Source{% else %}Origen{% endif %}
   <select name="account"><option value="wallet">{% if ui_lang == 'en' %}Wallet{% else %}Cartera{% endif %}</option>
   {% for acc in statement_accounts %}<option value="{{ acc.pk }}" {% if account.pk == acc.pk %}selected{% endif %}>#{{ acc.pk }} · {{ acc.account_type }}</option>{% endfor %}</select></label>
@@ -18,5 +25,5 @@
   <label>{% if ui_lang == 'en' %}To{% else %}Hasta{% endif %}<input type="date" name="to" max="{{ today }}" value="{{ date_to }}" required></label>
   <button name="format" value="pdf">PDF</button><button name="format" value="csv">CSV</button>
   {% if apply_history %}<button formaction="{% url 'simulator:history' %}" name="filter" value="dates">{% if ui_lang == 'en' %}Filter history{% else %}Filtrar historial{% endif %}</button><a href="{% url 'simulator:history' %}">{% if ui_lang == 'en' %}All{% else %}Todo{% endif %}</a>{% endif %}
-  <small>{% if ui_lang == 'en' %}Inclusive calendar dates. Leave the start empty for all previous activity. {% if apply_history %}Statements cover all symbols. The history filter applies to the active account.{% endif %}{% else %}Fechas incluidas. Deja «Desde» vacío para incluir todo el historial. {% if apply_history %}El extracto incluye todos los instrumentos. El filtro del historial se aplica a la cuenta activa.{% endif %}{% endif %}</small>
+  <small>{% if ui_lang == 'en' %}{% if report_ib %}Sign-up includes only direct clients who registered in the date range, with totals through the end date. {% endif %}Inclusive calendar dates. Leave the start empty for all previous activity. {% if apply_history %}Statements cover all symbols. The history filter applies to the active account.{% endif %}{% else %}{% if report_ib %}Por alta se incluyen solo los clientes directos registrados en esas fechas, con importes acumulados hasta el cierre. {% endif %}Fechas incluidas. Deja «Desde» vacío para incluir todo el historial. {% if apply_history %}El extracto incluye todos los instrumentos. El filtro del historial se aplica a la cuenta activa.{% endif %}{% endif %}</small>
 </form>

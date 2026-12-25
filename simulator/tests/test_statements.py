@@ -131,6 +131,29 @@ class Informes(TestCase):
         )
         self.assertEqual(values, (0, 0, 0, 25))
 
+    def test_export_dates_and_privacy(self):
+        self.credit(crm.luma, amount="25")
+        url = "/associates/statement/"
+        opt = dict(format="csv", period="7d")
+        self.assertContains(self.get(url, **opt), "IB · Movimientos")
+        self.assertContains(self.get(url, **opt), "Depósitos 25.00")
+        opt["basis"] = "registration"
+        table = self.get(url, **opt)
+        self.assertContains(table, "IB · Altas directas")
+        self.assertContains(table, "Depósitos 0.00")
+        self.assertNotContains(table, "Altas del día")
+        shift(self.u, date_joined=ago(3))
+        shift(self.a, attributed_at=ago(2))
+        table = self.get(url, **opt)
+        self.assertContains(table, "Altas del día")
+        self.assertContains(table, "Clientes directos 1")
+        self.assertNotContains(table, self.u.email)
+        self.assertContains(table, "Depósitos 25.00")
+        opt["format"] = "pdf"
+        pdf = self.get(url, **opt)
+        self.assertEqual(pdf["Content-Disposition"][:-5], table["Content-Disposition"][:-5])
+        self.assertEqual(self.client.get(url, {"basis": "other", "format": "csv"}).status_code, 400)
+
     def test_history(self):
         acct = make_account(self.u, account_type="DEMO", balance=55)
         x = make_trade(acct, symbol="BTCUSD", exit_price="1.23", profit_loss="12")
@@ -300,6 +323,10 @@ class Informes(TestCase):
         self.assertNotContains(res, "999.00")
         self.assertNotContains(res, self.u.email)
         self.assertIn("attachment", res["Content-Disposition"])
+        cohort = self.get("/associates/statement/", format="csv", period="all", basis="registration")
+        self.assertNotContains(cohort, ",Generación,")
+        self.assertNotContains(cohort, self.u.email)
+        self.assertNotContains(cohort, "999.00")
 
 
 @override_settings(IB_SETTLEMENT_FROM="2020-01-01T00:00:00+00:00")
@@ -326,6 +353,24 @@ class Neto(TestCase):
         shift(ob, calculated_amount=M("17.00"))
         self.client.force_login(self.ib)
         self.assertEqual(self.client.get("/associates/statement/", {"format": "pdf"}).status_code, 400)
+
+    def test_direct_scope_reversal(self):
+        ob = self.credit()
+        a, op = self.adjustment(ob)
+        self.post(op)
+        self.assertEqual(ar.reconcile_pending_adjustments()["executed"], 1)
+        self.client.force_login(self.ib)
+        path = "/associates/statement/"
+        opts = {"format": "csv", "period": "all", "basis": "registration"}
+        self.assertContains(self.client.get(path, opts), "Neto acreditado,10.00")
+        shift(self.client_user, date_joined=ago(70))
+        opts["period"] = "7d"
+        table = self.client.get(path, opts)
+        self.assertContains(table, "Neto acreditado,0.00")
+        self.assertNotContains(table, ",Ajuste,")
+        self.assertNotContains(table, ",Abono,")
+        opts["basis"] = "activity"
+        self.assertContains(self.client.get(path, opts), "Neto acreditado,10.00")
 
     def test_net(self):
         ob = self.credit()
