@@ -168,22 +168,27 @@ def generate_per_lot_obligation(lot_execution_event: LotExecutionEvent):
     LedgerEntry, no TreasuryOperationRequest. Only ever writes a PENDING
     IBCommissionObligation row.
     """
+    return get_or_create_per_lot(lot_execution_event)[0]
+
+
+def get_or_create_per_lot(lot_execution_event):
+    """Report actual inserts, including races and the network's direct leg."""
     # Cash-funded trading accounts only. Demo/prop balances are synthetic;
     # an execution there must not create a cash-payable per-lot liability.
     if lot_execution_event.account.account_type not in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES:
-        return None
+        return None, False
 
     user = lot_execution_event.account.user
     if user is None:
-        return None
+        return None, False
 
     attribution = client_attribution(user.pk, lot_execution_event.created_at)
     if attribution is None:
-        return None
+        return None, False
 
     referral = attribution.referral
     if not _referral_is_active(referral):
-        return None
+        return None, False
 
     try:
         rule = resolve_applicable_rule(
@@ -197,10 +202,10 @@ def generate_per_lot_obligation(lot_execution_event: LotExecutionEvent):
             "an obligation: %s",
             lot_execution_event.pk, referral.pk, exc,
         )
-        return None
+        return None, False
 
     if rule is None:
-        return None
+        return None, False
 
     basis_quantity = lot_execution_event.qty
     applied_fixed_rate = rule.fixed_amount
@@ -238,6 +243,7 @@ def generate_per_lot_obligation(lot_execution_event: LotExecutionEvent):
                 },
             )
     except IntegrityError:
+        created = False
         obligation = IBCommissionObligation.objects.get(
             referral=referral,
             rule_type=IBCommissionRule.RULE_PER_LOT,
@@ -245,7 +251,7 @@ def generate_per_lot_obligation(lot_execution_event: LotExecutionEvent):
             source_event_id=lot_execution_event.pk,
         )
 
-    return obligation
+    return obligation, created
 
 
 def generate_challenge_percent_obligation(enrollment: ChallengeEnrollment):

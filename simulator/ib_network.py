@@ -7,11 +7,12 @@ import time
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 from django.db.models import Exists, OuterRef, Q
 from .models import (Referral, ReferralAttribution, IBCommissionRule, IBCommissionObligation,
                      IBNetworkLink, IBNetworkExecution, IBNetworkCarry, IBNetworkAccrual,
                      LotExecutionEvent, TradingAccount, IBNetworkPercentagePlan)
-from .ib_commission import generate_per_lot_obligation, resolve_applicable_rule
+from .ib_commission import get_or_create_per_lot, resolve_applicable_rule
 
 from .ib_network_controls import IBPaymentBlocked, client_attribution, require_direct
 
@@ -77,10 +78,11 @@ def _process_execution(event):
     """Return a receipt and the outcome of this attempt while holding the lock."""
 
     with transaction.atomic():
+        inserted = False
         _lock_network()
         done = IBNetworkExecution.objects.filter(event=event).first()
         if done:
-            return done, "duplicate", 0
+            return done, "duplicate", 0, False
         # Lock beneficiaries in ascending PK order, matching risk/settlement locks.
         attr = client_attribution(event.account.user_id, event.created_at)
         chain = ancestors(attr.referral, event.created_at) if attr else []
@@ -88,21 +90,21 @@ def _process_execution(event):
         refs = {r.pk: r for r in Referral.objects.select_for_update().filter(pk__in=[r.pk for r in beneficiaries]).order_by('pk')}
         done = IBNetworkExecution.objects.create(event=event)
         if event.account.account_type not in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES or not attr:
-            return done, "excluded", 0
+            return done, "excluded", 0, inserted
         if refs[attr.referral_id].risk_status != Referral.RISK_ACTIVE:
-            return done, "excluded", 0
+            return done, "excluded", 0, inserted
         # Surface ambiguous rules as retryable rather than permanently skipping.
         resolve_applicable_rule(attr.referral, IBCommissionRule.RULE_PER_LOT, event.created_at)
-        direct = generate_per_lot_obligation(event)
+        direct, inserted = get_or_create_per_lot(event)
         if not direct:
-            return done, "excluded", 0
+            return done, "excluded", 0, inserted
         from .ib_percentage import resolve_percentage_plan
         plan = resolve_percentage_plan(attr.referral, event.created_at)
         budget_rule = None
         if plan is None:
             budget_rule = resolve_applicable_rule(attr.referral, IBCommissionRule.RULE_SUB_IB_BUDGET, event.created_at)
             if not budget_rule or budget_rule.fixed_amount is None:
-                return done, "excluded", 0
+                return done, "excluded", 0, inserted
         direct = IBCommissionObligation.objects.select_for_update().get(pk=direct.pk)
         require_direct(direct)
         generated = 0
@@ -146,7 +148,7 @@ def _process_execution(event):
                     metadata={'budget_rule_id': budget_rule.pk,
                               'base_rate': str(rule.fixed_amount),
                               'divisor': str(2 ** (level - 1))})
-        return done, ("accrued" if accrued else "excluded"), generated
+        return done, ("accrued" if accrued else "excluded"), generated, inserted
 
 
 def _record_accrual(done, attr, ancestor, rule, level, amount, event, *,
@@ -179,7 +181,7 @@ def _record_accrual(done, attr, ancestor, rule, level, amount, event, *,
 
 def sweep_network(batch_size=500):
     """Prefer eligible events. Receipts are authoritative; the cursor only rotates retries."""
-    result = dict(scanned=0, generated=0, accrued=0, excluded=0, duplicate=0, waiting=0, failed=0)
+    result = dict(scanned=0, generated=0, direct_created=0, accrued=0, excluded=0, duplicate=0, waiting=0, failed=0)
     first = IBCommissionRule.objects.filter(rule_type=IBCommissionRule.RULE_SUB_IB_BUDGET).order_by('effective_from').first()
     plan = IBNetworkPercentagePlan.objects.order_by('effective_from').first()
     starts = [row.effective_from for row in (first, plan) if row is not None]
@@ -191,7 +193,7 @@ def sweep_network(batch_size=500):
     ).filter(Q(is_held=True) | Q(status__in=(
         IBCommissionObligation.ST_CANCELLED, IBCommissionObligation.ST_REVERSED,
     )))
-    pending = LotExecutionEvent.objects.filter(created_at__gte=min(starts)).filter(
+    pending = LotExecutionEvent.objects.filter(created_at__gte=min(starts), created_at__lte=timezone.now()).filter(
         ~Exists(IBNetworkExecution.objects.filter(event_id=OuterRef('pk')))
     )
     # Holds are reviewed on every pass, without taking a slot or writing a receipt.
@@ -213,7 +215,8 @@ def sweep_network(batch_size=500):
         after = event.pk
         result['scanned'] += 1
         try:
-            _, outcome, created = _process_execution(event)
+            _, outcome, created, direct_created = _process_execution(event)
+            result["direct_created"] += int(direct_created)
             result[outcome] += 1
             result['generated'] += created  # new, payable network obligations only
         except IBPaymentBlocked:

@@ -341,7 +341,7 @@ class Command(BaseCommand):
             # shape simulator/tests/test_ib_portal_08b.py's own
             # _make_lot_event() fixture already uses), NOT via the live
             # WS trading engine (consumers.py is protected and out of
-            # scope for a management command). Timestamped a few minutes
+            # scope for a management command). Timestamped immediately
             # AFTER the rule above (never before it — see the rule-
             # timing note above — and never in the future relative to
             # when this command actually runs) so every event falls
@@ -355,16 +355,12 @@ class Command(BaseCommand):
             lot_events = []
             for acc in live_accounts:
                 for _ in range(random.randint(2, 4)):
-                    created_at = rule_effective_from + timezone.timedelta(
-                        seconds=random.randint(1, 120),
-                    )
                     qty = Decimal(str(round(random.uniform(0.05, 0.40), 2)))
                     ev = LotExecutionEvent.objects.create(
                         account=acc, position=None, symbol="EUR/USD", side=random.choice(["BUY", "SELL"]),
                         qty=qty, execution_price=Decimal("1.10000"),
                         merged=False, entry_path=LotExecutionEvent.ENTRY_MANUAL_WS,
                     )
-                    LotExecutionEvent.objects.filter(pk=ev.pk).update(created_at=created_at)
                     lot_events.append(ev)
 
             # ── Real sweep — the exact, unmodified

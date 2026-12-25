@@ -827,8 +827,8 @@ class AuditabilityTests(TestCase):
             "referral": referral.pk,
             "enabled": "on",
             "fixed_amount": "6.50",
-            "effective_from_0": timezone.now().date().isoformat(),
-            "effective_from_1": "00:00:00",
+            "effective_from_0": "",  # immediate, never backdated
+            "effective_from_1": "",
         }, follow=True)
         self.assertTrue(
             AuditLog.objects.filter(event_type="ib_admin.rule_created").exists(),

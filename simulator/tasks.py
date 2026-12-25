@@ -2005,7 +2005,11 @@ def sweep_ib_commission_triggers_task(self, minutes_back: int = 30) -> dict:
 
     from .ib_network import sweep_network
     network = sweep_network()
-    per_lot = sweep_per_lot(cutoff)
+    per_lot = sweep_per_lot(cutoff, scheduled=True)
+    # The network transaction can also insert the direct obligation. Count
+    # that insert once under PER_LOT, distinct from the upper-level awards.
+    for key in ("scanned", "generated"):
+        per_lot[key] += network["direct_created"]
     challenge_percent = sweep_challenge_percent(cutoff)
     deposit_percent = sweep_deposit_percent(cutoff)
     trading_commission_revenue_share = sweep_trading_commission_revenue_share(cutoff)

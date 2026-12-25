@@ -12,9 +12,9 @@
 .sm-val{font-size:.95rem;color:var(--gold);font-weight:800;margin-top:2px;}
 .tr-section{background:var(--panel);border:1px solid var(--border);border-radius:var(--r);padding:16px 18px;margin-bottom:14px;font-size:.78rem;color:#c8ccd8;}
 .tr-field label{display:block;font-size:.72rem;font-weight:700;color:var(--text);margin-bottom:4px;}
-.tr-field input{width:100%;max-width:240px;background:var(--panel2);border:1px solid var(--border);
+.tr-field input{box-sizing:border-box;width:100%;max-width:240px;background:var(--panel2);border:1px solid var(--border);
   color:var(--text);border-radius:5px;padding:7px 10px;font-size:.9rem;}
-.tr-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px;}
+#rate_kind{max-width:100%}.tr-section,.tr-title,.sm-val{overflow-wrap:anywhere}.tr-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px;}
 .tr-btn{display:inline-block;padding:8px 20px;border-radius:6px;font-size:.78rem;font-weight:700;cursor:pointer;border:none;text-decoration:none;}
 .tr-btn-gold{background:var(--gold);color:#1a1400;}
 .tr-btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--border);}
@@ -37,15 +37,19 @@
 </div>
 
 <div class="tr-section">
-  This creates a NEW commission rule row effective now. The current rule (if any) is closed
-  (effective_until=now), never edited. Every already-generated obligation keeps its own
-  permanently snapshotted applied_fixed_rate/calculated_amount — nothing historical changes.
-  If this IB was using the GLOBAL rate, this creates a per-IB override — the global rate and
-  every other IB are unaffected.
+  El cambio solo afecta a nuevas ejecuciones de este afiliado. Se conservan las comisiones ya calculadas.
+  {% if current_source == "per-IB" and current_rule.effective_until %}
+  <p>Se mantiene la fecha final de la tarifa individual, {{ current_rule.effective_until|date:"Y-m-d H:i:s T" }}.</p>
+  {% endif %}
+  {% if scheduled_rule %}
+  <p>La próxima tarifa individual de USD {{ scheduled_rule.fixed_amount }} por lote está programada para
+  {{ scheduled_rule.effective_from|date:"Y-m-d H:i:s T" }}. El cambio de hoy termina como máximo en esa fecha.</p>
+  {% endif %}
 </div>
 
 <form method="post">
   {% csrf_token %}
+  <input type="hidden" name="expected" value="{{ expected }}">
   <label for="rate_kind">Tipo de tarifa</label>
   <select name="rule_type" id="rate_kind" onchange="location.href='?rule_type='+encodeURIComponent(this.value)">
   {% for value,label in rate_choices %}<option value="{{ value }}" {% if value == rate_kind %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -59,9 +63,13 @@
   {% if percentage_plan_url %}<p><a href="{{ percentage_plan_url }}">Configurar porcentajes de la red IB</a></p>{% endif %}
   <div class="tr-section">
     <div class="tr-field">
-      <label for="id_new_fixed_amount">New Rate ($/lot, required, &gt; 0)</label>
-      <input type="text" name="new_fixed_amount" id="id_new_fixed_amount" inputmode="decimal" placeholder="e.g. 10.00">
+      <label for="id_new_fixed_amount">Nueva tarifa por lote en USD · hasta dos decimales</label>
+      <input type="number" min="0.01" max="9999999999.99" step="0.01" required name="new_fixed_amount" id="id_new_fixed_amount" inputmode="decimal" placeholder="e.g. 10.00">
     </div>
+  </div>
+  <div class="tr-section tr-field">
+    <label for="ib_rate_reason">Motivo del cambio (opcional)</label>
+    <input id="ib_rate_reason" type="text" name="reason" maxlength="240">
   </div>
   <div class="tr-actions">
     <a href="{{ cancel_url }}" class="tr-btn tr-btn-ghost">Cancel</a>

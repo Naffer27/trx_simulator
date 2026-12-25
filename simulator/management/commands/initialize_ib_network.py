@@ -21,6 +21,8 @@ class Command(BaseCommand):
             raise CommandError('Importes positivos en USD, máximo 2 decimales; tarifa <= presupuesto.')
         with transaction.atomic():
             _lock_network()
+            from simulator.ib_lot_rates import lock_rates
+            lock_rates()
             pairs = [(IBCommissionRule.RULE_SUB_IB_PER_LOT, first), (IBCommissionRule.RULE_SUB_IB_BUDGET, budget)]
             now = timezone.now()
             for kind, amount in pairs:

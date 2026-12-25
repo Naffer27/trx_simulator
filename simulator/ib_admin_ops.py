@@ -87,7 +87,7 @@ import logging
 from decimal import Decimal
 
 from django.contrib import admin, messages
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import (
@@ -100,6 +100,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 
 from . import audit, broker_audit
+from .ib_lot_rates import LOT_TYPES, RateForm, lock_rates, replace_lot_rate, check_window
 from .ib_commission import AmbiguousCommissionRuleError, resolve_applicable_rule
 from .ib_risk_holds import (
     ObligationAlreadyHeld, ObligationNotHeld, ReferralAlreadyFrozen, ReferralNotFrozen,
@@ -429,10 +430,10 @@ class CommissionRateUnchanged(Exception):
 
 
 def change_commission_rate(referral, new_value, *, request,
-                            rule_type=IBCommissionRule.RULE_PER_LOT):
+                            rule_type=IBCommissionRule.RULE_PER_LOT, expected=None, reason=""):
     """
-    Close the IB-specific open-ended IBCommissionRule for `rule_type`
-    (if any) and open a new one at the new value, effective now. Never
+    Replace the current individual rate prospectively, leaving any
+    scheduled lot tariff and previously agreed end dates intact. Never
     touches the global (referral=None) rule. Never touches any
     IBCommissionObligation — historical calculated_amount/
     applied_fixed_rate/applied_percentage_rate remain exactly as
@@ -470,7 +471,7 @@ def change_commission_rate(referral, new_value, *, request,
         rule_type: defaults to RULE_PER_LOT.
 
     Returns:
-        The newly created, open-ended IBCommissionRule.
+        The new version. Lot tariffs respect the next scheduled boundary.
 
     Raises:
         PermissionDenied:        request.user not authenticated, or
@@ -493,6 +494,15 @@ def change_commission_rate(referral, new_value, *, request,
     else:
         raise InvalidCommissionRate(f"Unsupported rule_type for rate change: {rule_type!r}")
 
+    if rule_type in LOT_TYPES:
+        try:
+            with transaction.atomic():
+                lock_rates()
+                target = Referral.objects.select_for_update().get(pk=referral.pk)
+                return replace_lot_rate(target, rule_type, new_value, request.user,
+                                        CommissionRateUnchanged, expected, reason)
+        except ValidationError as exc:
+            raise InvalidCommissionRate(exc.messages[0]) from exc
     try:
         new_value = Decimal(new_value)
     except Exception as exc:
@@ -1332,6 +1342,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
 
     # ── IB-PORTAL-08B — Change Commission Rate ──────────────────────
 
+    @transaction.atomic
     def ib_referral_change_rate_view(self, request, referral_id):
         if not request.user.has_perm(TREASURY_REVIEW_PERMISSION):
             raise PermissionDenied(f"Missing permission: {TREASURY_REVIEW_PERMISSION}")
@@ -1359,12 +1370,20 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
         rate_kind = request.POST.get('rule_type', request.GET.get('rule_type', IBCommissionRule.RULE_PER_LOT))
         if rate_kind not in dict(rate_choices):
             raise Http404('Tipo de tarifa no válido.')
+        if request.method == "POST":
+            lock_rates()
         current_rule, current_source = ib_effective_rate(instance, rate_kind)
+        percentage_context["scheduled_rule"] = IBCommissionRule.objects.filter(
+            referral=instance, rule_type=rate_kind, enabled=True,
+            effective_from__gt=timezone.now()).order_by("effective_from").first()
+        percentage_context["expected"] = current_rule.pk if current_source == "per-IB" else ""
 
         if request.method == "POST":
             new_rate = request.POST.get("new_fixed_amount", "")
             try:
-                new_rule = change_commission_rate(instance, new_rate, request=request, rule_type=rate_kind)
+                new_rule = change_commission_rate(instance, new_rate, request=request, rule_type=rate_kind,
+                                                  expected=request.POST.get("expected"),
+                                                  reason=request.POST.get("reason", ""))
             except InvalidCommissionRate as exc:
                 messages.error(request, f"⚠ {exc}")
                 return render(request, "admin/ib_referral_change_rate.html", dict(
@@ -1388,7 +1407,9 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
                     f"Rate changed to ${new_rule.fixed_amount}/lot. "
                     f"Previous: {'$' + str(current_rule.fixed_amount) + '/lot (' + current_source + ')' if current_rule else 'no configurada'}."
                 ),
-                extra={"new_rule_id": new_rule.pk, "new_fixed_amount": str(new_rule.fixed_amount)},
+                extra={"new_rule_id": new_rule.pk, "new_fixed_amount": str(new_rule.fixed_amount),
+                       "effective_from": new_rule.effective_from.isoformat(),
+                       "effective_until": new_rule.effective_until.isoformat() if new_rule.effective_until else None},
             )
             messages.success(request, f"✓ New rate ${new_rule.fixed_amount}/lot is now effective for {instance.code}.")
             return redirect(detail_url)
@@ -1411,7 +1432,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
 # (rule_type, referral, fixed_amount, percentage, cpa_trigger_event)
 # become read-only — a rate CHANGE must create a NEW row (closing the
 # old one via effective_until), never rewrite a live row's economic
-# terms. Only effective_until/enabled/notes stay editable on an
+# terms. For a live lot rate, only its future end and notes are editable on an
 # existing row. This mirrors the model's own documented convention
 # (IBCommissionObligation snapshots applied_fixed_rate/
 # applied_percentage_rate once, at generation time, and never re-reads
@@ -1426,6 +1447,17 @@ _RULE_ECONOMIC_FIELDS = ("rule_type", "referral", "fixed_amount", "percentage", 
 
 @admin.register(IBCommissionRule)
 class IBCommissionRuleAdmin(admin.ModelAdmin):
+    form = RateForm
+
+    def has_delete_permission(self, request, obj=None):
+        # Disable bulk deletion; individual non-lot rules keep their original permissions.
+        return bool(obj and obj.rule_type not in LOT_TYPES and super().has_delete_permission(request, obj))
+
+    def get_fields(self, request, obj=None):
+        return ("rule_type", "referral", "fixed_amount", "percentage", "cpa_trigger_event",
+                "enabled", "effective_from", "effective_until", "notes", "created_by",
+                "created_at", "updated_at")
+
     list_display = (
         "rule_type", "referral", "enabled", "fixed_amount", "percentage",
         "effective_from", "effective_until", "created_by", "created_at",
@@ -1435,14 +1467,23 @@ class IBCommissionRuleAdmin(admin.ModelAdmin):
     ordering = ("-created_at",)
 
     def get_readonly_fields(self, request, obj=None):
-        base = ("created_at", "updated_at")
+        base = ("created_at", "updated_at", "created_by")
         if obj is None:
             return base
+        if obj.rule_type in LOT_TYPES:
+            base += ("effective_from",)
+            if obj.effective_from <= timezone.now():
+                base += ("enabled",)
         return base + _RULE_ECONOMIC_FIELDS
 
+    @transaction.atomic
     def save_model(self, request, obj, form, change):
         if not change:
             obj.created_by = request.user
+        if obj.rule_type in LOT_TYPES:
+            lock_rates()
+            check_window(obj.rule_type, obj.referral_id, obj.effective_from,
+                         obj.effective_until, obj.enabled, obj.pk)
         super().save_model(request, obj, form, change)
         _record_ib_admin_event_rule(request, obj, created=not change)
 
@@ -1456,6 +1497,7 @@ def _record_ib_admin_event_rule(request, rule, *, created):
     )
     metadata = {
         "rule_id": rule.pk, "rule_type": rule.rule_type, "referral_id": rule.referral_id,
+        "effective_from": rule.effective_from.isoformat(), "created_by": rule.created_by_id,
         "fixed_amount": str(rule.fixed_amount) if rule.fixed_amount is not None else None,
         "percentage": str(rule.percentage) if rule.percentage is not None else None,
         "enabled": rule.enabled, "effective_until": rule.effective_until.isoformat() if rule.effective_until else None,
