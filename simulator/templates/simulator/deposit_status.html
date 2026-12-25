@@ -263,7 +263,7 @@
       </div>
       <div class="ps-banner-sub" id="psBannerSub">
         {% if deposit.credited %}
-          {% if is_challenge %}{% ui "Tu cuenta Phase 1 está lista. ¡Comienza a operar!" %}{% else %}${{ deposit.amount_usd }} {% ui "añadidos a tu wallet." %}{% endif %}
+          {% if is_challenge %}{% ui "Tu cuenta Phase 1 está lista. ¡Comienza a operar!" %}{% else %}${{ posted_amount|floatformat:2 }} {% ui "añadidos a tu wallet." %}{% endif %}
         {% elif deposit.status == 'waiting' %}
           {% if is_challenge %}{% ui "Tu challenge se activará automáticamente cuando confirmemos el pago." %}{% else %}{% ui "Envía exactamente el monto indicado a la dirección de abajo." %}{% endif %}
         {% elif deposit.status == 'confirming' %}
@@ -287,7 +287,7 @@
       <div>
         <div style="font-size:.68rem;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px;">{% ui "Monto a depositar" %}</div>
         <div class="ps-amount-row">
-          <span class="ps-usd">${{ deposit.amount_usd }}</span>
+          <span class="ps-usd">${{ deposit.amount_usd }} · {% if ui_lang == 'en' %}Requested{% else %}Solicitado{% endif %}</span>
           <span class="ps-currency-badge">{{ deposit.crypto_currency|upper }}</span>
         </div>
       </div>
@@ -416,7 +416,7 @@ const IS_CHALLENGE  = {{ is_challenge|lower }};
 const CHALLENGE_NAME = "{{ challenge_product.name|default:''|escapejs }}";
 const ACCOUNT_URL   = "{{ account_url|default:''|escapejs }}";
 const MSG_CREDITED_TITLE = "{% if is_challenge %}{% ui_js "Challenge activado" %}{% else %}{% ui_js "Depósito acreditado" %}{% endif %}";
-const MSG_CREDITED_SUB   = "{% if is_challenge %}{% ui_js "Tu cuenta Phase 1 está lista. ¡Comienza a operar!" %}{% else %}${{ deposit.amount_usd }} {% ui_js "añadidos a tu wallet." %}{% endif %}";
+const MSG_CREDITED_SUB   = "{% if is_challenge %}{% ui_js "Tu cuenta Phase 1 está lista. ¡Comienza a operar!" %}{% else %}{% ui_js "añadidos a tu wallet." %}{% endif %}";
 const MSG_CONFIRMING_SUB = "{% if is_challenge %}{% ui_js "Pago recibido — tu challenge se activará en breve." %}{% else %}{% ui_js "Pago recibido — esperando confirmaciones en blockchain." %}{% endif %}";
 
 /* ── QR Code ── */
@@ -476,7 +476,7 @@ const STATUS_LABELS = {
 };
 
 /* ── State machine for banner ── */
-function applyState(status, credited) {
+function applyState(status, credited, posted) {
   const banner    = document.getElementById('psBanner');
   const bannerIcon= document.getElementById('psBannerIcon');
   const title     = document.getElementById('psBannerTitle');
@@ -492,7 +492,7 @@ function applyState(status, credited) {
     banner.className = 'ps-banner ps-banner-success';
     bannerIcon.innerHTML = '<i class="fa-solid fa-circle-check"></i>';
     title.textContent = MSG_CREDITED_TITLE;
-    sub.textContent   = MSG_CREDITED_SUB;
+    sub.textContent = (posted == null ? '' : '$' + posted + ' ') + MSG_CREDITED_SUB;
     // Remove pulse dot
     const dot = document.querySelector('.pulse-dot');
     if (dot) dot.remove();
@@ -523,7 +523,7 @@ if (!IS_FINAL) {
       if (!resp.ok) return;
       const data = await resp.json();
 
-      applyState(data.status, data.credited);
+      applyState(data.status, data.credited, data.credited_usd);
 
       // Update wallet balance in sidebar if shown
       const walletBal = document.querySelector('.wallet-amount');

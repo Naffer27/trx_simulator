@@ -151,13 +151,15 @@
     <a href="{% url 'simulator:deposit' %}" class="dh-new-btn">{% ui "+ NUEVO DEPÓSITO" %}</a>
   </div>
 
+  {% include "simulator/statement_form.html" %}
   <div class="dh-table-wrap">
     {% if deposits %}
     <table class="dh-table">
       <thead>
         <tr>
           <th>#</th>
-          <th>{% ui "Monto" %}</th>
+          <th>{% if ui_lang == "en" %}Requested{% else %}Solicitado{% endif %}</th>
+          <th>{% if ui_lang == "en" %}Wallet credit · USD{% else %}Abono a cartera · USD{% endif %}</th>
           <th>{% ui "Cripto" %}</th>
           <th>{% ui "Estado" %}</th>
           <th>{% ui "Payment ID" %}</th>
@@ -168,10 +170,18 @@
       </thead>
       <tbody>
         {% for dep in deposits %}
-        {% if dep.ledger_user %}
+        {% if dep.is_luma %}
+        <tr>
+          <td>Luma</td><td>{{ dep.gross_usdt }} {{ dep.currency }}</td>
+          <td class="dh-amount">${{ dep.posted|floatformat:2 }}</td>
+          <td>{{ dep.currency }}</td><td><span class="badge-status badge-finished">{% ui "Completado" %}</span></td>
+          <td>{{ dep.pk|truncatechars:16 }}</td><td>{{ dep.created_at|date:"d/m/Y H:i" }}</td>
+          <td>{{ dep.credited_at|date:"d/m/Y H:i" }}</td><td></td>
+        </tr>
+        {% elif dep.ledger_user %}
         <tr>
           <td class="pid-cell">{{ dep.entry_id }}</td>
-          <td class="dh-amount">${{ dep.amount_usd|floatformat:"2g" }}</td>
+          <td>${{ dep.amount_usd|floatformat:"2g" }}</td><td>—</td>
           <td>{% if ui_lang == 'en' %}Test USD{% else %}USD ficticios{% endif %}</td>
           <td><span class="badge-status badge-finished">{% ui "Completado" %}</span></td>
           <td>—</td>
@@ -180,7 +190,8 @@
         {% else %}
         <tr>
           <td style="color:var(--text-muted);">{{ dep.id }}</td>
-          <td class="dh-amount">${{ dep.amount_usd }}</td>
+          <td>${{ dep.amount_usd }}</td>
+          <td class="dh-amount">{% if dep.is_challenge %}{% if ui_lang == "en" %}Challenge purchase{% else %}Compra de desafío{% endif %}{% elif dep.posted != None %}${{ dep.posted|floatformat:2 }}{% else %}—{% endif %}</td>
           <td><span class="dh-crypto">{{ dep.crypto_currency }}</span></td>
           <td>
             <span class="badge-status badge-{{ dep.status }}">

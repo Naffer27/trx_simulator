@@ -143,6 +143,7 @@
     {% endif %}
   </div>
 
+  {% include "simulator/statement_form.html" %}
   <div class="wh-table-wrap">
     {% if withdrawals %}
     <table>
@@ -150,7 +151,8 @@
         <tr>
           <th>#</th>
           <th>{% ui "Fecha" %}</th>
-          <th>{% ui "Monto" %}</th>
+          <th>{% if ui_lang == "en" %}Gross / Fee / Net{% else %}Bruto / Comisión / Neto{% endif %} · USD</th>
+          <th>{% if ui_lang == "en" %}Debit / Paid{% else %}Débito / Pago{% endif %} · UTC</th>
           <th>{% ui "Cripto" %}</th>
           <th>{% ui "Dirección" %}</th>
           <th>{% ui "Cripto" %}</th>
@@ -165,7 +167,8 @@
             {{ wr.created_at|date:"d/m/Y" }}<br>
             <span style="color:var(--text-muted);">{{ wr.created_at|time:"H:i" }}</span>
           </td>
-          <td><strong style="color:var(--text-primary);">${{ wr.amount_usd|floatformat:2 }}</strong></td>
+          <td><strong style="color:var(--text-primary);">${{ wr.amount_usd|floatformat:2 }}</strong> / {{ wr.fee_amount|default_if_none:"—" }} / {{ wr.net_amount|default_if_none:"—" }}</td>
+          <td>{{ wr.debit_tx.created_at|date:"d/m/Y H:i"|default:"—" }}<br>{{ wr.paid_on|date:"d/m/Y H:i"|default:"—" }}</td>
           <td>
             <span style="color:var(--gold);font-weight:600;font-size:.8rem;">
               {{ wr.get_crypto_currency_display }}

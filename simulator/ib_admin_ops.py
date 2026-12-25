@@ -849,8 +849,9 @@ class IBCommissionObligationAdmin(ResolutionAdmin, admin.ModelAdmin):
         if referral is None:
             raise Http404("Referral (IB) not found.")
 
-        from .wallet_ledger import get_or_create_wallet
-        wallet, _created = get_or_create_wallet(referral.user)
+        from .statements import ib_totals, window
+        wallet = Wallet.objects.filter(user=referral.user).first()
+        span = window({}, timezone.now())
 
         lot_totals = ib_lot_totals(referral)
         _, week_start, month_start = _period_starts()
@@ -915,6 +916,8 @@ class IBCommissionObligationAdmin(ResolutionAdmin, admin.ModelAdmin):
         context = dict(
             self.admin_site.each_context(request),
             title=f"IB Detail — {referral.code}",
+            month_summary=ib_totals(referral, span),
+            closing_dates=span.label,
             referral=referral,
             is_frozen=is_frozen,
             show_ib_freeze_button=(can_review and not is_frozen),

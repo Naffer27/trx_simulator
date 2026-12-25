@@ -101,6 +101,7 @@
 {% block content %}
 <div class="hist-wrap">
 
+  {% include "simulator/statement_form.html" with apply_history=True %}
   <!-- ── Header + filtro por símbolo ── -->
   <div class="h-head">
     <div class="h-sub">
@@ -108,9 +109,9 @@
     </div>
     {% if symbols|length > 1 %}
     <div class="h-filters">
-      <a class="h-pill {% if not selected_symbol %}on{% endif %}" href="{% url 'simulator:history' %}">{% ui "Todas" %}</a>
+      <a class="h-pill {% if not selected_symbol %}on{% endif %}" href="?from={{ date_from }}&amp;to={{ date_to }}">{% ui "Todas" %}</a>
       {% for s in symbols %}
-      <a class="h-pill {% if s == selected_symbol %}on{% endif %}" href="{% url 'simulator:history' %}?symbol={{ s|urlencode }}">{{ s }}</a>
+      <a class="h-pill {% if s == selected_symbol %}on{% endif %}" href="?from={{ date_from }}&amp;to={{ date_to }}&amp;symbol={{ s|urlencode }}">{{ s }}</a>
       {% endfor %}
     </div>
     {% endif %}
@@ -209,7 +210,7 @@
   </div>
 
   <!-- ── Account Ledger ── -->
-  <p class="sect-title">{% ui "Account Ledger" %} <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">{% ui "(last 50 events)" %}</span></p>
+  <p class="sect-title">{% ui "Account Ledger" %} <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">({{ ledger.paginator.count }})</span></p>
   <div class="tbl-wrap">
     {% if ledger %}
     <table>
@@ -244,4 +245,11 @@
   </div>
 
 </div>
+{% if ledger.paginator.num_pages > 1 %}
+<nav class="h-filters" aria-label="Movimientos">
+  {% if ledger.has_previous %}<a class="h-pill" href="?events={{ ledger.previous_page_number }}&amp;from={{ date_from }}&amp;to={{ date_to }}&amp;symbol={{ selected_symbol|urlencode }}">‹ {% ui "Anterior" %}</a>{% endif %}
+  <span>{{ ledger.number }} / {{ ledger.paginator.num_pages }}</span>
+  {% if ledger.has_next %}<a class="h-pill" href="?events={{ ledger.next_page_number }}&amp;from={{ date_from }}&amp;to={{ date_to }}&amp;symbol={{ selected_symbol|urlencode }}">{% ui "Siguiente" %} ›</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

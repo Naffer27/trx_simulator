@@ -57,11 +57,19 @@ body,#content{background:var(--bg)!important;}
 <a href="{{ ib_unfreeze_url }}" class="ib-risk-btn ib-risk-btn-unfreeze">Unfreeze IB →</a>
 {% endif %}
 
+<div class="ib-section">Cierre IB · {{ closing_dates }} UTC · USD</div>
+<div class="kpi-grid">
+  <div class="kpi">Generado<div class="kpi-val">{{ month_summary.generated }}</div></div>
+  <div class="kpi">Pendiente<div class="kpi-val">{{ month_summary.pending }}</div></div>
+  <div class="kpi">Acreditado<div class="kpi-val">{{ month_summary.credited }}</div></div>
+  <div class="kpi">Revertido<div class="kpi-val">{{ month_summary.reversed }}</div></div>
+  <div class="kpi">Neto acreditado<div class="kpi-val gold">{{ month_summary.net }}</div></div>
+</div>
 <div class="ib-section">Overview</div>
 <div class="kpi-grid">
   <div class="kpi"><div class="kpi-lbl">Referral Code</div><div class="kpi-val">{{ referral.code }}</div></div>
   <div class="kpi"><div class="kpi-lbl">Joined</div><div class="kpi-val">{{ referral.created_at|date:"Y-m-d" }}</div></div>
-  <div class="kpi"><div class="kpi-lbl">Wallet Balance</div><div class="kpi-val gold">${{ wallet.available_balance }}</div></div>
+  <div class="kpi"><div class="kpi-lbl">Wallet Balance</div><div class="kpi-val gold">{% if wallet %}${{ wallet.available_balance }}{% else %}—{% endif %}</div></div>
   <div class="kpi"><div class="kpi-lbl">Referred Clients</div><div class="kpi-val">{{ client_count }}</div></div>
   <div class="kpi"><div class="kpi-lbl">Risk Status</div><div class="kpi-val {% if is_frozen %}warn{% endif %}">{{ referral.risk_status }}</div></div>
 </div>

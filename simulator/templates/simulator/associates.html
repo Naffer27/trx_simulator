@@ -256,6 +256,7 @@
 
 {% block content %}
 <div>
+  {% include "simulator/statement_form.html" with report_ib=True %}
   <!-- Hero -->
   <div class="ref-hero">
     <div class="ref-hero-icon"><i class="fa-solid fa-handshake"></i></div>
@@ -415,7 +416,12 @@
     </div>
     <div class="ibx-fin-card">
       <div class="ibx-fin-head"><i class="fa-solid fa-arrow-up-from-bracket"></i> {% ui "Withdrawals ·" %} {% ui period_label %}</div>
-      <div class="ibx-fin-val">${{ ib_withdrawals_total|floatformat:2 }}</div>
+      <div class="ibx-fin-val">${{ payments.gross|floatformat:2 }}</div>
+      <div class="ref-stat-sub">{% if ui_lang == "en" %}Paid · gross{% else %}Pagado · bruto{% endif %} UTC
+        {% if payments.incomplete %} · {% if ui_lang == "en" %}Net unavailable{% else %}Neto sin confirmar{% endif %}
+        {% elif payments.net != None %} · {% ui "Comisión" %} ${{ payments.fee }} · {% ui "Neto" %} ${{ payments.net }}{% endif %}
+        {% if payments.unknown %}<br>{% if ui_lang == "en" %}Requested, payment date missing{% else %}Solicitado sin fecha de pago{% endif %} · ${{ payments.unknown }}{% endif %}
+      </div>
     </div>
     <div class="ibx-fin-card">
       <div class="ibx-fin-head"><i class="fa-solid fa-chart-simple"></i> {% ui "Live volume" %} · {% ui period_label %}</div>
@@ -482,32 +488,34 @@
 
   <!-- ╔══════════════════ COMMISSION OVERVIEW ══════════════════╗ -->
   <div class="info-card" style="margin-bottom:24px;">
-    <div class="ic-head"><div class="ic-title"><i class="fa-solid fa-sack-dollar" style="margin-right:6px;color:var(--gold)"></i>{% ui "Commission Overview" %}</div></div>
+    <div class="ic-head"><div class="ic-title"><i class="fa-solid fa-sack-dollar" style="margin-right:6px;color:var(--gold)"></i>{% ui "Commission Overview" %} · {% ui period_label %} UTC</div></div>
     <div class="ic-body">
       <div class="ibx-comm-grid">
         <div class="ibx-comm-card">
           <div class="ibx-comm-label">{% ui "Generated" %}</div>
-          <div class="ibx-comm-val">${{ commission_summary.generated|floatformat:2 }}</div>
+          <div class="ibx-comm-val">${{ period_summary.generated|floatformat:2 }}</div>
         </div>
         <div class="ibx-comm-card">
           <div class="ibx-comm-label">{% ui "Pending" %}</div>
-          <div class="ibx-comm-val">${{ commission_summary.pending|floatformat:2 }}</div>
+          <div class="ibx-comm-val">${{ period_summary.pending|floatformat:2 }}</div>
         </div>
         <div class="ibx-comm-card">
           <div class="ibx-comm-label">{% ui "On Hold" %}</div>
-          <div class="ibx-comm-val">${{ commission_summary.held|floatformat:2 }}</div>
+          <div class="ibx-comm-val">${{ period_summary.held|floatformat:2 }}</div>
           <div class="ibx-comm-sub">{% ui "Subset of Pending" %}</div>
         </div>
         <div class="ibx-comm-card">
           <div class="ibx-comm-label">{% ui "Credited" %}</div>
-          <div class="ibx-comm-val">${{ commission_summary.credited|floatformat:2 }}</div>
-          {% if commission_summary.reversed and commission_summary.reversed > 0 %}
-          <div class="ibx-comm-sub">{% ui "Reversed/adjusted: $" %}{{ commission_summary.reversed|floatformat:2 }}</div>
+          <div class="ibx-comm-val">${{ period_summary.credited|floatformat:2 }}</div>
+          {% if period_summary.reversed and period_summary.reversed > 0 %}
+          <div class="ibx-comm-sub">{% ui "Reversed/adjusted: $" %}{{ period_summary.reversed|floatformat:2 }}</div>
           {% endif %}
         </div>
       </div>
       <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-dim);font-size:.8rem;color:var(--muted-2);">
-        {% ui "Current Commission Rule (PER_LOT):" %}
+        <strong>{% if ui_lang == "en" %}Net credited{% else %}Neto acreditado{% endif %} · ${{ period_summary.net|floatformat:2 }}</strong>
+        <br>{% if ui_lang == "en" %}Generated and pending by creation date. Credits and adjustments by execution date.{% else %}Generado y pendiente según fecha de creación. Abonos y ajustes según fecha de ejecución.{% endif %}
+        <br>{% ui "Current Commission Rule (PER_LOT):" %}
         {% if current_rate is not None %}
           <span style="color:var(--gold);font-weight:700;">${{ current_rate }}{% ui "/lot" %}</span>
         {% else %}
@@ -535,7 +543,7 @@
 
   <!-- Actividad / Historial de comisiones -->
   <div class="ref-history">
-    <h6>{% ui "Actividad / Historial de comisiones" %}</h6>
+    <h6>{% ui "Actividad / Historial de comisiones" %} · {% ui period_label %} UTC</h6>
     {% if history_rows %}
     <div style="overflow-x:auto;">
       <table class="ref-history-table">
@@ -558,9 +566,9 @@
     </div>
     {% if history_page.paginator.num_pages > 1 %}
     <div class="ref-history-pager">
-      {% if history_page.has_previous %}<a href="?page={{ history_page.previous_page_number }}">{% ui "« Anterior" %}</a>{% endif %}
+      {% if history_page.has_previous %}<a href="?period={{ period }}&amp;page={{ history_page.previous_page_number }}">{% ui "« Anterior" %}</a>{% endif %}
       <span>{% ui "Página" %} {{ history_page.number }} {% ui "de" %} {{ history_page.paginator.num_pages }}</span>
-      {% if history_page.has_next %}<a href="?page={{ history_page.next_page_number }}">{% ui "Siguiente »" %}</a>{% endif %}
+      {% if history_page.has_next %}<a href="?period={{ period }}&amp;page={{ history_page.next_page_number }}">{% ui "Siguiente »" %}</a>{% endif %}
     </div>
     {% endif %}
     {% else %}

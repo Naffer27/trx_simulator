@@ -3,6 +3,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from .chart_accounts import chart_accounts
 from .crm_views import crm_metrics_view
+from . import statements
 from .ops_account_view import ops_account_detail_view
 from .trader_analysis_view import trader_analysis_view
 from . import pamm_customer_pilot
@@ -200,6 +201,8 @@ urlpatterns = [
     path("accounts/switch/<int:account_id>/", switch_account_view, name="switch_account"),
 
     # History
+    path("history/statement/", statements.download, name="customer_statement"),
+    path("associates/statement/", statements.download, {"affiliate": True}, name="ib_statement"),
     path("history/", history_view, name="history"),
     path("analysis/", trader_analysis_view, name="trader_analysis"),
 

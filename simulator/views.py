@@ -1,5 +1,6 @@
 # simulator/views.py
 from . import crypto_runtime as crypto_terms
+from . import statements
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 from django.shortcuts import render, redirect, get_object_or_404
@@ -1071,14 +1072,25 @@ def history_view(request):
     if not account:
         return redirect("simulator:accounts")
 
+    from django.http import HttpResponseBadRequest
+    from django.db.models.functions import Coalesce
+    try:
+        span = statements.window(request.GET, timezone.now(), "all")
+    except statements.InvalidReport as exc:
+        return HttpResponseBadRequest(str(exc))
     all_trades = Trade.objects.filter(account=account)
+    if span.start or request.GET.get("to"):
+        all_trades = all_trades.annotate(
+            activity_date=Coalesce("closed_at", "opened_at")
+        ).filter(**span.bounds("activity_date"))
     symbols = list(all_trades.order_by('symbol').values_list('symbol', flat=True).distinct())
     selected_symbol = request.GET.get('symbol', '')
     if selected_symbol not in symbols:
         selected_symbol = ''
     trades = all_trades.filter(symbol=selected_symbol) if selected_symbol else all_trades
     trades = trades.order_by('-opened_at')
-    ledger = LedgerEntry.objects.filter(account=account).order_by('-created_at')[:50]
+    entries = LedgerEntry.objects.filter(account=account, **span.bounds("created_at"))
+    ledger = Paginator(entries.order_by("-created_at", "-pk"), 50).get_page(request.GET.get("events"))
 
     total = trades.count()
     wins = trades.filter(profit_loss__gt=0).count()
@@ -1110,6 +1122,8 @@ def history_view(request):
         'win_pct': win_pct,
         'loss_pct': loss_pct,
         'ledger': ledger,
+        'statement_accounts': TradingAccount.objects.filter(user=request.user).only("account_type"),
+        **span.form(),
         'total': total,
         'wins': wins,
         'losses': losses,
@@ -2502,6 +2516,7 @@ def deposit_status_view(request, deposit_id):
             account_url = reverse("simulator:dashboard_account", args=[account_id])
 
     return render(request, "simulator/deposit_status.html", {
+        "posted_amount": statements.posted_amount(deposit),
         "deposit":           deposit,
         "wallet":            wallet,
         "is_final":          is_final,
@@ -2563,6 +2578,7 @@ def deposit_status_json(request, deposit_id):
     return JsonResponse({
         "status":          deposit.status,
         "credited":        deposit.credited,
+        "credited_usd":    str(posted) if (posted := statements.posted_amount(deposit)) is not None else None,
         "amount_usd":      str(deposit.amount_usd),
         "pay_address":     deposit.pay_address or "",
         "pay_amount":      str(deposit.pay_amount) if deposit.pay_amount else "",
@@ -2578,15 +2594,11 @@ def deposit_status_json(request, deposit_id):
 @login_required
 def deposit_history_view(request):
     wallet, _ = get_or_create_wallet(request.user)
-    from itertools import chain
     from .wallet_practice import practice_funds
-
-    deposits = Deposit.objects.filter(user=request.user)
-    practice_deposits = list(wallet.practice_deposits.all())
-    if practice_deposits:
-        deposits = sorted(chain(deposits, practice_deposits),
-                          key=lambda row: getattr(row, "created_at", None) or row.credited_at, reverse=True)
+    deposits = statements.customer_deposits(request.user, wallet)
     return render(request, "simulator/deposit_history.html", {
+        "statement_accounts": TradingAccount.objects.filter(user=request.user).only("account_type"),
+        **statements.window({}, timezone.now()).form(),
         "practice_funds": practice_funds(wallet),
         "wallet":         wallet,
         "deposits":       deposits,
@@ -3392,8 +3404,11 @@ def withdraw_history_view(request):
     # WITHDRAWAL-E2E-02G FASE B — prefetch so the template can read each
     # withdrawal's PayoutAttempt (confirmed_amount/tx_hash) without an
     # extra query per row.
-    withdrawals = WithdrawalRequest.objects.filter(user=request.user).prefetch_related("payout_attempts")
+    withdrawals = statements.withdrawals(WithdrawalRequest.objects.filter(user=request.user)).select_related(
+        "debit_tx").prefetch_related("payout_attempts").order_by("-created_at", "-pk")
     return render(request, "simulator/withdraw_history.html", {
+        "statement_accounts": TradingAccount.objects.filter(user=request.user).only("account_type"),
+        **statements.window({}, timezone.now()).form(),
         "wallet":         wallet,
         "withdrawals":    withdrawals,
         "active_section": "withdraw_history",
@@ -4582,22 +4597,7 @@ _IB_DEFAULT_PERIOD = 'month'
 
 
 def _ib_period_start(period, now):
-    """Same single-interpretation-per-period discipline as
-    _dashboard_period_start() (DASHBOARD-UX-01B) — no 'today' variant
-    needed here, this dashboard has no daily-drill-down widget."""
-    if period == '7d':
-        return now - timezone.timedelta(days=7)
-    if period == '30d':
-        return now - timezone.timedelta(days=30)
-    if period == 'month':
-        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    if period == '3m':
-        return now - timezone.timedelta(days=90)
-    if period == '6m':
-        return now - timezone.timedelta(days=180)
-    if period == '1y':
-        return now - timezone.timedelta(days=365)
-    return None  # 'all'
+    return statements.window({"period": period}, now).start
 
 
 def _ib_total_with_delta(qs, date_field, period_start):
@@ -4690,8 +4690,16 @@ def associates_view(request):
     current_rule, _rate_source = ib_effective_rate(ref, IBCommissionRule.RULE_PER_LOT)
     commission_summary = ib_commission_summary(ref)
 
+    # ── IB-PORTAL-UX-10A — period selector (whitelisted) ────────────────
+    period = request.GET.get('period', _IB_DEFAULT_PERIOD)
+    if period not in _IB_PERIOD_KEYS:
+        period = _IB_DEFAULT_PERIOD
+    now = timezone.now()
+    span = statements.window({"period": period}, now)
+    period_start = span.start
+
     history_qs = (
-        IBCommissionObligation.objects.filter(referral=ref)
+        IBCommissionObligation.objects.filter(referral=ref, **span.bounds("created_at"))
         .select_related("treasury_operation")
         .annotate(direct_name=Case(When(
             ~Q(rule_type=IBCommissionRule.RULE_SUB_IB_PER_LOT),
@@ -4719,13 +4727,6 @@ def associates_view(request):
         }
         for ob in history_page.object_list
     ]
-
-    # ── IB-PORTAL-UX-10A — period selector (whitelisted) ────────────────
-    period = request.GET.get('period', _IB_DEFAULT_PERIOD)
-    if period not in _IB_PERIOD_KEYS:
-        period = _IB_DEFAULT_PERIOD
-    now = timezone.now()
-    period_start = _ib_period_start(period, now)
 
     # ── Base querysets — every one scoped via the OneToOne attribution
     # join, never a client-suppliable id. Reused for top-4 cards, funnel
@@ -4801,9 +4802,10 @@ def associates_view(request):
     )
     ib_lots_qs = commercial_lots(now).filter(account__user_id__in=users)
     if period_start is not None:
-        ib_withdrawals_qs = ib_withdrawals_qs.filter(created_at__gte=period_start)
         ib_lots_qs = ib_lots_qs.filter(created_at__gte=period_start)
-    ib_withdrawals_total = ib_withdrawals_qs.aggregate(total=Sum('amount_usd'))['total'] or Decimal('0.00')
+    payments = statements.withdrawal_summary(ib_withdrawals_qs, span)
+    # Undated legacy requests remain distinct from payments confirmed in this period.
+    ib_withdrawals_total = payments["gross"] + payments["unknown"]
     ib_traded_volume = ib_lots_qs.aggregate(total=Sum('qty'))['total'] or Decimal('0')
 
     return render(request, 'simulator/associates.html', {
@@ -4827,6 +4829,9 @@ def associates_view(request):
         'has_performance_data': any(performance_series.values()),
         'ib_deposits_total': ib_deposits_total,
         'ib_withdrawals_total': ib_withdrawals_total,
+        'payments': payments,
+        'period_summary': statements.ib_totals(ref, span),
+        **span.form(),
         'ib_traded_volume': ib_traded_volume,
     })
 
@@ -4918,8 +4923,16 @@ def associates_clients_view(request):
     lots = commercial_lots(now).filter(account__user=OuterRef('referred_user'))
     recent_lots_sq = lots.filter(created_at__gte=activity_since)
     lots_sum_sq = lots.order_by().values('account__user').annotate(total=Sum('qty')).values('total')
+    from .models import IBCommissionAdjustment
+    obligations = IBCommissionObligation.objects.filter(referral=ref, attribution=OuterRef("pk"))
+    paid_sq = (obligations.filter(status=IBCommissionObligation.ST_CREDITED).order_by()
+               .values("attribution").annotate(total=Sum("calculated_amount")).values("total"))
+    reversed_sq = (IBCommissionAdjustment.objects.filter(
+        referral=ref, obligation__referral=ref, obligation__attribution=OuterRef("pk"),
+        status=IBCommissionAdjustment.ST_EXECUTED).order_by()
+        .values("obligation__attribution").annotate(total=Sum("amount")).values("total"))
     commission_sum_sq = (
-        IBCommissionObligation.objects.filter(referral=ref, attribution=OuterRef('pk'))
+        obligations
         .order_by().values('attribution').annotate(total=Sum('calculated_amount')).values('total')
     )
     _money = DecimalField(max_digits=18, decimal_places=2)
@@ -4934,6 +4947,8 @@ def associates_clients_view(request):
             recently_active=Exists(recent_lots_sq),
             traded_volume=Coalesce(Subquery(lots_sum_sq, output_field=_lots), Decimal('0')),
             commission_total=Coalesce(Subquery(commission_sum_sq, output_field=_money), Decimal('0.00')),
+            paid=Coalesce(Subquery(paid_sq, output_field=_money), Decimal('0.00')),
+            reversed_amount=Coalesce(Subquery(reversed_sq, output_field=_money), Decimal('0.00')),
         )
     )
 
@@ -4963,6 +4978,7 @@ def associates_clients_view(request):
             status_label = 'Active'
         else:
             status_label = 'Dormant'
+        row.credit_net = row.paid - row.reversed_amount
         client_rows.append({
             'attribution': row,
             'username': row.referred_user.username,

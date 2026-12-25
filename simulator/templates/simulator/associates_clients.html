@@ -106,6 +106,13 @@
   white-space: nowrap;
 }
 
+.clx-breakdown em { display: none; }
+@media (max-width: 900px) {
+  .clx-table td.clx-breakdown { display: grid; grid-template-columns: 1fr; gap: 6px; white-space: normal; }
+  .clx-table td.clx-breakdown::before, .clx-breakdown i { display: none; }
+  .clx-breakdown span { display: flex; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+  .clx-breakdown em { display:inline; color:var(--muted-2); font:inherit; }
+}
 /* ── Mobile: collapse table to stacked cards ── */
 @media (max-width: 900px) {
   .clx-username { min-width: 0; overflow-wrap: anywhere; text-align: right; }
@@ -163,7 +170,7 @@
       <span style="font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;">{% ui "Joined" %}</span>
       <div class="clx-period-selector">
         {% for pkey, plabel in period_choices %}
-        <a href="?period={{ pkey }}&status={{ status_filter }}{% if search_q %}&q={{ search_q }}{% endif %}"
+        <a href="?period={{ pkey }}&status={{ status_filter }}{% if search_q %}&q={{ search_q|urlencode }}{% endif %}"
            class="clx-period-pill {% if pkey == period %}active{% endif %}">{% ui plabel %}</a>
         {% endfor %}
       </div>
@@ -172,6 +179,7 @@
     {% if client_rows %}
     <div style="overflow-x:auto;">
       <table class="clx-table">
+        <caption>{% if ui_lang == "en" %}Lifetime amounts. The date filter selects when clients joined.{% else %}Importes acumulados. El filtro selecciona la fecha de vinculación del cliente.{% endif %}</caption>
         <thead>
           <tr>
             <th>{% ui "Client" %}</th>
@@ -181,7 +189,7 @@
             <th>FTD</th>
             <th>{% ui "Deposits" %}</th>
             <th>{% ui "Live volume" %}</th>
-            <th>{% ui "Commission" %}</th>
+            <th>{% if ui_lang == "en" %}Generated / Credited / Reversed / Net{% else %}Generado / Acreditado / Revertido / Neto{% endif %} · USD</th>
             <th>{% ui "Status" %}</th>
           </tr>
         </thead>
@@ -204,7 +212,7 @@
             </td>
             <td data-label="{% ui 'Deposits' %}" class="clx-money">${{ row.deposits_total|floatformat:2 }}</td>
             <td data-label="{% ui 'Live volume' %}" class="clx-money">{{ row.traded_volume|floatformat:"-2" }} {% ui "lots" %}</td>
-            <td data-label="{% ui 'Commission' %}" class="clx-money" style="color:var(--gold);">${{ row.commission_total|floatformat:2 }}</td>
+            <td class="clx-money clx-breakdown" style="color:var(--gold);"><span><em>{% if ui_lang == "en" %}Generated{% else %}Generado{% endif %}</em>${{ row.commission_total|floatformat:2 }}</span><i> / </i><span><em>{% if ui_lang == "en" %}Credited{% else %}Acreditado{% endif %}</em>${{ row.attribution.paid|floatformat:2 }}</span><i> / </i><span><em>{% if ui_lang == "en" %}Reversed{% else %}Revertido{% endif %}</em>${{ row.attribution.reversed_amount|floatformat:2 }}</span><i> / </i><span><em>{% if ui_lang == "en" %}Net{% else %}Neto{% endif %}</em><b>${{ row.attribution.credit_net|floatformat:2 }}</b></span></td>
             <td data-label="{% ui 'Status' %}">
               <span class="clx-status-pill clx-status-{{ row.status_label|lower }}">{% ui row.status_label %}</span>
             </td>
@@ -220,12 +228,12 @@
       </span>
       <div class="clx-pager-links">
         {% if page.has_previous %}
-        <a href="?page={{ page.previous_page_number }}&period={{ period }}&status={{ status_filter }}{% if search_q %}&q={{ search_q }}{% endif %}">{% ui "« Previous" %}</a>
+        <a href="?page={{ page.previous_page_number }}&period={{ period }}&status={{ status_filter }}{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">{% ui "« Previous" %}</a>
         {% else %}
         <span class="disabled">{% ui "« Previous" %}</span>
         {% endif %}
         {% if page.has_next %}
-        <a href="?page={{ page.next_page_number }}&period={{ period }}&status={{ status_filter }}{% if search_q %}&q={{ search_q }}{% endif %}">{% ui "Next »" %}</a>
+        <a href="?page={{ page.next_page_number }}&period={{ period }}&status={{ status_filter }}{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">{% ui "Next »" %}</a>
         {% else %}
         <span class="disabled">{% ui "Next »" %}</span>
         {% endif %}
