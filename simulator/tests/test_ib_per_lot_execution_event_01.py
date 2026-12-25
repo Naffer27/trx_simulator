@@ -281,8 +281,9 @@ def _run_locked_retry(fn, barrier, results, index, max_retries=40):
     """Same helper pattern as test_book06j1_population_engine_close_race.py
     / test_fix_orphan_position_close_sync_01.py, duplicated locally so
     this file has no dependency on either."""
-    with connection.cursor() as cur:
-        cur.execute("PRAGMA busy_timeout = 30000;")
+    if connection.vendor == "sqlite":
+        with connection.cursor() as cur:
+            cur.execute("PRAGMA busy_timeout = 30000;")
     barrier.wait(timeout=5)
     attempt = 0
     try:

@@ -1,4 +1,44 @@
 {
+  "Demo clients": {
+    "es": "Clientes DEMO",
+    "en": "Demo clients"
+  },
+  "Live clients": {
+    "es": "Clientes reales",
+    "en": "Live clients"
+  },
+  "Live volume": {
+    "es": "Volumen real",
+    "en": "Live volume"
+  },
+  "Per Lot": {
+    "es": "Por lote",
+    "en": "Per Lot"
+  },
+  "Spread Revenue Share": {
+    "es": "Participación en el spread",
+    "en": "Spread Revenue Share"
+  },
+  "Trading Commission Revenue Share": {
+    "es": "Participación en comisiones de trading",
+    "en": "Trading Commission Revenue Share"
+  },
+  "Legacy deposit basis": {
+    "es": "Se aplica al importe solicitado de los depósitos tradicionales acreditados. Excluye Luma y las compras de desafíos.",
+    "en": "Based on the requested amount of credited traditional deposits. Excludes Luma and challenge purchases."
+  },
+  "Deposit Percent": {
+    "es": "Porcentaje sobre depósitos tradicionales",
+    "en": "Traditional deposit percentage"
+  },
+  "Challenge Percent": {
+    "es": "Porcentaje sobre compras de desafíos",
+    "en": "Challenge purchase percentage"
+  },
+  "Network commission": {
+    "es": "Comisión de red",
+    "en": "Network commission"
+  },
   "Dashboard": {
     "es": "Panel",
     "en": "Dashboard"

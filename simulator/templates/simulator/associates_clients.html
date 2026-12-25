@@ -107,7 +107,8 @@
 }
 
 /* ── Mobile: collapse table to stacked cards ── */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
+  .clx-username { min-width: 0; overflow-wrap: anywhere; text-align: right; }
   .clx-table thead { display: none; }
   .clx-table, .clx-table tbody, .clx-table tr, .clx-table td { display: block; width: 100%; }
   .clx-table tr {
@@ -179,7 +180,7 @@
             <th>{% ui "Live" %}</th>
             <th>FTD</th>
             <th>{% ui "Deposits" %}</th>
-            <th>{% ui "Traded Volume" %}</th>
+            <th>{% ui "Live volume" %}</th>
             <th>{% ui "Commission" %}</th>
             <th>{% ui "Status" %}</th>
           </tr>
@@ -187,13 +188,13 @@
         <tbody>
           {% for row in client_rows %}
           <tr>
-            <td data-label="Client"><span class="clx-username">{{ row.username }}</span></td>
-            <td data-label="Joined">{{ row.joined_at|date:"d M Y" }}</td>
-            <td data-label="Demo">
+            <td data-label="{% ui 'Client' %}"><span class="clx-username">{{ row.username }}</span></td>
+            <td data-label="{% ui 'Joined' %}">{{ row.joined_at|date:"d M Y" }}</td>
+            <td data-label="{% ui 'Demo' %}">
               {% if row.has_demo %}<span class="clx-yesno clx-yes"><i class="fa-solid fa-circle-check"></i> {% ui "Yes" %}</span>
               {% else %}<span class="clx-yesno clx-no">—</span>{% endif %}
             </td>
-            <td data-label="Live">
+            <td data-label="{% ui 'Live' %}">
               {% if row.has_live %}<span class="clx-yesno clx-yes"><i class="fa-solid fa-circle-check"></i> {% ui "Yes" %}</span>
               {% else %}<span class="clx-yesno clx-no">—</span>{% endif %}
             </td>
@@ -201,11 +202,11 @@
               {% if row.ftd_date %}{{ row.ftd_date|date:"d M Y" }}
               {% else %}<span class="clx-no">—</span>{% endif %}
             </td>
-            <td data-label="Deposits" class="clx-money">${{ row.deposits_total|floatformat:2 }}</td>
-            <td data-label="Traded Volume" class="clx-money">{{ row.traded_volume|floatformat:"-2" }} {% ui "lots" %}</td>
-            <td data-label="Commission" class="clx-money" style="color:var(--gold);">${{ row.commission_total|floatformat:2 }}</td>
-            <td data-label="Status">
-              <span class="clx-status-pill clx-status-{{ row.status_label|lower }}">{{ row.status_label }}</span>
+            <td data-label="{% ui 'Deposits' %}" class="clx-money">${{ row.deposits_total|floatformat:2 }}</td>
+            <td data-label="{% ui 'Live volume' %}" class="clx-money">{{ row.traded_volume|floatformat:"-2" }} {% ui "lots" %}</td>
+            <td data-label="{% ui 'Commission' %}" class="clx-money" style="color:var(--gold);">${{ row.commission_total|floatformat:2 }}</td>
+            <td data-label="{% ui 'Status' %}">
+              <span class="clx-status-pill clx-status-{{ row.status_label|lower }}">{% ui row.status_label %}</span>
             </td>
           </tr>
           {% endfor %}

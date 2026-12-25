@@ -157,13 +157,16 @@
       <div class="prg-components-grid">
         {% for c in components %}
         <div class="prg-comp-card {% if c.active %}active{% else %}inactive{% endif %}">
-          <div class="prg-comp-label">{{ c.label }}</div>
+          <div class="prg-comp-label">{% ui c.label %}</div>
           {% if c.active %}
           <div class="prg-comp-value">
             {% if c.unit == 'fixed' %}${{ c.value }}{% else %}{{ c.value_display }}%{% endif %}
           </div>
           {% if c.unit == 'fixed' %}
           <div class="prg-comp-unit">{{ c.unit_label }}</div>
+          {% endif %}
+          {% if c.rule_type == 'DEPOSIT_PERCENT' %}
+          <div class="prg-comp-unit">{% ui "Legacy deposit basis" %}</div>
           {% endif %}
           <div class="prg-comp-meta">
             <div class="prg-comp-meta-row">

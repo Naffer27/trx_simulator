@@ -38,7 +38,7 @@ from .ib_commission import (
 )
 from .models import (
     BrokerLedger, ChallengeEnrollment, Deposit, IBCommissionObligation,
-    LotExecutionEvent,
+    LotExecutionEvent, TradingAccount,
 )
 
 logger = logging.getLogger("simulator.ib_commission_triggers")
@@ -70,7 +70,10 @@ def sweep_per_lot(cutoff, batch_size=500):
     LotExecutionEvent or the engine that writes it.
     """
     events = list(
-        LotExecutionEvent.objects.filter(created_at__gte=cutoff)
+        LotExecutionEvent.objects.filter(
+            account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
+            created_at__gte=cutoff,
+        )
         .order_by("id")[:batch_size]
     )
     generated = 0
@@ -198,6 +201,7 @@ def sweep_trading_commission_revenue_share(cutoff, batch_size=500):
     """
     rows = list(
         BrokerLedger.objects.filter(
+            source_account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
             revenue_type=BrokerLedger.REV_COMMISSION,
             created_at__gte=cutoff,
             economic_date__gte=cutoff.date(),
@@ -254,6 +258,7 @@ def sweep_spread_revenue_share(cutoff, batch_size=500):
     """
     rows = list(
         BrokerLedger.objects.filter(
+            source_account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
             revenue_type=BrokerLedger.REV_SPREAD,
             created_at__gte=cutoff,
             economic_date__gte=cutoff.date(),

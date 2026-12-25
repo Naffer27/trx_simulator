@@ -4619,9 +4619,8 @@ def _ib_total_with_delta(qs, date_field, period_start):
 
 
 def _ib_safe_pct(numerator, denominator):
-    """Zero-denominator-guarded percentage — returns None (never a
-    fabricated number, never a ZeroDivisionError) when denominator<=0."""
-    if not denominator:
+    """An incomplete denominator (e.g. historic clicks) cannot give a valid rate."""
+    if not denominator or numerator > denominator:
         return None
     return round(numerator / denominator * 100, 1)
 
@@ -4693,8 +4692,12 @@ def associates_view(request):
 
     history_qs = (
         IBCommissionObligation.objects.filter(referral=ref)
-        .select_related("attribution__referred_user", "treasury_operation")
-        .order_by("-created_at")
+        .select_related("treasury_operation")
+        .annotate(direct_name=Case(When(
+            ~Q(rule_type=IBCommissionRule.RULE_SUB_IB_PER_LOT),
+            attribution__referral=ref, then="attribution__referred_user__username",
+        )))
+        .order_by("-created_at", "-pk")
     )
     paginator = Paginator(history_qs, _IB_PORTAL_HISTORY_PAGE_SIZE)
     history_page = paginator.get_page(request.GET.get("page", 1))
@@ -4704,7 +4707,7 @@ def associates_view(request):
             "obligation": ob,
             # PII discipline (IB-PORTAL-08B section 7): username only —
             # never email/KYC/wallet/balance.
-            "trader_label": ob.attribution.referred_user.username if ob.attribution_id else None,
+            "trader_label": ob.direct_name,
             # Lots: read directly from the already-certified snapshot
             # (basis_quantity is set only by generate_per_lot_obligation()
             # from the source LotExecutionEvent.qty — never divided/
@@ -4729,33 +4732,22 @@ def associates_view(request):
     # ── Base querysets — every one scoped via the OneToOne attribution
     # join, never a client-suppliable id. Reused for top-4 cards, funnel
     # (all-time), performance series, and financial cards. ──
-    registered_qs = ReferralAttribution.objects.filter(referral=ref)
-    demo_qs = TradingAccount.objects.filter(
-        user__referral_attribution__referral=ref, account_type='DEMO',
-    )
-    live_qs = TradingAccount.objects.filter(
-        user__referral_attribution__referral=ref,
-        account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
-    )
-    # FTD — grouped by user (MIN(credited_at) per attributed user with at
-    # least one real, credited, non-challenge deposit). .count() on this
-    # annotated/grouped queryset counts distinct users reaching the
-    # event, not raw deposit rows.
-    ftd_qs = (
-        Deposit.objects.filter(
-            user__referral_attribution__referral=ref, credited=True, challenge_product__isnull=True,
-        )
-        .values('user_id')
-        .annotate(first_dep=Min('credited_at'))
-    )
+    from .ib_reporting import commercial_lots, deposit_metrics, direct_clients
+
+    registered_qs = direct_clients(ref, now)
+    users = registered_qs.values('referred_user_id')
+    accounts = TradingAccount.objects.filter(user_id__in=users, created_at__lte=now)
+    demo_qs = accounts.filter(account_type='DEMO')
+    live_qs = accounts.filter(account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES)
+    first, ib_deposits_total, deposit_series = deposit_metrics(users, now, period_start)
 
     # ── Top 4 cards: cumulative total + growth vs period_start ──────────
     registered_total, registered_delta = _ib_total_with_delta(registered_qs, 'attributed_at', period_start)
     demo_total, demo_delta = _ib_total_with_delta(demo_qs, 'created_at', period_start)
     live_total, live_delta = _ib_total_with_delta(live_qs, 'created_at', period_start)
-    ftd_total = ftd_qs.count()
+    ftd_total = len(first)
     if period_start is not None:
-        ftd_prev_total = ftd_qs.filter(first_dep__lt=period_start).count()
+        ftd_prev_total = sum(date < period_start for date in first.values())
         ftd_delta = round((ftd_total - ftd_prev_total) / ftd_prev_total * 100, 1) if ftd_prev_total else None
     else:
         ftd_delta = None
@@ -4772,14 +4764,14 @@ def associates_view(request):
     # referral_click_view()) — there is no real data to compute a
     # period-scoped click count, so the whole funnel stays all-time
     # rather than mixing an all-time stage with period-scoped ones. ──
-    # Reuses the already-fetched cumulative totals from the top-4 cards
-    # above (registered_total/demo_total/live_total are unfiltered
-    # qs.count() results, i.e. all-time) — never re-queries the same
-    # count twice.
     funnel_clicks = ref.clicks
     funnel_registered = registered_total
-    funnel_demo = demo_total
-    funnel_live = live_total
+    # Cards count accounts. Conversion counts people, including only
+    # depositors with a live account in the live-to-depositor ratio.
+    funnel_demo = demo_qs.order_by().values('user_id').distinct().count()
+    live_users = set(live_qs.order_by().values_list('user_id', flat=True).distinct())
+    funnel_live = len(live_users)
+    live_ftd = len(live_users.intersection(first))
     funnel_ftd = ftd_total
     funnel_stages = [
         {'label': 'Clicks', 'value': funnel_clicks, 'pct': _ib_safe_pct(funnel_clicks, funnel_clicks)},
@@ -4795,7 +4787,7 @@ def associates_view(request):
     conversion_rates = {
         'registration': {'pct': _ib_safe_pct(funnel_registered, funnel_clicks), 'num': funnel_registered, 'den': funnel_clicks},
         'live':         {'pct': _ib_safe_pct(funnel_live, funnel_registered), 'num': funnel_live, 'den': funnel_registered},
-        'ftd':          {'pct': _ib_safe_pct(funnel_ftd, funnel_live), 'num': funnel_ftd, 'den': funnel_live},
+        'ftd':          {'pct': _ib_safe_pct(live_ftd, funnel_live), 'num': live_ftd, 'den': funnel_live},
     }
 
     # ── Performance Overview — day-bucketed real series, period-scoped. ──
@@ -4803,35 +4795,16 @@ def associates_view(request):
         'registered': _ib_daily_series(registered_qs, 'attributed_at', period_start),
         'demo': _ib_daily_series(demo_qs, 'created_at', period_start),
         'live': _ib_daily_series(live_qs, 'created_at', period_start),
-        'deposits': _ib_daily_series(
-            Deposit.objects.filter(
-                user__referral_attribution__referral=ref, credited=True, challenge_product__isnull=True,
-            ),
-            'credited_at', period_start, value_expr=Sum('amount_usd'),
-        ),
+        'deposits': deposit_series,
     }
     performance_series_json = json.dumps(performance_series)
-
-    # ── Financial / Activity cards — period-scoped, attributed traders
-    # only. Withdrawals mirror DASHBOARD-UX-01B's own definition exactly
-    # (status=COMPLETED, the only state where funds actually left).
-    # Traded Volume reuses the LotExecutionEvent.qty SSOT (same field,
-    # same join pattern as ib_lot_totals()/_lot_sum_subquery() in
-    # ib_admin_ops.py) — just my own period window, not a new formula. ──
-    ib_deposits_qs = Deposit.objects.filter(
-        user__referral_attribution__referral=ref, credited=True, challenge_product__isnull=True,
-    )
     ib_withdrawals_qs = WithdrawalRequest.objects.filter(
-        user__referral_attribution__referral=ref, status=WithdrawalRequest.STATUS_COMPLETED,
+        user_id__in=users, status=WithdrawalRequest.STATUS_COMPLETED, created_at__lte=now,
     )
-    ib_lots_qs = LotExecutionEvent.objects.filter(
-        account__user__referral_attribution__referral=ref,
-    )
+    ib_lots_qs = commercial_lots(now).filter(account__user_id__in=users)
     if period_start is not None:
-        ib_deposits_qs = ib_deposits_qs.filter(credited_at__gte=period_start)
         ib_withdrawals_qs = ib_withdrawals_qs.filter(created_at__gte=period_start)
         ib_lots_qs = ib_lots_qs.filter(created_at__gte=period_start)
-    ib_deposits_total = ib_deposits_qs.aggregate(total=Sum('amount_usd'))['total'] or Decimal('0.00')
     ib_withdrawals_total = ib_withdrawals_qs.aggregate(total=Sum('amount_usd'))['total'] or Decimal('0.00')
     ib_traded_volume = ib_lots_qs.aggregate(total=Sum('qty'))['total'] or Decimal('0')
 
@@ -4899,15 +4872,7 @@ _IB_CLIENTS_ACTIVITY_WINDOW_DAYS = 30
 @login_required
 def associates_clients_view(request):
     """
-    IB-PORTAL-UX-10B. Lists the traders attributed to request.user's own
-    Referral — one annotated, paginated query, no N+1 — mirroring the
-    exact correlated-subquery discipline simulator/ib_admin_ops.py's own
-    ib_directory_queryset() already established for the (unrelated,
-    staff-only) IB directory, one level down: there it annotates a list
-    of Referral rows; here it annotates a list of this ONE IB's own
-    ReferralAttribution rows. ib_admin_ops.py itself is never imported or
-    modified here — this is the same PATTERN, reimplemented locally,
-    never the same protected staff module.
+    Paginate direct clients and request confirmed credits for that page only.
 
     PII discipline (identical to associates_view()'s own, IB-PORTAL-08B
     section 7): username only, never email/KYC/wallet/balance/individual
@@ -4944,53 +4909,31 @@ def associates_clients_view(request):
     activity_since = now - timezone.timedelta(days=_IB_CLIENTS_ACTIVITY_WINDOW_DAYS)
 
     live_accounts_sq = TradingAccount.objects.filter(
-        user=OuterRef('referred_user'), account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
+        user=OuterRef('referred_user'), created_at__lte=now, account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
     )
     demo_accounts_sq = TradingAccount.objects.filter(
-        user=OuterRef('referred_user'), account_type='DEMO',
+        user=OuterRef('referred_user'), created_at__lte=now, account_type='DEMO',
     )
-    recent_lots_sq = LotExecutionEvent.objects.filter(
-        account__user=OuterRef('referred_user'), created_at__gte=activity_since,
-    )
-    ftd_deposits_sq = Deposit.objects.filter(
-        user=OuterRef('referred_user'), credited=True, challenge_product__isnull=True,
-    )
-    deposits_sum_sq = (
-        Deposit.objects.filter(
-            user=OuterRef('referred_user'), credited=True, challenge_product__isnull=True,
-        )
-        .order_by().values('user').annotate(total=Sum('amount_usd')).values('total')
-    )
-    withdrawals_sum_sq = (
-        WithdrawalRequest.objects.filter(
-            user=OuterRef('referred_user'), status=WithdrawalRequest.STATUS_COMPLETED,
-        )
-        .order_by().values('user').annotate(total=Sum('amount_usd')).values('total')
-    )
-    lots_sum_sq = (
-        LotExecutionEvent.objects.filter(account__user=OuterRef('referred_user'))
-        .order_by().values('account__user').annotate(total=Sum('qty')).values('total')
-    )
+    from .crm_metrics import confirmed_deposits
+    from .ib_reporting import commercial_lots, direct_clients
+
+    lots = commercial_lots(now).filter(account__user=OuterRef('referred_user'))
+    recent_lots_sq = lots.filter(created_at__gte=activity_since)
+    lots_sum_sq = lots.order_by().values('account__user').annotate(total=Sum('qty')).values('total')
     commission_sum_sq = (
-        IBCommissionObligation.objects.filter(attribution=OuterRef('pk'))
+        IBCommissionObligation.objects.filter(referral=ref, attribution=OuterRef('pk'))
         .order_by().values('attribution').annotate(total=Sum('calculated_amount')).values('total')
     )
-    ftd_date_sq = ftd_deposits_sq.order_by('credited_at').values('credited_at')[:1]
-
     _money = DecimalField(max_digits=18, decimal_places=2)
     _lots = DecimalField(max_digits=18, decimal_places=6)
 
     clients_qs = (
-        ReferralAttribution.objects.filter(referral=ref)
-        .select_related('referred_user')
+        direct_clients(ref, now)
+        .select_related('referred_user').only('referred_user__username', 'attributed_at', 'referral_id')
         .annotate(
             has_live=Exists(live_accounts_sq),
             has_demo=Exists(demo_accounts_sq),
-            has_ftd=Exists(ftd_deposits_sq),
-            ftd_date=Subquery(ftd_date_sq),
             recently_active=Exists(recent_lots_sq),
-            deposits_total=Coalesce(Subquery(deposits_sum_sq, output_field=_money), Decimal('0.00')),
-            withdrawals_total=Coalesce(Subquery(withdrawals_sum_sq, output_field=_money), Decimal('0.00')),
             traded_volume=Coalesce(Subquery(lots_sum_sq, output_field=_lots), Decimal('0')),
             commission_total=Coalesce(Subquery(commission_sum_sq, output_field=_money), Decimal('0.00')),
         )
@@ -5007,13 +4950,15 @@ def associates_clients_view(request):
     elif status_filter == 'dormant':
         clients_qs = clients_qs.filter(has_live=True, recently_active=False)
 
-    clients_qs = clients_qs.order_by('-attributed_at')
+    clients_qs = clients_qs.order_by('-attributed_at', '-pk')
 
     paginator = Paginator(clients_qs, _IB_CLIENTS_PAGE_SIZE)
     page = paginator.get_page(request.GET.get('page', 1))
 
+    events = confirmed_deposits([row.referred_user_id for row in page.object_list], now)
     client_rows = []
     for row in page.object_list:
+        credits = events[row.referred_user_id]
         if not row.has_live:
             status_label = 'Registered'
         elif row.recently_active:
@@ -5026,8 +4971,8 @@ def associates_clients_view(request):
             'joined_at': row.attributed_at,
             'has_demo': row.has_demo,
             'has_live': row.has_live,
-            'ftd_date': row.ftd_date,
-            'deposits_total': row.deposits_total,
+            'ftd_date': credits[0][0] if credits else None,
+            'deposits_total': sum((amount for _, amount, _ in credits), Decimal('0.00')),
             'traded_volume': row.traded_volume,
             'commission_total': row.commission_total,
             'status_label': status_label,
@@ -5057,25 +5002,14 @@ def associates_clients_view(request):
 # unmodified — never a second rule-resolution implementation here. No
 # rate/rule is ever edited from this page (staff/admin-only, unchanged).
 #
-# Compensation types shown (IB-PORTAL-UX-10C audit, section C): PER_LOT,
-# TRADING_COMMISSION_REVENUE_SHARE, SPREAD_REVENUE_SHARE. CPA_BONUS is
-# deliberately EXCLUDED — the audit confirmed it has a rule_type and DB
-# constraints but no generate_*_obligation()/sweep_* anywhere in
-# ib_commission.py/ib_commission_triggers.py, i.e. it cannot actually
-# produce an obligation today. Never presented as an active program
-# component, per explicit Owner instruction.
-#
-# A rule_type with no currently-effective rule (ib_effective_rate()
-# returns (None, ...)) is rendered as "Not configured" — never a
-# fabricated $0/0% standing in for "no rule". Sub-IB is a fixed, honest
-# empty state (10C audit section H: zero parent/child/upline schema
-# exists anywhere today) — never invented levels/percentages.
-# ─────────────────────────────────────────────────────────────────────────
-
+# Display optional deposit and challenge rates only when configured.
+# CPA has no generator. Network compensation has a separate section.
 _IB_PROGRAM_COMPENSATION_TYPES = (
     (IBCommissionRule.RULE_PER_LOT, 'Per Lot', 'fixed', '$ / lot'),
     (IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, 'Trading Commission Revenue Share', 'percentage', '%'),
     (IBCommissionRule.RULE_SPREAD_REVENUE_SHARE, 'Spread Revenue Share', 'percentage', '%'),
+    (IBCommissionRule.RULE_DEPOSIT_PERCENT, 'Deposit Percent', 'percentage', '%'),
+    (IBCommissionRule.RULE_CHALLENGE_PERCENT, 'Challenge Percent', 'percentage', '%'),
 )
 
 
@@ -5119,6 +5053,8 @@ def associates_program_view(request):
     components = []
     for rule_type, label, unit, unit_label in _IB_PROGRAM_COMPENSATION_TYPES:
         rule, source = ib_effective_rate(ref, rule_type)
+        if rule is None and rule_type in (IBCommissionRule.RULE_DEPOSIT_PERCENT, IBCommissionRule.RULE_CHALLENGE_PERCENT):
+            continue
         if rule is not None:
             raw_value = rule.fixed_amount if unit == 'fixed' else rule.percentage
             components.append({

@@ -110,7 +110,7 @@ def _referred_setup(percentage="20.00", amount="7.00"):
     referral = _make_referral(ib_owner)
     trader = make_user()
     _make_attribution(trader, referral)
-    account = make_account(user=trader, balance=Decimal("10000"))
+    account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
     rule = _make_rule(percentage=Decimal(percentage))
     row = _make_spread_ledger(account, amount=amount)
     return {
@@ -299,7 +299,7 @@ class RejectionTests(TestCase):
 
     def test_no_attribution_no_obligation(self):
         trader = make_user()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(percentage=Decimal("20.00"))
         row = _make_spread_ledger(account, amount="5.00")
         self.assertIsNone(generate_spread_revenue_share_obligation(row))
@@ -308,7 +308,7 @@ class RejectionTests(TestCase):
         trader = make_user()
         referral = _make_referral()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         row = _make_spread_ledger(account, amount="5.00")
         self.assertIsNone(generate_spread_revenue_share_obligation(row))
 
@@ -316,7 +316,7 @@ class RejectionTests(TestCase):
         trader = make_user()
         referral = _make_referral()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(referral=referral, enabled=False, percentage=Decimal("20.00"))
         row = _make_spread_ledger(account, amount="5.00")
         self.assertIsNone(generate_spread_revenue_share_obligation(row))
@@ -325,7 +325,7 @@ class RejectionTests(TestCase):
         trader = make_user()
         referral = _make_referral()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(
             referral=referral, percentage=Decimal("20.00"),
             effective_from=timezone.now() + timezone.timedelta(days=1),
@@ -337,7 +337,7 @@ class RejectionTests(TestCase):
         trader = make_user()
         referral = _make_referral()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(
             referral=referral, percentage=Decimal("20.00"),
             effective_from=timezone.now() - timezone.timedelta(days=2),
@@ -388,7 +388,7 @@ class MultiplicityIsolationTests(TestCase):
         trader_b = make_user()
         referral_b = _make_referral()
         _make_attribution(trader_b, referral_b)
-        account_b = make_account(user=trader_b, balance=Decimal("10000"))
+        account_b = make_account(account_type="STANDARD", user=trader_b, balance=Decimal("10000"))
         _make_rule(referral=referral_b, percentage=Decimal("40.00"))
         row_b = _make_spread_ledger(account_b, amount="5.00")
 
@@ -596,7 +596,7 @@ class RealExecutionIntegrationTests(TransactionTestCase):
 
         make_spread_config(symbol="EUR/USD", spread_pips=Decimal("2.00"), enabled=True)
         refresh_cache_sync()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _seed_raw("EUR/USD", 1.17000, 1.17002)
         consumer = _spread_consumer(account.pk)
 
@@ -633,7 +633,7 @@ class RealExecutionIntegrationTests(TransactionTestCase):
 
         make_spread_config(symbol="EUR/USD", spread_pips=Decimal("2.00"), enabled=True)
         refresh_cache_sync()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _seed_raw("EUR/USD", 1.17000, 1.17002)
         consumer = _spread_consumer(account.pk)
 
@@ -683,7 +683,7 @@ class PendingOrderZeroSpreadTests(TransactionTestCase):
 
         make_spread_config(symbol="EUR/USD", spread_pips=Decimal("2.00"), enabled=True)
         refresh_cache_sync()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
 
         po = PendingOrder.objects.create(
             account=account, symbol="EUR/USD", side="BUY", order_type="LIMIT",

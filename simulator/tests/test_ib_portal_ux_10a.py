@@ -133,12 +133,12 @@ class PortalUX10AZeroReferralsTests(TestCase):
     def test_no_performance_data_renders_empty_state(self):
         r = self.client.get(_associates_url())
         self.assertFalse(r.context["has_performance_data"])
-        self.assertContains(r, "No data yet for this period")
+        self.assertContains(r, "Todavía no hay datos para este período.")
 
     def test_monthly_goal_and_channels_empty_states(self):
         r = self.client.get(_associates_url())
-        self.assertContains(r, "No goal configured")
-        self.assertContains(r, "No channel attribution data available")
+        self.assertContains(r, "No hay un objetivo configurado.")
+        self.assertContains(r, "No hay datos de atribución de canales.")
 
     def test_referral_link_still_present(self):
         r = self.client.get(_associates_url())
@@ -278,8 +278,8 @@ class PortalUX10ARealDataTests(TestCase):
     def test_commission_overview_still_uses_existing_summary(self):
         r = self.client.get(_associates_url())
         self.assertIn("commission_summary", r.context)
-        self.assertContains(r, "Commission Overview")
-        self.assertContains(r, "On Hold")
+        self.assertContains(r, "Resumen de comisiones")
+        self.assertContains(r, "Retenidas")
 
     def test_existing_history_table_functionality_preserved(self):
         r = self.client.get(_associates_url())

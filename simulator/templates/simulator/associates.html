@@ -144,6 +144,7 @@
 .ibx-header p { font-size: .8rem; color: var(--muted); }
 
 .ibx-period-selector {
+  min-width: 0; max-width: 100%;
   display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
   background: var(--bg-card-2); border: 1px solid var(--border);
   border-radius: 10px; padding: 4px; flex-shrink: 0;
@@ -209,7 +210,7 @@
 /* ─── Performance Overview ─── */
 .ibx-perf-card { margin-bottom: 16px; }
 .ibx-perf-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
-.ibx-perf-tabs { display: flex; gap: 4px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+.ibx-perf-tabs { flex-wrap: wrap; max-width: 100%; display: flex; gap: 4px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
 .ibx-perf-tab { padding: 5px 12px; border-radius: 6px; font-size: .72rem; font-weight: 600; color: var(--muted-2); cursor: pointer; user-select: none; }
 .ibx-perf-tab.active { background: rgba(255,215,0,.12); color: var(--gold); }
 .ibx-perf-chart-wrap { padding: 8px 14px 14px; }
@@ -355,7 +356,7 @@
       <div class="ic-body">
         {% for stage in funnel_stages %}
         <div class="ibx-funnel-row">
-          <span class="ibx-funnel-label">{{ stage.label }}</span>
+          <span class="ibx-funnel-label">{% if stage.label == 'Demo Accounts' %}{% ui "Demo clients" %}{% elif stage.label == 'Live Accounts' %}{% ui "Live clients" %}{% else %}{% ui stage.label %}{% endif %}</span>
           <div class="ibx-funnel-track">
             <div class="ibx-funnel-fill" style="width:{% if stage.pct %}{{ stage.pct }}{% else %}0{% endif %}%">
               {% if stage.pct is not None %}<span class="ibx-funnel-pct">{{ stage.pct }}%</span>{% endif %}
@@ -417,9 +418,9 @@
       <div class="ibx-fin-val">${{ ib_withdrawals_total|floatformat:2 }}</div>
     </div>
     <div class="ibx-fin-card">
-      <div class="ibx-fin-head"><i class="fa-solid fa-chart-simple"></i> {% ui "Traded Volume ·" %} {% ui period_label %}</div>
-      <div class="ibx-fin-val">{{ ib_traded_volume }} <span style="font-size:.8rem;color:var(--muted-2);font-weight:600;">{% ui "Lots" %}</span></div>
-      <div class="ref-stat-sub" style="margin-top:4px;">{% ui "Lifetime:" %} {{ lot_totals.lifetime }} {% ui "lots" %}</div>
+      <div class="ibx-fin-head"><i class="fa-solid fa-chart-simple"></i> {% ui "Live volume" %} · {% ui period_label %}</div>
+      <div class="ibx-fin-val">{{ ib_traded_volume|floatformat:"-2" }} <span style="font-size:.8rem;color:var(--muted-2);font-weight:600;">{% ui "Lots" %}</span></div>
+      <div class="ref-stat-sub" style="margin-top:4px;">{% ui "Lifetime:" %} {{ lot_totals.lifetime|floatformat:"-2" }} {% ui "lots" %}</div>
     </div>
   </div>
   <!-- /FINANCIAL CARDS -->
@@ -545,7 +546,7 @@
           {% for row in history_rows %}
           <tr>
             <td>{{ row.obligation.created_at|date:"d M Y" }}</td>
-            <td>{% if row.trader_label %}{{ row.trader_label }}{% else %}<span style="color:var(--muted-2)">—</span>{% endif %}</td>
+            <td>{% if row.trader_label %}{{ row.trader_label }}{% elif row.obligation.rule_type == 'SUB_IB_PER_LOT' %}{% ui "Network commission" %}{% else %}<span style="color:var(--muted-2)">—</span>{% endif %}</td>
             <td>{% if row.lots is not None %}{{ row.lots }}{% else %}<span style="color:var(--muted-2)">—</span>{% endif %}</td>
             <td>{% if row.rate_label %}{{ row.rate_label }}{% else %}<span style="color:var(--muted-2)">—</span>{% endif %}</td>
             <td>${{ row.obligation.calculated_amount }}</td>

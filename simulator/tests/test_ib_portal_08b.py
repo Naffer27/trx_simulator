@@ -214,7 +214,7 @@ class PortalLotageTests(TestCase):
         ref = _make_referral(owner)
         trader = make_user()
         _make_attribution(trader, ref)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_lot_event(account, qty="1.50")
         _make_lot_event(account, qty="2.00")
 
@@ -245,11 +245,7 @@ class PortalRateTests(TestCase):
         client.force_login(owner)
         resp = client.get(_associates_url())
         self.assertIsNone(resp.context["current_rate"])
-        # IB-PORTAL-UX-10A moved this into the new Commission Overview
-        # section and re-labeled it in English (matching the reference's
-        # UI language) — "Not configured", not the old "No configurada".
-        # The underlying data contract (current_rate is None) is unchanged.
-        self.assertContains(resp, "Not configured")
+        self.assertContains(resp, "Sin configurar")
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -456,7 +452,7 @@ class AdminIBDetailTests(TestCase):
     def test_ib_detail_shows_lots(self):
         trader = make_user()
         _make_attribution(trader, self.ref)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_lot_event(account, qty="3.00")
         resp = self.client.get(_ib_detail_url(self.ref.pk))
         self.assertEqual(resp.context["lot_totals"]["lifetime"], Decimal("3.00"))

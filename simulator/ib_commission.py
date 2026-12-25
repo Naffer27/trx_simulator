@@ -354,9 +354,9 @@ def generate_deposit_percent_obligation(deposit: Deposit):
         deposit's credited time
       - the rule tier is ambiguous (fail-closed, logged)
 
-    basis_amount is deposit.amount_usd — NEVER confirmed_amount_usd,
-    which IB-COMMISSION-TRIGGERS-02 Phase A confirmed is an unused/dead
-    field never written by the current deposit_callback implementation.
+    Existing optional DEPOSIT_PERCENT terms use the requested amount
+    on credited traditional deposits. Portal cash flow uses confirmed
+    amounts instead. A different payout basis requires a separate policy.
 
     Idempotent — same DB-constraint-backed guarantee as
     generate_per_lot_obligation(). Never moves money.
@@ -477,7 +477,10 @@ def generate_trading_commission_revenue_share_obligation(broker_ledger: BrokerLe
     if broker_ledger.amount is None or broker_ledger.amount <= 0:
         return None
 
-    if broker_ledger.source_account_id is None:
+    # Ledger rows also exist for practice and prop products. The same
+    # eligibility boundary applies here as for per-lot compensation.
+    if (broker_ledger.source_account_id is None or
+            broker_ledger.source_account.account_type not in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES):
         return None
 
     user = broker_ledger.source_account.user
@@ -617,7 +620,10 @@ def generate_spread_revenue_share_obligation(broker_ledger: BrokerLedger):
     if broker_ledger.amount is None or broker_ledger.amount <= 0:
         return None
 
-    if broker_ledger.source_account_id is None:
+    # Ledger rows also exist for practice and prop products. The same
+    # eligibility boundary applies here as for per-lot compensation.
+    if (broker_ledger.source_account_id is None or
+            broker_ledger.source_account.account_type not in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES):
         return None
 
     user = broker_ledger.source_account.user

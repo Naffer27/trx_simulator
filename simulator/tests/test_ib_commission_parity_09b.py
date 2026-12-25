@@ -164,7 +164,7 @@ def _fake_request(user):
 class RealManualExecutionIntegrationTests(_PricedTestCase):
     def test_basis_amount_equals_real_trader_charge(self):
         trader = make_user()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         ref = _make_referral_with_attribution(trader)
         _make_pct_rule(referral=ref, percentage=Decimal("25.00"))
 
@@ -193,7 +193,7 @@ class RealPendingTriggerIntegrationTests(TestCase):
     def test_basis_amount_equals_real_trader_charge_on_pending_path(self):
         trader = make_user()
         product = make_account_product(commission_per_lot=Decimal("3.00"))
-        account = make_account(user=trader, balance=Decimal("10000"), account_product=product)
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"), account_product=product)
         ref = _make_referral_with_attribution(trader)
         _make_pct_rule(referral=ref, percentage=Decimal("10.00"))
 
@@ -218,7 +218,7 @@ class RealPendingTriggerIntegrationTests(TestCase):
 class MultipleExecutionsIndependentObligationsTests(_PricedTestCase):
     def test_two_opens_same_account_symbol_produce_two_independent_obligations(self):
         trader = make_user()
-        account = make_account(user=trader, balance=Decimal("50000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("50000"))
         ref = _make_referral_with_attribution(trader)
         _make_pct_rule(referral=ref, percentage=Decimal("20.00"))
 
@@ -265,7 +265,7 @@ class HistoricalSnapshotUnaffectedByPercentageVersioningTests(TestCase):
         this file's own module docstring) — decoupled from that broken
         admin action so this invariant is certified independently of it."""
         trader = make_user()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         ref = _make_referral_with_attribution(trader)
         rule_v1 = _make_pct_rule(referral=ref, percentage=Decimal("20.00"))
         attribution = ReferralAttribution.objects.get(referral=ref)

@@ -179,7 +179,7 @@ class DirectoryAccessTests(TestCase):
             referral = _make_referral(ib_owner)
             trader = make_user()
             _make_attribution(trader, referral)
-            account = make_account(user=trader)
+            account = make_account(account_type="STANDARD", user=trader)
             _make_lot_event(account, qty="1.00")
             _make_rule(referral=referral, fixed_amount=Decimal("7.00"))
         client = Client()
@@ -243,8 +243,8 @@ class AggregationTests(TestCase):
         self.trader2 = make_user()
         _make_attribution(self.trader1, self.referral)
         _make_attribution(self.trader2, self.referral)
-        self.account1 = make_account(user=self.trader1)
-        self.account2 = make_account(user=self.trader2)
+        self.account1 = make_account(account_type="STANDARD", user=self.trader1)
+        self.account2 = make_account(account_type="STANDARD", user=self.trader2)
 
     def test_referred_client_count_correct(self):
         from simulator.ib_admin_ops import ib_directory_queryset

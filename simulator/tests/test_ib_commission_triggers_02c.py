@@ -97,7 +97,7 @@ def _referred_setup(percentage="20.00", amount="7.00"):
     referral = _make_referral(ib_owner)
     trader = make_user()
     _make_attribution(trader, referral)
-    account = make_account(user=trader, balance=Decimal("10000"))
+    account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
     rule = _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, percentage=Decimal(percentage))
     row = _make_commission_ledger(account, amount=amount)
     return {
@@ -167,7 +167,7 @@ class NoIndependentRecalculationTests(TestCase):
         referral2 = _make_referral(ib_owner2)
         trader2 = make_user()
         _make_attribution(trader2, referral2)
-        account2 = make_account(user=trader2, balance=Decimal("10000"))
+        account2 = make_account(account_type="STANDARD", user=trader2, balance=Decimal("10000"))
         _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, referral=referral2, percentage=Decimal("20.00"))
         row2 = _make_commission_ledger(account2, amount="7.00", source_ledger=None)
         ob2 = generate_trading_commission_revenue_share_obligation(row2)
@@ -182,7 +182,7 @@ class NoIndependentRecalculationTests(TestCase):
 class RuleResolutionTests(TestCase):
     def test_no_attribution_no_obligation(self):
         trader = make_user()
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, percentage=Decimal("20.00"))
         row = _make_commission_ledger(account, amount="7.00")
         self.assertIsNone(generate_trading_commission_revenue_share_obligation(row))
@@ -193,7 +193,7 @@ class RuleResolutionTests(TestCase):
         referral = _make_referral(ib_owner)
         trader = make_user()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         row = _make_commission_ledger(account, amount="7.00")
         self.assertIsNone(generate_trading_commission_revenue_share_obligation(row))
 
@@ -202,7 +202,7 @@ class RuleResolutionTests(TestCase):
         referral = _make_referral(ib_owner)
         trader = make_user()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, enabled=False, percentage=Decimal("20.00"))
         row = _make_commission_ledger(account, amount="7.00")
         self.assertIsNone(generate_trading_commission_revenue_share_obligation(row))
@@ -212,7 +212,7 @@ class RuleResolutionTests(TestCase):
         referral = _make_referral(ib_owner)
         trader = make_user()
         _make_attribution(trader, referral)
-        account = make_account(user=trader, balance=Decimal("10000"))
+        account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
         _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, percentage=Decimal("10.00"))
         _make_rule(IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE, referral=referral, percentage=Decimal("50.00"))
         row = _make_commission_ledger(account, amount="10.00")

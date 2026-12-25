@@ -604,10 +604,11 @@ class ConfigurationProtectionTests(TestCase):
 
     def test_only_two_new_entries_added(self):
         # Exhaustive key-set comparison: every previously-known key (all
-        # 17, enumerated by direct inspection of settings.py before this
+        # 18, enumerated by direct inspection of settings.py before this
         # block's own diff was applied) must still be present, PLUS
         # exactly the two new ones — nothing removed, nothing else added.
         expected_preexisting_keys = {
+            "luma-deposit-confirmations",
             "reconcile-deposits-15m",
             "reconcile-withdrawals-15m",
             "reconcile-unknown-payouts-15m",

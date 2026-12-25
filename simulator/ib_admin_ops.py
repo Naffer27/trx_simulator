@@ -81,8 +81,7 @@ reached a terminal non-success state (REJECTED/CANCELLED/FAILED) is
 only ever DISPLAYED here (a "needs attention" indicator), never acted
 on beyond that display.
 
-CPA_BONUS and SPREAD_REVENUE_SHARE remain HOLD — neither is
-implemented, referenced, or branched on anywhere in this module.
+CPA_BONUS remains on hold. The dashboard displays the effective spread rate.
 """
 import logging
 from decimal import Decimal
@@ -92,7 +91,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import (
-    Count, DecimalField, IntegerField, OuterRef, Q, Subquery, Sum,
+    Count, DecimalField, Exists, IntegerField, OuterRef, Q, Subquery, Sum,
 )
 from django.db.models.functions import Coalesce
 from django.http import Http404
@@ -111,8 +110,9 @@ from .ib_treasury_settlement import (
     ReferralNotActive, approve_obligation, link_treasury_request,
     reconcile_approved_obligations, sync_obligation_from_treasury,
 )
+from .ib_reporting import commercial_lots, direct_clients
 from .models import (
-    IBCommissionAdjustment, IBCommissionObligation, IBCommissionRule, IBRiskEvent,
+    BrokerLedger, IBCommissionAdjustment, IBCommissionObligation, IBCommissionRule, IBRiskEvent,
     LotExecutionEvent, Referral, ReferralAttribution, TradingAccount,
     TreasuryOperationRequest, Wallet, WalletTransaction,
 )
@@ -180,7 +180,7 @@ def _lot_sum_subquery(since=None):
     if since is not None:
         filters &= Q(created_at__gte=since)
     qs = (
-        LotExecutionEvent.objects.filter(filters)
+        commercial_lots().filter(filters)
         .order_by()
         .values("account__user__referral_attribution__referral")
         .annotate(total=Sum("qty"))
@@ -202,7 +202,7 @@ def ib_directory_queryset():
     total IB count).
     """
     client_count_sq = (
-        ReferralAttribution.objects.filter(referral=OuterRef("pk"))
+        direct_clients(OuterRef("pk"))
         .order_by().values("referral").annotate(total=Count("id")).values("total")
     )
     wallet_balance_sq = Wallet.objects.filter(user=OuterRef("user_id")).values("available_balance")[:1]
@@ -228,7 +228,7 @@ def ib_lot_totals(referral, at_time=None):
     (not the directory list), so four small aggregate queries here is
     not an N+1 concern."""
     today_start, week_start, month_start = _period_starts(at_time)
-    base = LotExecutionEvent.objects.filter(
+    base = commercial_lots().filter(
         account__user__referral_attribution__referral=referral,
     )
     return {
@@ -251,7 +251,7 @@ def ib_active_trading_client_count(referral, since):
     """Distinct referred users with at least one LotExecutionEvent since
     `since` — pure aggregation over stored rows."""
     return (
-        LotExecutionEvent.objects.filter(
+        commercial_lots().filter(
             account__user__referral_attribution__referral=referral,
             created_at__gte=since,
         )
@@ -453,10 +453,7 @@ def change_commission_rate(referral, new_value, *, request,
         (mirrors the DB-level "ibrule_percentage_lte_100" CheckConstraint,
         IB-COMMISSION-PARITY-09B.1 — this is defense-in-depth on top of
         that constraint, not a substitute for it).
-    CPA_BONUS/SPREAD_REVENUE_SHARE remain HOLD unchanged by this
-    generalization — no caller in this codebase passes either rule_type
-    here today; this function's genericity mirrors resolve_applicable_
-    rule()'s own pre-existing genericity, not a new activation.
+    Showing a rate on the dashboard never activates it.
 
     Args:
         referral:  a Referral — only its .pk is used; re-read under
@@ -639,13 +636,42 @@ def _record_ib_risk_event(request, event_type, description, *, referral, obligat
 # approve, link-to-Treasury, sync, reconcile.
 # ─────────────────────────────────────────────
 
+class TradingSourceReview(admin.SimpleListFilter):
+    """Read-only triage of existing revenue shares. Never edits their state."""
+    title = "Origen de comisiones y spread"
+    parameter_name = "ib_source"
+
+    def lookups(self, request, model_admin):
+        return (("review", "Pendientes o aprobadas con origen no elegible o sin verificar"),)
+
+    def queryset(self, request, queryset):
+        if self.value() != "review":
+            return queryset
+        eligible = BrokerLedger.objects.filter(
+            pk=OuterRef("source_event_id"),
+            source_account__account_type__in=TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES,
+        )
+        commission = IBCommissionRule.RULE_TRADING_COMMISSION_REVENUE_SHARE
+        spread = IBCommissionRule.RULE_SPREAD_REVENUE_SHARE
+        verified_commission = Q(rule_type=commission, source_event_type="broker_ledger_commission") & Exists(
+            eligible.filter(revenue_type=BrokerLedger.REV_COMMISSION)
+        )
+        verified_spread = Q(rule_type=spread, source_event_type="broker_ledger_spread") & Exists(
+            eligible.filter(revenue_type=BrokerLedger.REV_SPREAD)
+        )
+        return queryset.filter(
+            status__in=(IBCommissionObligation.ST_PENDING, IBCommissionObligation.ST_APPROVED),
+            rule_type__in=(commission, spread),
+        ).exclude(verified_commission | verified_spread)
+
+
 @admin.register(IBCommissionObligation)
 class IBCommissionObligationAdmin(admin.ModelAdmin):
     list_display = (
         "id", "referral", "rule_type", "calculated_amount", "status", "is_held",
         "source_event_type", "source_event_id", "created_at", "approved_by",
     )
-    list_filter = ("rule_type", "status", "is_held", "created_at")
+    list_filter = (TradingSourceReview, "rule_type", "status", "is_held", "created_at")
     search_fields = ("referral__code", "referral__user__username", "source_reference")
     readonly_fields = [f.name for f in IBCommissionObligation._meta.fields]
     ordering = ("-created_at", "-id")
@@ -829,7 +855,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
 
         rate_rows = []
         for rule_type, label in IBCommissionRule.RULE_TYPE_CHOICES:
-            if rule_type in (IBCommissionRule.RULE_SPREAD_REVENUE_SHARE, IBCommissionRule.RULE_CPA_BONUS):
+            if rule_type == IBCommissionRule.RULE_CPA_BONUS:
                 continue  # HOLD — never resolved/displayed as active here
             rule, source = ib_effective_rate(referral, rule_type)
             rate_rows.append({
@@ -837,11 +863,11 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
             })
 
         recent_clients = list(
-            ReferralAttribution.objects.filter(referral=referral)
+            direct_clients(referral)
             .select_related("referred_user").order_by("-attributed_at")[:_RECENT_LIMIT]
         )
         recent_lots = list(
-            LotExecutionEvent.objects.filter(
+            commercial_lots().filter(
                 account__user__referral_attribution__referral=referral,
             ).select_related("account").order_by("-created_at")[:_RECENT_LIMIT]
         )
@@ -901,7 +927,7 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
             wallet=wallet,
             lot_totals=lot_totals,
             active_clients_month=ib_active_trading_client_count(referral, month_start),
-            client_count=referral.attributions.count(),
+            client_count=direct_clients(referral).count(),
             obligation_totals=obligation_totals,
             rate_rows=rate_rows,
             recent_clients=recent_clients,

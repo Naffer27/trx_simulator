@@ -93,7 +93,7 @@ class ProgramNoRuleTests(TestCase):
         self.assertFalse(r.context["has_active_component"])
         for c in r.context["components"]:
             self.assertFalse(c["active"])
-        self.assertContains(r, "No compensation rule is currently configured")
+        self.assertContains(r, "No hay ninguna regla de remuneración configurada para tu cuenta.")
         # Never a fabricated $0/0% anywhere in the rendered page.
         self.assertNotContains(r, "$0.00")
         self.assertNotContains(r, ">0%<")
@@ -122,7 +122,7 @@ class ProgramComponentsTests(TestCase):
         # The override, not the global rate, must be the one shown.
         self.assertEqual(comps[IBCommissionRule.RULE_PER_LOT]["value"], Decimal("12.00"))
         self.assertEqual(comps[IBCommissionRule.RULE_PER_LOT]["source"], "per-IB")
-        self.assertContains(r, "IB-Specific")
+        self.assertContains(r, "Específica del IB")
         self.assertNotContains(r, "$8.00")
 
     def test_trading_commission_revenue_share(self):
@@ -310,7 +310,11 @@ class ProgramNoMutationSurfaceTests(TestCase):
 
     def test_no_rate_change_form_in_html(self):
         r = self.client.get(_program_url())
-        self.assertNotContains(r, "<form")
+        # The only form changes the display language. No editable rate fields.
+        self.assertContains(r, "<form", count=1)
+        self.assertContains(r, 'class="mb-language-switch" action="/i18n/setlang/"')
+        self.assertNotContains(r, 'name="fixed_amount"')
+        self.assertNotContains(r, 'name="percentage"')
 
 
 class ProgramQueryCountTests(TestCase):
@@ -380,27 +384,27 @@ class ProgramReferralCodeDeduplicationFix01Tests(TestCase):
 
     def test_d_program_status_still_shown(self):
         r = self.client.get(_program_url())
-        self.assertContains(r, "Estado del Programa")
+        self.assertContains(r, "Estado del programa")
         self.assertContains(r, "Activo")
 
     def test_e_active_modalities_still_shown(self):
         _make_rule(IBCommissionRule.RULE_PER_LOT, referral=self.ref, fixed_amount=Decimal("8.00"))
         r = self.client.get(_program_url())
-        self.assertContains(r, "Modalidades Activas")
+        self.assertContains(r, "Modalidades activas")
         self.assertContains(r, "1 configurada")
 
     def test_f_compensation_components_intact(self):
         _make_rule(IBCommissionRule.RULE_PER_LOT, referral=self.ref, fixed_amount=Decimal("8.00"))
         r = self.client.get(_program_url())
-        self.assertContains(r, "Compensation Components")
-        self.assertContains(r, "Per Lot")
+        self.assertContains(r, "Componentes de remuneración")
+        self.assertContains(r, "Por lote")
         self.assertContains(r, "$8.00")
 
     def test_g_special_conditions_intact(self):
         r = self.client.get(_program_url())
-        self.assertContains(r, "Special Conditions")
+        self.assertContains(r, "Condiciones especiales")
         self.assertContains(r, "Global")
-        self.assertContains(r, "IB-Specific")
+        self.assertContains(r, "Específica del IB")
 
     def test_h_subib_empty_state_unchanged(self):
         r = self.client.get(_program_url())

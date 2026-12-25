@@ -9,6 +9,7 @@ from decimal import Decimal
 from statistics import median
 
 from django.db.models import F, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .luma_models import LumaQuote
@@ -38,33 +39,36 @@ def month_after(value, offset):
     return value.replace(year=index // 12, month=index % 12 + 1)
 
 
-def confirmed_deposits(user_ids, now):
+def confirmed_deposit_sources(user_ids, now):
     """One event per provider record; never count an internal wallet transfer.
 
     Luma's CREDITED state is checked against its unique wallet credit. Historical
     provider rows use their existing credited gate and actual confirmed amount.
     A legacy row linked to the very same Luma wallet entry is not counted twice.
     """
-    events = defaultdict(list)
     luma = LumaQuote.objects.filter(
         user_id__in=user_ids, status='CREDITED', credited_at__lte=now,
         wallet_transaction__tx_type=WalletTransaction.TX_DEPOSIT,
         wallet_transaction__wallet__user_id=F('user_id'),
         wallet_transaction__amount=F('credit_usd'),
     )
-    linked_legacy = set()
-    for row in luma.values('user_id', 'credited_at', 'credit_usd', 'wallet_transaction__deposit_id'):
-        events[row['user_id']].append((row['credited_at'], row['credit_usd'], 'Luma'))
-        if row['wallet_transaction__deposit_id']:
-            linked_legacy.add(row['wallet_transaction__deposit_id'])
+    linked = luma.filter(wallet_transaction__deposit_id__isnull=False).values(
+        'wallet_transaction__deposit_id'
+    )
     legacy = Deposit.objects.filter(
         user_id__in=user_ids, credited=True, credited_at__lte=now,
         challenge_product__isnull=True,
-    ).exclude(pk__in=linked_legacy)
-    for row in legacy.values('user_id', 'credited_at', 'confirmed_amount_usd', 'amount_usd'):
-        amount = row['confirmed_amount_usd'] if row['confirmed_amount_usd'] is not None else row['amount_usd']
-        if amount > 0:
-            events[row['user_id']].append((row['credited_at'], amount, 'Histórico'))
+    ).exclude(pk__in=linked).annotate(
+        confirmed_usd=Coalesce('confirmed_amount_usd', 'amount_usd')
+    ).filter(confirmed_usd__gt=0)
+    return ((luma, 'credit_usd', 'Luma'), (legacy, 'confirmed_usd', 'Histórico'))
+
+
+def confirmed_deposits(user_ids, now):
+    events = defaultdict(list)
+    for source, field, label in confirmed_deposit_sources(user_ids, now):
+        for user_id, date, amount in source.values_list('user_id', 'credited_at', field):
+            events[user_id].append((date, amount, label))
     for items in events.values():
         items.sort(key=lambda item: item[0])
     return events

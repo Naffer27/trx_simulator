@@ -96,7 +96,7 @@ class ClientsEmptyStateTests(TestCase):
     def test_zero_clients_shows_empty_state(self):
         r = self.client.get(_clients_url())
         self.assertEqual(list(r.context["client_rows"]), [])
-        self.assertContains(r, "No clients yet")
+        self.assertContains(r, "Todavía no tienes clientes")
 
     def test_total_clients_zero(self):
         r = self.client.get(_clients_url())
@@ -201,11 +201,13 @@ class ClientsRealDataTests(TestCase):
         r = self.client.get(_clients_url(period="all"))
         # The context itself still carries full DB precision — unrounded.
         raw_value = r.context["client_rows"][0]["traded_volume"]
-        self.assertEqual(str(raw_value), "0.650000000000000")
+        self.assertIsInstance(raw_value, Decimal)
+        self.assertEqual(raw_value, Decimal("0.65"))
+        self.assertGreaterEqual(-raw_value.as_tuple().exponent, 6)
         # The rendered HTML must show the human-readable form only.
         html = r.content.decode()
-        self.assertIn("0.65 lots", html)
-        self.assertNotIn("0.650000000000000 lots", html)
+        self.assertIn("0.65 lotes", html)
+        self.assertNotIn("0.650000000000000 lotes", html)
 
     def test_traded_volume_zero_renders_as_bare_zero(self):
         trader = make_user()
@@ -213,9 +215,9 @@ class ClientsRealDataTests(TestCase):
         make_account(trader, account_type="DEMO")  # no lots at all
         r = self.client.get(_clients_url(period="all"))
         html = r.content.decode()
-        self.assertIn("0 lots", html)
-        self.assertNotIn("0E-15 lots", html)
-        self.assertNotIn("0.000000000000000 lots", html)
+        self.assertIn("0 lotes", html)
+        self.assertNotIn("0E-15 lotes", html)
+        self.assertNotIn("0.000000000000000 lotes", html)
 
     def test_commission_total_per_client(self):
         trader1 = make_user()
