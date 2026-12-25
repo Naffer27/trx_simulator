@@ -9,3 +9,17 @@
   {% else %}<p>Sin ensayo en la caché local de los últimos 15 minutos.</p>{% endif %}
   {% if perms.simulator.view_liquidityprovider and perms.simulator.view_liquidityinstrumentrule %}<a href="{{ lab }}">Abrir simulador FIX</a>{% endif %}
 </div>
+
+{% if perms.simulator.view_liquidityprovider and perms.simulator.view_liquidityinstrumentrule %}
+{% url 'admin:simulator_hybrid_demo' as hybrid %}
+{% if hybrid %}
+{% hybrid_demo_summary as h %}
+<div style="overflow-wrap:anywhere">
+  <p><strong>Híbrido · Último ensayo global</strong> · Fuera de las cuentas y de los totales</p>
+  {% if h.unavailable %}<p>Resumen no disponible.</p>
+  {% elif h %}<p>{{ h.symbol }} · A {{ h.percent }} % · {{ h.status }} · Lotes B {{ h.b }} · A solicitado {{ h.a }} · A confirmado {{ h.filled }} · Sin ejecutar o confirmar {{ h.pending }}</p>
+  {% else %}<p>Sin ensayos de reparto.</p>{% endif %}
+  <a href="{{ hybrid }}">Abrir laboratorio híbrido</a>
+</div>
+{% endif %}
+{% endif %}

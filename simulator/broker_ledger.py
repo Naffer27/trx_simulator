@@ -23,6 +23,12 @@ from django.utils import timezone
 from .models import BrokerLedger
 
 BOOK_MODE_B_BOOK = "B_BOOK"
+BOOK_MODE_REVIEW = "UNCONFIRMED"
+
+
+def classify_route(book):
+    """Routing labels are not evidence of execution or a transfer of risk."""
+    return BOOK_MODE_B_BOOK if book == "INTERNAL" else BOOK_MODE_REVIEW
 
 # Bump if `meta`'s shape ever changes, so downstream readers (BOOK-03+) can
 # branch on old vs new rows instead of guessing from field presence.
@@ -50,9 +56,7 @@ def _book_mode_for_trade(trade):
     decision = trade.routing_decision
     if decision is None:
         return BOOK_MODE_B_BOOK
-    from .routing_engine import Book
-    book_to_book_mode = {Book.INTERNAL: BOOK_MODE_B_BOOK}
-    return book_to_book_mode.get(decision.book, BOOK_MODE_B_BOOK)
+    return classify_route(decision.book)
 
 
 def create_broker_counterparty_entry(trade, account, trader_pnl, reason, *, book_mode=None):

@@ -5327,3 +5327,36 @@ class DemoInstrumentRevision(models.Model):
         if not self._state.adding or self.pk is not None:
             raise ValueError("Cada revisión se guarda una sola vez.")
         return super().save(*args, **kwargs)
+
+
+class HybridRule(models.Model):
+    """Append-only revisions. Names are simulated labels, never foreign keys to trading accounts."""
+    created = models.DateTimeField(auto_now_add=True)
+    author = models.PositiveBigIntegerField()
+    scope = models.CharField(max_length=12)
+    alias = models.CharField(max_length=24, blank=True)
+    symbol = models.CharField(max_length=12)
+    percent = models.PositiveSmallIntegerField(null=True)  # null restores inheritance
+    revision = models.PositiveIntegerField()
+    restored_from = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("scope", "alias", "symbol", "revision"), name="hybrid_rule_version"),
+            models.CheckConstraint(condition=models.Q(percent__lte=100), name="hybrid_valid_percent"),
+        ]
+
+
+class HybridTrial(models.Model):
+    """One idempotent, fictitious round trip. No links to customer ledgers."""
+    token = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    author = models.PositiveBigIntegerField()
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    request_data = models.JSONField()
+    rule_id_snapshot = models.PositiveBigIntegerField(null=True)
+    result = models.JSONField()
+    resolution = models.JSONField(default=dict)
+
+    class Meta:
+        default_permissions = ()

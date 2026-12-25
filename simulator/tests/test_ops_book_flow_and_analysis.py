@@ -57,16 +57,18 @@ class BookFlowPanelTests(TestCase):
         f = self._get().context["book_flow"]
         self.assertTrue(f["has_data"])
         self.assertEqual(f["decisions_b"], 2)
-        self.assertEqual(f["decisions_a"], 1)
+        self.assertEqual(f["decisions_a"], 0)
+        self.assertEqual(f["unconfirmed"], 1)
         self.assertEqual(f["accounts_b"], 2)
-        self.assertEqual(f["accounts_a"], 1)
-        self.assertEqual(f["accounts_both"], 1)
+        self.assertEqual(f["accounts_a"], 0)
+        self.assertEqual(f["accounts_unconfirmed"], 1)
+        self.assertEqual(f["accounts_both"], 0)
 
     def test_column_shows_latest_book_per_account(self):
         RoutingDecision.objects.create(book="INTERNAL", reason_code="X", account=self.demo)
         RoutingDecision.objects.create(book="HEDGE", reason_code="Y", account=self.demo)
         row = {r["pk"]: r for r in self._get().context["scoped_accounts"]}[self.demo.pk]
-        self.assertEqual(row["book"], "Libro A")
+        self.assertEqual(row["book"], "Ruta sin confirmar")
 
     def test_panel_is_read_only(self):
         RoutingDecision.objects.create(book="INTERNAL", reason_code="X", account=self.demo)

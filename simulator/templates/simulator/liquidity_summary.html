@@ -2,7 +2,7 @@
 <p role="alert">No se pudo conciliar la liquidez simulada.</p>
 {% else %}
 <p><strong>Liquidez simulada · {% if lp.shadow %}observación activa{% else %}observación apagada{% endif %}</strong> · Sin ejecución externa.</p>
-<p>{{ lp.hedges }} evaluaciones · {{ lp.entries }} apuntes de cierre · Nominal histórico {{ lp.notional|floatformat:2|default:"—" }} USD · Coste estimado {{ lp.cost|floatformat:2|default:"—" }} USD</p>
+<p>{{ lp.evaluations }} evaluaciones · {{ lp.hedges }} coberturas simuladas · {{ lp.entries }} apuntes de cierre · Nominal histórico {{ lp.notional|floatformat:2|default:"—" }} USD · Coste estimado {{ lp.cost|floatformat:2|default:"—" }} USD</p>
 {% if lp.legacy %}<p>{{ lp.legacy }} evaluaciones anteriores a la conversión corregida, excluidas de los importes.</p>{% endif %}
 {% if lp.alert %}
 <p role="alert"><strong>Revisar conciliación</strong> · Cierres sin apunte {{ lp.missing }} · Duplicados {{ lp.duplicates }} · Inconsistencias {{ lp.errors }}</p>

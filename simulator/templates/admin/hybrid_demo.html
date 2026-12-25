@@ -1,0 +1,78 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#hyb{max-width:1180px;line-height:1.5;overflow-wrap:anywhere}
+#hyb .strip{background:#101923;color:#f7fafc;padding:18px 22px;border-radius:10px;border-left:5px solid #ffcc19;margin:16px 0}
+#hyb .strip b{color:#ffcc19}
+#hyb .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:20px;align-items:start}
+#hyb .card{border:1px solid var(--hairline-color);padding:16px;border-radius:10px;margin-bottom:18px;min-width:0}
+#hyb .card h2{margin:0 0 12px;font-size:1.12rem;color:var(--body-fg)}
+#hyb .fields,#hyb .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:14px;margin:12px 0}
+#hyb label{display:block;margin-bottom:4px}
+#hyb input:not([type=checkbox]),#hyb select{box-sizing:border-box;width:100%;height:38px;margin:0}
+#hyb button{cursor:pointer;padding:8px 14px;font-weight:bold;border-radius:6px;border:1px solid var(--hairline-color);color:var(--body-fg);background:var(--body-bg)}
+#hyb .gold{background:#ffcd20;color:#101923;border-color:#ffcd20}
+#hyb .stats span{border:1px solid var(--hairline-color);padding:10px;border-radius:6px}
+#hyb .stats b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+#hyb table{width:100%}
+#hyb .scroll{overflow:auto;max-height:360px}
+#hyb .help{margin:4px 0 0;padding:0}
+#hyb summary{cursor:pointer;font-weight:bold}
+#hyb .bar{height:7px;border-radius:20px;background:#1eaa88;overflow:hidden}
+#hyb .bar i{display:block;height:100%;background:#fdc408}
+</style>
+{% endblock %}
+{% block content %}
+<div id="hyb">
+<a href="{% url 'admin:simulator_liquidityprovider_changelist' %}">← Proveedores de liquidez</a>
+<div class="strip"><b>MB &nbsp; / &nbsp; SIMULACIÓN</b> &nbsp; Las reglas se aplican solo a los ensayos de esta página. No se envían órdenes a una LP ni se modifican cuentas. El reparto predeterminado es 100 % Libro B.</div>
+{% if result %}
+<section class="card" aria-live="polite">
+<h2>{{ result.symbol }} · {{ result.status }} · {{ selected.request_data.account }}</h2>
+<p>{{ selected.created }} · {% if selected.rule_id_snapshot %}Regla #{{ selected.rule_id_snapshot }}{% else %}Sin regla{% endif %} · Distribución solicitada en lotes</p>
+<div class="bar"><i style="width:{{ result.percent }}%"></i></div>
+<div class="stats">
+<span>Libro A · {{ result.percent }} %<b>{{ result.a|floatformat:"-6" }}</b></span>
+<span>Libro B<b>{{ result.b|floatformat:"-6" }}</b></span>
+<span>A confirmado<b>{{ result.filled|floatformat:"-6" }}</b></span>
+<span>A sin ejecutar o confirmar<b>{{ result.pending|floatformat:"-6" }}</b></span>
+<span>Exposición tras abrir<b>{{ result.residual|floatformat:"-6" }}</b></span>
+</div>
+{% if result.confirmed %}
+<p>Conciliado con el extracto ficticio. El volumen rechazado o cancelado no pasa al Libro B. El resultado incluye solo los tramos ejecutados.</p>
+<div class="stats"><span>Cliente · USD<b>{{ result.client|floatformat:"-8" }}</b></span><span>Bróker · USD<b>{{ result.broker|floatformat:"-8" }}</b></span><span>Coste A · USD<b>{{ result.cost|floatformat:"-8" }}</b></span><span>LP neto · USD<b>{{ result.venue_net|floatformat:"-8" }}</b></span></div>
+{% else %}
+<p role="alert"><strong>Sin liquidar.</strong> Se mantiene el volumen íntegro en riesgo. No se reenvía la orden.</p>
+{% if result.delayed and edit %}<form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ selected.pk }}"><button class="gold" name="action" value="recover">Consultar informe tardío guardado</button></form>{% endif %}
+{% endif %}
+<details><summary>Referencias del ensayo</summary><p>{{ selected.pk }} · {{ selected.request_data.side }} · {{ selected.request_data.price }} → {{ selected.request_data.close_price }}</p>
+{% if result.opening %}<p>Apertura FIX · {{ result.opening.provider }} · {{ result.opening.order_id }} · Duplicados ignorados {{ result.opening.duplicates }} · Informes recuperados {{ result.opening.recovered }}</p>{% endif %}
+{% if result.order_id %}<p>Referencia pendiente · {{ result.order_id }}</p>{% endif %}
+{% if result.closing %}<p>Cierre FIX · {{ result.closing.provider }} · {{ result.closing.order_id }}</p>{% endif %}</details>
+</section>
+{% endif %}
+{% if edit %}
+<div class="split">
+<section class="card"><h2>1 · Reglas de reparto</h2>
+<p>Primero se aplica la cuenta, luego el grupo y finalmente la regla general. En cada nivel se prefiere el instrumento específico. Usa 0 % para B, 100 % para A o un porcentaje intermedio.</p>
+<form method="post">{% csrf_token %}{{ policy.non_field_errors }}{{ policy.baseline }}{{ policy.baseline.errors }}
+<div class="fields">{% for f in policy.visible_fields %}<div>{{ f.label_tag }}{{ f }}{{ f.errors }}<div class="help">{{ f.help_text }}</div></div>{% endfor %}</div>
+<button name="action" value="publish">Publicar solo en el laboratorio</button></form>
+</section>
+<section class="card"><h2>2 · Simular apertura y cierre</h2>
+<p>Usa alias ficticios que empiecen por SIM-. El reparto debe respetar el mínimo y el paso de lote de cada tramo.</p>
+<form method="post">{% csrf_token %}{{ order.non_field_errors }}{% for f in order.hidden_fields %}{{ f }}{{ f.errors }}{% endfor %}
+<div class="fields">{% for f in order.visible_fields %}<div>{{ f.label_tag }}{{ f }}{{ f.errors }}<div class="help">{{ f.help_text }}</div></div>{% endfor %}</div>
+<button class="gold" name="action" value="run">Simular reparto</button></form>
+</section></div>
+{% endif %}
+<section class="card"><h2>Reglas vigentes</h2><div class="scroll"><table>
+<thead><tr><th>Versión</th><th>Ámbito</th><th>Instrumento</th><th>Libro A</th><th>Acción</th></tr></thead>
+<tbody>{% for r in rules %}<tr><td>#{{ r.pk }} · v{{ r.revision }}</td><td>{{ r.scope|capfirst }} {{ r.alias }}</td><td>{{ r.symbol }}</td><td>{% if r.percent == None %}Heredada{% else %}{{ r.percent }} %{% endif %}</td>
+<td>{% if edit %}<form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ r.pk }}"><button name="action" value="undo">Revertir</button></form>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="5">Sin reglas publicadas. Se usa el Libro B.</td></tr>{% endfor %}</tbody></table></div>
+<details><summary>Últimas 12 revisiones</summary>{% for v in history %}<p>#{{ v.pk }} · {{ v.created }} · {{ v.scope }} {{ v.alias }} · {{ v.symbol }} · {{ v.percent|default_if_none:"Heredada" }} · Autor #{{ v.author }}</p>{% endfor %}</details></section>
+<section class="card"><h2>Mis últimos ensayos</h2>
+{% for t in trials %}<p><a href="?trial={{ t.pk }}">{{ t.created }} · {{ t.result.symbol }} · {{ t.result.percent }} % A · {% if t.resolution %}Informe recuperado{% else %}{{ t.result.status }}{% endif %}</a></p>{% empty %}Aún no hay ensayos.{% endfor %}</section>
+</div>
+{% endblock %}

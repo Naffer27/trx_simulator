@@ -153,7 +153,8 @@ class ShadowCalculatorDelegatesToOfficialFormulaTests(TestCase):
         first_call_kwargs = spy.call_args_list[0].kwargs
         second_call_kwargs = spy.call_args_list[1].kwargs
         self.assertNotIn("exclude_position_ids", first_call_kwargs)
-        self.assertIn("exclude_position_ids", second_call_kwargs)
+        self.assertNotIn("simulated_residual", first_call_kwargs)
+        self.assertTrue(second_call_kwargs["simulated_residual"])
 
     def test_excluded_position_count_respects_filters(self):
         _seed_price("EUR/USD", 1.08)

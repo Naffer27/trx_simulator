@@ -484,19 +484,9 @@ def _resolve_broker_exposure_for_validation(account_id: int, *, risk_scope: "str
         return _exposure.broker_exposure_snapshot(risk_scope=risk_scope)
 
     try:
-        from .models import DealingDeskDecision
-
         allowlist = getattr(settings, "DEALING_DESK_EXPOSURE_ACCOUNT_IDS", frozenset())
-        excluded_ids = frozenset(
-            DealingDeskDecision.objects
-            .filter(
-                is_simulated_hedge=True,
-                routing_decision__account_id__in=allowlist,
-            )
-            .exclude(position_id__isnull=True)
-            .values_list("position_id", flat=True)
-        )
-        adjusted = _exposure.calculate_broker_exposure(exclude_position_ids=excluded_ids, risk_scope=risk_scope)
+        adjusted = _exposure.calculate_broker_exposure(
+            simulated_residual=True, simulation_accounts=allowlist, risk_scope=risk_scope)
 
         # BOOK-06h.3 — observability only (closes RC-1 Finding F-05:
         # "no se puede confirmar desde logs con qué frecuencia se usó
@@ -640,7 +630,11 @@ def validate_new_order(
     # O.6c-1b: risk_scope is threaded through so the book this order is
     # evaluated against, and every individual check below, all agree on
     # the same scope — never a mix of scoped and unscoped reads.
-    book = _resolve_broker_exposure_for_validation(account_id, risk_scope=risk_scope)
+    # A simulation must never reduce official DEMO or real order limits.
+    if risk_scope in (_exposure.RISK_SCOPE_DEMO, _exposure.RISK_SCOPE_REAL):
+        book = _exposure.broker_exposure_snapshot(risk_scope=risk_scope)
+    else:
+        book = _resolve_broker_exposure_for_validation(account_id, risk_scope=risk_scope)
 
     # USD value of one base unit: supports quote-USD, base-USD and FX crosses
     # through the same conversion rules as required margin. This is a local

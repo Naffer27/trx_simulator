@@ -4072,8 +4072,10 @@ class LiquidityProviderAdmin(admin.ModelAdmin):
         return super().get_changelist_form(request, form=self.form, **kwargs)
 
     def get_urls(self):
-        from . import fix_admin
-        return [path("ensayo-fix/", self.admin_site.admin_view(
+        from . import fix_admin, hybrid_admin
+        return [path("hibrido-demo/", self.admin_site.admin_view(
+            lambda request: hybrid_admin.panel(request, self)), name="simulator_hybrid_demo"),
+            path("ensayo-fix/", self.admin_site.admin_view(
             lambda request: fix_admin.preview(request, self)),
             name="simulator_fix_rehearsal"),
             path("ensayo/", self.admin_site.admin_view(

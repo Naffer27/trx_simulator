@@ -702,9 +702,9 @@ tr:hover td { background:#fafaf7; }
       {% endif %}
       <div class="table-scroll"><table>
         <tr><th>Libro</th><th>Decisiones</th><th>Últimas 24 h</th><th>Cuentas</th></tr>
-        <tr><td>Libro A (ruta)</td><td>{{ book_flow.decisions_a }}</td><td>{{ book_flow.last24_a }}</td><td>{{ book_flow.accounts_a }}</td></tr>
+        <tr><td>Libro A confirmado</td><td>{{ book_flow.decisions_a }}</td><td>{{ book_flow.last24_a }}</td><td>{{ book_flow.accounts_a }}</td></tr>
         <tr><td>Libro B (interno)</td><td>{{ book_flow.decisions_b }}</td><td>{{ book_flow.last24_b }}</td><td>{{ book_flow.accounts_b }}</td></tr>
-        <tr><td>Cuentas que pasaron por ambos</td><td colspan="3">{{ book_flow.accounts_both }}</td></tr>
+        <tr><td>Rutas sin confirmar</td><td>{{ book_flow.unconfirmed }}</td><td>{{ book_flow.last24_unconfirmed }}</td><td>{{ book_flow.accounts_unconfirmed }}</td></tr>
         <tr><td>Coberturas simuladas</td><td colspan="3">{{ book_flow.hedges_simulated|default_if_none:"—" }}</td></tr>
       </table></div>
       {% if perms.simulator.view_liquiditydecision and perms.simulator.view_liquidityledger %}

@@ -6,14 +6,15 @@ from django.conf import settings
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
-from .models import LiquidityDecision, LiquidityLedger, RoutingDecision, Trade, TradingAccount
+from .broker_ledger import classify_route, BOOK_MODE_B_BOOK
+from .models import DealingDeskDecision, LiquidityDecision, LiquidityLedger, RoutingDecision, Trade, TradingAccount
 
 BOOK_B = "INTERNAL"
 log = logging.getLogger(__name__)
 
 
 def book_label(book):
-    return "Libro B" if book == BOOK_B else "Libro A"
+    return "Libro B" if classify_route(book) == BOOK_MODE_B_BOOK else "Ruta sin confirmar"
 
 
 def liquidity_summary(account_ids, now, *, unassigned=False):
@@ -23,7 +24,10 @@ def liquidity_summary(account_ids, now, *, unassigned=False):
              Q(routing_decision__account_id__in=account_ids))
     decisions = LiquidityDecision.objects.filter(scope, decided_at__lte=now)
     summary = decisions.aggregate(
-        hedges=Count("pk"),
+        evaluations=Count("pk"),
+        hedges=Count("pk", filter=Exists(DealingDeskDecision.objects.filter(
+            liquidity_decision_id=OuterRef("pk"), routing_decision_id=OuterRef("routing_decision_id"),
+            symbol=OuterRef("symbol"), is_simulated_hedge=True))),
         legacy=Count("pk", filter=Q(engine_version__lt=2)),
         cost=Sum("simulated_cost", filter=Q(engine_version__gte=2)),
         notional=Sum("exposure_usd", filter=Q(engine_version__gte=2)),
@@ -81,11 +85,12 @@ def build_book_flow(account_ids=None, *, visible_ids=None, unassigned=False):
         routing = routing.filter(account_id__in=scope)
     recent = Q(decided_at__gte=now - timedelta(hours=24))
     b = Q(book=BOOK_B)
+    # A confirmed venue ledger is not connected yet. Non-internal labels need review.
     counts = routing.aggregate(
-        total=Count("pk"), decisions_b=Count("pk", filter=b), decisions_a=Count("pk", filter=~b),
-        last24_b=Count("pk", filter=b & recent), last24_a=Count("pk", filter=~b & recent),
+        total=Count("pk"), decisions_b=Count("pk", filter=b), unconfirmed=Count("pk", filter=~b),
+        last24_b=Count("pk", filter=b & recent), last24_unconfirmed=Count("pk", filter=~b & recent),
         accounts_b=Count("account_id", distinct=True, filter=b),
-        accounts_a=Count("account_id", distinct=True, filter=~b),
+        accounts_unconfirmed=Count("account_id", distinct=True, filter=~b),
         accounts=Count("account_id", distinct=True),
     )
     latest = routing.filter(account_id=OuterRef("pk")).order_by("-decided_at", "-pk").values("book")[:1]
@@ -93,7 +98,7 @@ def build_book_flow(account_ids=None, *, visible_ids=None, unassigned=False):
     liquidity = report_liquidity(scope, now, unassigned=unassigned)
     return {
         **counts, "has_data": counts["total"] > 0,
-        "accounts_both": counts["accounts_b"] + counts["accounts_a"] - counts["accounts"],
+        "decisions_a": 0, "accounts_a": 0, "last24_a": 0, "accounts_both": 0,
         "hedges_simulated": liquidity.get("hedges"), "liquidity": liquidity,
         "routing_enabled": getattr(settings, "ROUTING_ENGINE_ENABLED", False),
         "current_by_account": {pk: book for pk, book in current.values_list("pk", "last_book") if book},

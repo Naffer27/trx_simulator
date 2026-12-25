@@ -31,6 +31,7 @@ class BookBReportSeparationTests(TestCase):
 
     def request(self, scope='real', **params):
         r = self.factory.get('/', {'account_scope': scope, **params})
+        r.session = {}
         r.user = self.user
         return r
 
@@ -198,6 +199,7 @@ class LedgerTraceTests(TestCase):
     def test_trace_view_renders_and_denies_unauthorized_staff(self):
         ma = LedgerEntryAdmin(LedgerEntry, admin.site)
         r = RequestFactory().get('/', {'account_id':self.a.pk})
+        r.session = {}
         r.user = make_user(is_staff=True, is_superuser=True)
         self.assertContains(ma.trace_view(r), 'Saldo final reconstruido')
         r.user = make_user(is_staff=True)

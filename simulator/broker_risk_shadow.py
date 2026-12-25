@@ -84,44 +84,16 @@ def calculate_shadow_broker_exposure(
     """
     try:
         from . import broker_exposure as _exposure
-        from .models import DealingDeskDecision
-
-        excluded_ids = frozenset(
-            DealingDeskDecision.objects
-            .filter(is_simulated_hedge=True)
-            .values_list("position_id", flat=True)
-        )
 
         filters = dict(
             account_id=account_id, account_ids=account_ids, symbol=symbol,
             account_type=account_type, status=status, trader_class=trader_class,
         )
 
-        # BOOK-06g (approved 2026-07-27) — deliberate design decision:
-        # calculate_broker_exposure() is called TWICE here — once with
-        # no exclusion (the official number, gross_exposure_actual) and
-        # once with exclude_position_ids (the shadow number,
-        # gross_exposure_shadow) — precisely so both numbers are
-        # produced by the exact same formula, the same query shape, the
-        # same pricing/spec lookups, the same rounding. This is what
-        # closes the drift risk BOOK-06d's own Option B accepted
-        # temporarily: two independently-written aggregations can only
-        # diverge by definition; one formula called twice cannot.
-        #
-        # This costs one extra top-level query relative to BOOK-06d's
-        # original two-query design (now three: one DealingDeskDecision
-        # batch lookup + two Position aggregations) — still zero N+1,
-        # no query per position in either call. ANY future optimization
-        # that reduces this back to a single aggregation call (e.g. by
-        # computing the delta from a single position list instead of
-        # two full calculate_broker_exposure() calls) MUST preserve the
-        # guarantee that gross_exposure_actual and gross_exposure_shadow
-        # are always derived from the identical formula before removing
-        # either of these two calls — never reintroduce a second,
-        # independently-maintained aggregation, even a partial one.
+        # Reuse the same valuation, reducing only identified simulated legs.
         actual = _exposure.calculate_broker_exposure(**filters)
         shadow = _exposure.calculate_broker_exposure(
-            **filters, exclude_position_ids=excluded_ids,
+            **filters, simulated_residual=True,
         )
 
         gross_actual = actual.gross_notional

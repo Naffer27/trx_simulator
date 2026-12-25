@@ -194,7 +194,7 @@ class ReportingTests(TestCase):
         for scope, n, hedges in [("demo",1,1), ("real",1,0), ("prop",1,0), ("unassigned",1,0), ("other",0,0)]:
             resp = self.client.get(reverse("simulator:ops_panel"), {"account_scope": scope})
             flow = resp.context["book_flow"]
-            self.assertEqual((flow["decisions_b"],flow["hedges_simulated"]), (n,hedges))
+            self.assertEqual((flow["decisions_b"],flow["liquidity"]["evaluations"],flow["hedges_simulated"]), (n,hedges,0))
         self.assertEqual(build_book_flow([])["total"], 0)
         self.assertEqual(build_book_flow([self.a.pk], visible_ids=[])["total"], 1)
         self.assertEqual(build_book_flow([self.a.pk], visible_ids=[])["current_by_account"], {})
@@ -202,7 +202,7 @@ class ReportingTests(TestCase):
     def test_metrics_scope_and_legacy(self):
         LiquidityDecision.objects.create(routing_decision=self.r, symbol="EUR/USD", simulated_cost=111)
         data = build_metrics(period="all", account_scope="demo")["liquidity"]
-        self.assertEqual((data["cost"], data["legacy"], data["hedges"]), (D("2.25"), 1, 2))
+        self.assertEqual((data["cost"], data["legacy"], data["evaluations"]), (D("2.25"), 1, 2))
         self.assertEqual(build_metrics(period="all", account_scope="real")["liquidity"]["hedges"], 0)
 
     def test_reconciliation_detects_missing_duplicate_and_mismatch(self):

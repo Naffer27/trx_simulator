@@ -336,6 +336,50 @@ def _spec_cache_for_symbols(symbols: set) -> dict:
 # ─────────────────────────────────────────────────────────────────────────
 # FASE 3 — core aggregation
 # ─────────────────────────────────────────────────────────────────────────
+def _shadow_quantities(positions, allowed):
+    """Residual per open position, only for a hypothetical comparison. Never write a position."""
+    from .models import DealingDeskDecision
+    targets = {p.pk: p for p in positions
+               if p.account.account_type not in REAL_MONEY_ACCOUNT_TYPES
+               and (allowed is None or p.account_id in allowed)}
+    if not targets:
+        return {}
+    legs, invalid = {}, set()
+    rows = DealingDeskDecision.objects.filter(position_id__in=targets).values_list(
+        'position_id', 'routing_decision_id', 'routing_decision__account_id',
+        'routing_decision__inputs_snapshot', 'is_simulated_hedge', 'symbol',
+        'routing_decision__position_id')
+    for pid, rid, account, snap, selected, symbol, link in rows:
+        p = targets[pid]
+        if (not rid or account != p.account_id or symbol != p.symbol or
+                link not in (None, pid) or not isinstance(snap, dict)):
+            invalid.add(pid)
+            continue
+        try:
+            qty = _d(snap['qty'])
+            if (not qty.is_finite() or qty <= 0 or qty > p.qty or
+                    snap.get("symbol") != symbol or snap.get("side") != p.side or link != pid):
+                invalid.add(pid)
+                continue
+        except (ValueError, ArithmeticError, TypeError, KeyError):
+            # Legacy challenge fixtures had just a single principal without size.
+            if snap or p.account.account_type != 'CHALLENGE' or rid != p.routing_decision_id:
+                invalid.add(pid)
+                continue
+            qty = p.qty
+        parts = legs.setdefault(pid, {})
+        if parts.setdefault(rid, (qty, selected)) != (qty, selected):
+            invalid.add(pid)
+    residual = {}
+    for pid, parts in legs.items():
+        p = targets[pid]
+        # Missing observations, partial exits or conflicts retain all risk.
+        if pid in invalid or p.routing_decision_id not in parts or sum(q for q, _ in parts.values()) != p.qty:
+            continue
+        residual[pid] = sum((q for q, selected in parts.values() if not selected), _ZERO)
+    return residual
+
+
 def calculate_broker_exposure(
     *,
     account_id: "int | None" = None,
@@ -345,6 +389,8 @@ def calculate_broker_exposure(
     status: "str | None" = None,
     trader_class: "str | None" = None,
     exclude_position_ids: "frozenset | None" = None,
+    simulated_residual: bool = False,
+    simulation_accounts: "frozenset | None" = None,
     risk_scope: "str | None" = None,
 ) -> BrokerExposureBreakdown:
     """
@@ -405,6 +451,9 @@ def calculate_broker_exposure(
     if exclude_position_ids:
         positions = [p for p in positions if p.id not in exclude_position_ids]
 
+    residual = _shadow_quantities(positions, simulation_accounts) if simulated_residual else {}
+    if residual:
+        positions = [p for p in positions if residual.get(p.pk) != 0]
     symbols = {p.symbol for p in positions}
     price_resolution = _resolve_symbol_prices(symbols)
     specs = _spec_cache_for_symbols(symbols)
@@ -430,7 +479,7 @@ def calculate_broker_exposure(
             contract_size = _d(crypto_terms.contract(pos)) if spec is not None else None
         except (TypeError, ValueError, ArithmeticError):
             contract_size = None
-        qty = _d(pos.qty)
+        qty = residual.get(pos.pk, _d(pos.qty))
         avg_price = _d(pos.avg_price)
         side = pos.side
         s_qty = signed_quantity(side, qty)
