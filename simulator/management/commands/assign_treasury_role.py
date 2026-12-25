@@ -269,6 +269,13 @@ class Command(BaseCommand):
         )
 
         blocking_enabled = getattr(settings, "TREASURY_ROLE_CONCENTRATION_BLOCKING", False)
+        from simulator.staff_access import SIGNATURES, enforced, financial_roles
+        if enforced():
+            blocking_enabled = True
+            if force:
+                raise CommandError("La separación de funciones está activa. Revise el rol anterior.")
+            if financial_roles(user.pk).intersection(SIGNATURES):
+                raise CommandError("El usuario ya tiene funciones de firma de retiros.")
         concentration = would_be_concentrated(user, granting=codename)
 
         if concentration.is_concentrated and blocking_enabled and not force:
@@ -279,8 +286,7 @@ class Command(BaseCommand):
             raise CommandError(
                 f"Blocked: granting '{codename}' ({role}) to '{username}' would result "
                 f"in {concentration.count} Treasury permissions "
-                f"({', '.join(concentration.codenames)}). Use --force to override "
-                "(will be audited)."
+                f"({', '.join(concentration.codenames)}). Revise los permisos antes de continuar."
             )
 
         force_used = bool(force and blocking_enabled and concentration.is_concentrated)

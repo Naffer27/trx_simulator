@@ -547,14 +547,12 @@ class TreasuryExecutionBoundaryTests(TestCase):
         self.assertNotIn("can_execute_treasury_request", source)
 
     def test_no_url_exists_to_execute_treasury_from_ib_ops(self):
-        reviewer = _make_reviewer()
         submitter = _make_submitter()
-        _grant(reviewer, "can_submit_treasury_request")
         referral = _make_referral()
         rule = _make_rule(referral=referral)
         obligation = _make_obligation(referral, rule, "10.00", IBCommissionObligation.ST_APPROVED)
         client = Client()
-        client.force_login(reviewer)
+        client.force_login(submitter)
         client.post(_link_url(obligation.pk))
         obligation.refresh_from_db()
         treasury_request = obligation.treasury_operation

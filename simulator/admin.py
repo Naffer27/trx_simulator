@@ -2123,10 +2123,11 @@ def first_approve_withdrawals(modeladmin, request, queryset):
         modeladmin.message_user(request, f"Error — {e}", messages.ERROR)
 
 
-first_approve_withdrawals = superuser_required_action(first_approve_withdrawals)
+from . import staff_access as _staff
+first_approve_withdrawals = _staff.signature(_staff.FIRST)(first_approve_withdrawals)
 
 
-@admin.action(description="✅ Aprobar — enviar pago crypto vía NowPayments")
+@admin.action(description="Aprobación final · procesar por el proveedor habilitado")
 def approve_withdrawals(modeladmin, request, queryset):
     """
     FIX-02A.2 — reduced to: minimal pre-check, call the orchestrator,
@@ -2204,7 +2205,7 @@ def approve_withdrawals(modeladmin, request, queryset):
         modeladmin.message_user(request, f"Error — {e}", messages.ERROR)
 
 
-approve_withdrawals = superuser_required_action(approve_withdrawals)
+approve_withdrawals = _staff.signature(_staff.FINAL)(approve_withdrawals)
 
 
 @admin.action(description="🔁 Reintentar envío (retiros auto-autorizados ≤ $1,000)")
@@ -2424,6 +2425,24 @@ reject_withdrawals = superuser_required_action(reject_withdrawals)
 
 @admin.register(WithdrawalRequest)
 class WithdrawalRequestAdmin(admin.ModelAdmin):
+    def has_module_permission(self, request):
+        return super().has_module_permission(request) or self._signer(request)
+
+    def _signer(self, request):
+        return _staff.enforced() and any(_staff.can_sign(request, code) for code in _staff.SIGNATURES)
+
+    def has_view_permission(self, request, obj=None):
+        return super().has_view_permission(request, obj) or self._signer(request)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if _staff.enforced() and not request.user.is_superuser:
+            allowed = {first_approve_withdrawals.__name__: _staff.FIRST,
+                       approve_withdrawals.__name__: _staff.FINAL}
+            return {name: act for name, act in actions.items()
+                    if name in allowed and _staff.can_sign(request, allowed[name])}
+        return actions
+
 
     @admin.display(description="Status")
     def status_badge(self, obj):
@@ -6485,6 +6504,29 @@ class TreasuryHardenedUserAdmin(_DjangoUserAdmin):
         from .permission_levels import is_owner_root
 
         actor_is_owner = is_owner_root(request.user)
+        if _staff.enforced():
+            self_edit = obj is not None and obj.pk == request.user.pk
+            if self_edit or not request.user.is_superuser:
+                for field in ("groups", "is_superuser"):
+                    if field in form.base_fields:
+                        form.base_fields[field].disabled = True
+            if self_edit:
+                if "user_permissions" in form.base_fields:
+                    from django.contrib.auth.models import Permission
+                    form.base_fields["user_permissions"].queryset = Permission.objects.filter(user=obj)
+                for field in ("user_permissions", "is_active", "is_staff"):
+                    if field in form.base_fields:
+                        form.base_fields[field].disabled = True
+            if not self_edit and not request.user.is_superuser and "user_permissions" in form.base_fields:
+                # The existing Ops delegation covers only the support marker.
+                from .permission_levels import is_ops_admin
+                rights = form.base_fields["user_permissions"]
+                if is_ops_admin(request.user):
+                    rights.queryset = rights.queryset.filter(
+                        content_type__app_label="simulator", content_type__model="supportticket",
+                        codename="is_customer_support")
+                else:
+                    rights.queryset = rights.queryset.filter(user=obj) if obj and obj.pk else rights.queryset.none()
 
         if not actor_is_owner and "is_staff" in form.base_fields:
             # is_staff can only be granted/revoked by Owner Root — no
@@ -6569,6 +6611,17 @@ class TreasuryHardenedUserAdmin(_DjangoUserAdmin):
             and target.user_permissions.filter(pk=support_perm_id).exists()
         )
 
+        if change and _staff.enforced() and (
+                not request.user.is_superuser or target.pk == request.user.pk):
+            # Preserve all hidden values without removing and re-adding unrelated grants.
+            form.cleaned_data.pop("groups", None)
+            selected = form.cleaned_data.pop("user_permissions", None)
+            if (selected is not None and target.pk != request.user.pk
+                    and is_ops_admin(request.user) and support_perm_id is not None):
+                if any(p.pk == support_perm_id for p in selected):
+                    target.user_permissions.add(support_perm_id)
+                elif had_support_before:
+                    target.user_permissions.remove(support_perm_id)
         super().save_related(request, form, formsets, change)
 
         if had_support_before and not is_ops_admin(request.user):
@@ -6614,7 +6667,7 @@ class TreasuryHardenedUserAdmin(_DjangoUserAdmin):
         # this always blocks when the flag is on, unconditionally.
         from django.conf import settings
 
-        blocking_enabled = getattr(settings, "TREASURY_ROLE_CONCENTRATION_BLOCKING", False)
+        blocking_enabled = _staff.enforced() or getattr(settings, "TREASURY_ROLE_CONCENTRATION_BLOCKING", False)
         if added_pks and blocking_enabled:
             before_codenames = {by_pk[pk].codename for pk in before_ids}
             added_codenames = {by_pk[pk].codename for pk in added_pks}
@@ -7073,6 +7126,45 @@ admin.site.__class__ = MoneyBrokerAdminSite
 # ModelAdmin class differs.
 from django.contrib.auth.models import User as _AuthUser
 
+from django.contrib.auth.admin import GroupAdmin as _GroupAdmin
+from django.contrib.auth.models import Group as _AuthGroup
+
+
+class StaffGroupAdmin(_GroupAdmin):
+    def has_add_permission(self, request):
+        return (not _staff.enforced() or request.user.is_superuser) and super().has_add_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        return (not _staff.enforced() or request.user.is_superuser) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return (not _staff.enforced() or request.user.is_superuser) and super().has_delete_permission(request, obj)
+
+
+@admin.register(_staff.StaffAccessEvent)
+class StaffAccessEventAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "subject_id", "actor_id", "source")
+    ordering = ("-pk",)
+    actions = None
+
+    def has_module_permission(self, request):
+        return request.user.is_active and request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return self.has_module_permission(request)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+admin.site.unregister(_AuthGroup)
+admin.site.register(_AuthGroup, StaffGroupAdmin)
 admin.site.unregister(_AuthUser)
 admin.site.register(_AuthUser, TreasuryHardenedUserAdmin)
 

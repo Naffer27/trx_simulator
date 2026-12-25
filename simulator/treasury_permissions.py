@@ -5,8 +5,7 @@ concentration, plus the audit-writing for the one genuinely new event
 this block introduces (EV_TREASURY_ROLE_CONCENTRATION_BLOCKED).
 
 Pure and read-only where it matters: current_treasury_codenames() and
-would_be_concentrated() never mutate anything — they only ever read
-user.user_permissions. Both simulator/admin.py
+would_be_concentrated() never mutate anything — they read both direct and inherited assignments. Both simulator/admin.py
 (TreasuryHardenedUserAdmin) and simulator/management/commands/
 assign_treasury_role.py import the concentration CALCULATION from here
 so the rule ("concentrated" = holding more than one of the four Treasury
@@ -66,6 +65,7 @@ def held_treasury_codenames(user):
             pk__in=treasury_permission_queryset().values_list("pk", flat=True),
         ).values_list("codename", flat=True)
     )
+    held.update(treasury_permission_queryset().filter(group__user=user).values_list("codename", flat=True))
     return tuple(c for c in TREASURY_PERMISSION_CODENAMES if c in held)
 
 

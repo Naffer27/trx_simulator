@@ -5455,3 +5455,21 @@ class CustomerNotice(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["state", "due_at"], name="mb_notice_due")]
+
+
+class StaffAccessEvent(models.Model):
+    """Role revision and access trail. No financial information or session keys."""
+    subject_id = models.PositiveBigIntegerField(db_index=True)
+    actor_id = models.PositiveBigIntegerField(null=True)
+    source = models.CharField(max_length=60)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        permissions = [
+            ("can_view_ops", "Consultar Ops y sus informes"),
+            ("can_first_approve_withdrawal", "Retiros · primera firma"),
+            ("can_final_approve_withdrawal", "Retiros · autorización final"),
+        ]
+        verbose_name = "Cambio de acceso interno"
+        verbose_name_plural = "Cambios de acceso interno"

@@ -60,9 +60,14 @@ def lease_valid(session_key, user_id):
 
 
 def socket_session_valid(scope):
+    from .staff_access import SESSION_KEY, enforced, fresh_session
+    user = scope.get('user')
+    session = scope.get('session') or {}
+    if enforced() and user and user.is_authenticated and (user.is_staff or SESSION_KEY in session):
+        if not fresh_session(user, session):
+            return False
     if not enabled():
         return True
-    user = scope.get('user')
     key = getattr(scope.get('session'), 'session_key', None)
     if not user or not user.is_authenticated or not lease_valid(key, user.pk):
         return False
@@ -79,6 +84,10 @@ class InteractiveSessionMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        from .staff_access import check_view
+        return check_view(request)
+
     def __call__(self, request):
         if enabled() and request.user.is_authenticated:
             key = digest(request.session.session_key)
@@ -92,7 +101,8 @@ class InteractiveSessionMiddleware:
                 return redirect('simulator:login')
             if request.method == 'GET' and request.headers.get('Sec-Fetch-User') == '?1' and request.headers.get('Sec-Fetch-Mode') == 'navigate':
                 LoginSessionLease.objects.filter(session_digest=key).update(expires_at=timezone.now() + timedelta(seconds=seconds()))
-        response = self.get_response(request)
+        from .staff_access import require_staff_session
+        response = require_staff_session(request, self.get_response)
         if enabled() and request.user.is_authenticated:
             response['Cache-Control'] = 'no-store, private'
         return response

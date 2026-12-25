@@ -164,7 +164,12 @@ class OpsHistoryTests(TestCase):
     def test_history_keeps_the_second_factor(self):
         from simulator.tests.factories import make_totp_device
         url = self.ops().context["history_links"]["kyc"]["all"]
-        make_totp_device(self.admin)
+        from simulator.models import TOTPDevice
+        if not TOTPDevice.objects.filter(user=self.admin, confirmed=True).exists():
+            make_totp_device(self.admin)
+        session = self.client.session
+        session.pop("2fa_verified", None)
+        session.save()
         self.assertRedirects(self.client.get(url), reverse("simulator:totp_verify"),
                              fetch_redirect_response=False)
 

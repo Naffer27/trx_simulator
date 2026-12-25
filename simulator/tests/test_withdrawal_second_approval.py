@@ -1,32 +1,11 @@
 # simulator/tests/test_withdrawal_second_approval.py
-"""
-WITHDRAWAL-SECURITY-EXTENSION-01 — dual approval gate in admin.py.
+"""Manual approval, mock Luma HTTP, and separate historical withdrawal checks."""
+import os
+from types import SimpleNamespace
+from django.test import override_settings
+from simulator.models import TOTPDevice
+from simulator.staff_access import revision, SESSION_KEY
 
-Exercises first_approve_withdrawals / approve_withdrawals directly (same
-convention as test_fix02a3_admin_hardening.py's ApproveWithdrawalsRegressionSanityTests)
-rather than through the full two-step OTP flow — isolates the admin-gate
-logic from the OTP/challenge machinery, which has its own dedicated suite.
-
-Covers:
-  1.  amount_usd == 1000.00 -> required_approvals == 1 at creation time
-      (boundary: exactly 1000 needs only ONE approval, per rule 7/8).
-  2.  amount_usd == 1000.01 -> required_approvals == 2.
-  3.  required_approvals==1: approve_withdrawals processes directly (today's
-      behavior, unchanged) — submit_withdrawal_to_provider called once.
-  4.  required_approvals==2: approve_withdrawals BEFORE any first approval
-      is blocked — submit_withdrawal_to_provider never called.
-  5.  first_approve_withdrawals records first_approved_by/at, does NOT call
-      submit_withdrawal_to_provider, and does NOT change wr.status.
-  6.  Same admin cannot be both first and second approver — approve_withdrawals
-      by the SAME admin who first-approved is blocked, provider never called.
-  7.  A DIFFERENT admin approving after the first approval succeeds — records
-      second_approved_by/at, submit_withdrawal_to_provider called exactly once.
-  8.  first_approve_withdrawals on a required_approvals==1 row is a no-op
-      (informational skip) — normal approve_withdrawals still works for it.
-  9.  Historical / legacy WithdrawalRequest rows (required_approvals default
-      1, no otp_challenge) still process through approve_withdrawals exactly
-      as before this block.
-"""
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -45,6 +24,8 @@ from simulator.tests.factories import make_user, make_wallet
 def _admin_request(admin_user):
     req = RequestFactory().post("/admin/")
     req.user = admin_user
+    TOTPDevice.objects.get_or_create(user=admin_user, defaults={"confirmed": True, "secret":"synthetic"})
+    req.session = {"2fa_verified": True, SESSION_KEY: revision(admin_user.pk)}
     req._messages = CookieStorage(req)
     return req
 
@@ -54,7 +35,7 @@ def _make_pending_wr(user, wallet, amount, required_approvals=None):
     debit_tx = debit_wallet(wallet.id, amount, WalletTransaction.TX_WITHDRAW, note="test wr")
     wr = WithdrawalRequest.objects.create(
         user=user,
-        amount_usd=amount,
+        amount_usd=amount, net_amount=amount - Decimal("1.00"),
         crypto_currency="usdttrc20",
         wallet_address="TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
         status=WithdrawalRequest.STATUS_PENDING,
@@ -64,38 +45,23 @@ def _make_pending_wr(user, wallet, amount, required_approvals=None):
     return wr
 
 
-class _FakeAdapter:
-    provider_name = "nowpayments"
-
-    def __init__(self, *, estimate_result=None, create_result=None):
-        self.estimate_result = estimate_result if estimate_result is not None else Decimal("0.001")
-        self.create_result = create_result
-
-    def estimate(self, amount_usd, asset):
-        return self.estimate_result
-
-    def create_payout(self, attempt, *, callback_url=""):
-        return self.create_result
-
-
-class _FakeSubmissionResult:
-    def __init__(self):
-        self.accepted = True
-        self.provider_reference = "wd-1"
-        self.provider_batch_id = "batch-1"
-        self.provider_amount = Decimal("0.001")
-        self.raw_status = "CREATED"
-
-
 def _make_admin():
     return WithdrawalRequestAdmin(WithdrawalRequest, AdminSite())
 
 
 def _approve(ma, admin_user, wr):
-    with patch("simulator.payout_providers.NowPaymentsAdapter") as AdapterCls, \
+    def reservation(url, *, json, **kwargs):
+        assert url == "https://test.invalid/api/v1/withdrawals/"
+        assert Decimal(json["net"]) == wr.net_amount
+        return SimpleNamespace(status_code=201, json=lambda: dict(
+            json, merchant_retained="0.50", luma_fee="0.50", status="CREATED"))
+    with patch.dict(os.environ, {"LUMA_PILOT_USER_IDS": str(wr.user_id), "LUMA_PILOT_MAX_USDT": "5000"}), \
+         override_settings(NEW_WITHDRAWAL_PROVIDER="luma_manual", LUMA_USD_PER_USDT="1",
+                           LUMA_API_KEY="synthetic", LUMA_API_BASE="https://test.invalid"), \
+         patch("simulator.luma_withdrawals.requests.post",side_effect=reservation) as send, \
          patch("simulator.tasks.send_email_async.delay"):
-        AdapterCls.return_value = _FakeAdapter(create_result=_FakeSubmissionResult())
         approve_withdrawals(ma, _admin_request(admin_user), WithdrawalRequest.objects.filter(pk=wr.pk))
+        return send
 
 
 class RequiredApprovalsBoundaryTests(TestCase):
@@ -112,6 +78,7 @@ class RequiredApprovalsBoundaryTests(TestCase):
         self.assertEqual(wr.required_approvals, 2)
 
 
+@override_settings(STAFF_ACCESS_ENFORCED=True)
 class SingleApprovalTests(TestCase):
     def setUp(self):
         self.user = make_user()
@@ -136,6 +103,7 @@ class SingleApprovalTests(TestCase):
         self.assertEqual(PayoutAttempt.objects.filter(withdrawal_request=wr).count(), 1)
 
 
+@override_settings(STAFF_ACCESS_ENFORCED=True)
 class DualApprovalTests(TestCase):
     def setUp(self):
         self.user = make_user()
@@ -191,7 +159,7 @@ class DualApprovalTests(TestCase):
         wr = _make_pending_wr(self.user, self.wallet, "1500.00")
         ma = _make_admin()
         first_approve_withdrawals(ma, _admin_request(self.admin_a), WithdrawalRequest.objects.filter(pk=wr.pk))
-        _approve(ma, self.admin_b, wr)
+        _approve(ma, self.admin_b, wr).assert_called_once()
         wr.refresh_from_db()
         self.assertEqual(wr.status, WithdrawalRequest.STATUS_PROCESSING)
         self.assertEqual(PayoutAttempt.objects.filter(withdrawal_request=wr).count(), 1)
@@ -208,11 +176,12 @@ class DualApprovalTests(TestCase):
         self.assertEqual(wr.status, WithdrawalRequest.STATUS_PROCESSING)
 
 
+@override_settings(STAFF_ACCESS_ENFORCED=True)
 class HistoricalWithdrawalRequestTests(TestCase):
     """Legacy-shaped rows (required_approvals default=1, no otp_challenge) —
     the exact shape of every WithdrawalRequest created before this block."""
 
-    def test_legacy_row_processes_unchanged(self):
+    def test_legacy_btc_row_stays_pending_without_eligible_adapter(self):
         user = make_user()
         wallet = make_wallet(user, initial_balance=Decimal("1000"))
         admin_user = make_user(is_staff=True, is_superuser=True)
@@ -226,6 +195,7 @@ class HistoricalWithdrawalRequestTests(TestCase):
         )
         self.assertEqual(wr.required_approvals, 1)
         ma = _make_admin()
-        _approve(ma, admin_user, wr)
+        _approve(ma, admin_user, wr).assert_not_called()
         wr.refresh_from_db()
-        self.assertEqual(wr.status, WithdrawalRequest.STATUS_PROCESSING)
+        self.assertEqual(wr.status, WithdrawalRequest.STATUS_PENDING)
+        self.assertFalse(PayoutAttempt.objects.filter(withdrawal_request=wr).exists())

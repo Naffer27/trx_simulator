@@ -99,10 +99,12 @@ class OpsCustomersTests(TestCase):
         self.assertEqual(self.cards(), {})
         self.assertEqual(self.client.get(urls["new"]).status_code, 403)
         viewer.user_permissions.add(Permission.objects.get(content_type__app_label="auth", codename="view_user"))
+        self.client.force_login(viewer)  # New permission, new session.
         self.assertEqual(set(self.cards()), {"new"})
         for key in ("real", "demo", "unassigned", "pending", "funded"):
             self.assertEqual(self.client.get(urls[key]).status_code, 403)
         viewer.user_permissions.add(Permission.objects.get(content_type__app_label="simulator", codename="view_deposit"))
+        self.client.force_login(viewer)  # New permission, new session.
         self.assertEqual(self.client.get(urls["funded"]).status_code, 403)
         self.assertEqual(self.client.get(_url("real", "customers", "invalid")).status_code, 404)
         self.assertEqual(self.client.get(_url("invalid", "customers", "new")).status_code, 404)

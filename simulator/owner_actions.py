@@ -319,6 +319,9 @@ def replace_ops_admin(new_user, *, actor, reason: str = ""):
                     user=new_user, assigned_by=actor, assigned_at=timezone.now(), reason=reason,
                 )
 
+        from .staff_access import changed
+        if old_user_id != new_user.pk:
+            changed([old_user_id, new_user.pk], "ops.replaced", actor_id=actor.pk)
         detail = {
             "old_user_id": old_user_id,
             "new_user_id": new_user.pk,
