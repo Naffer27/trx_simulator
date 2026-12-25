@@ -85,6 +85,10 @@ class TradingAccountForm(forms.ModelForm):
 
 
 # ➕ Formulario de registro de usuarios (modo simple)
+class DuplicateRegistration(Exception):
+    pass
+
+
 class RegisterForm(forms.ModelForm):
     password1 = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
     password2 = forms.CharField(label="Confirmar contraseña", widget=forms.PasswordInput)
@@ -114,7 +118,17 @@ class RegisterForm(forms.ModelForm):
         user.email = self.cleaned_data["email"]
         user.set_password(self.cleaned_data["password1"])
         if commit:
-            user.save()
+            from django.db import connection, transaction
+            with transaction.atomic():
+                # Serialize only competing WEB registrations for this address.
+                # Preserve historical users and off-site identities as-is.
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
+                                       [150016, user.email])
+                if User.objects.filter(email__iexact=user.email).exists():
+                    raise DuplicateRegistration()
+                user.save()
         return user
 
 

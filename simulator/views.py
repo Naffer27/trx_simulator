@@ -166,56 +166,31 @@ def landing_view(request):
 # REGISTRO DE USUARIO
 # -----------------------
 def register_view(request):
+    from .forms import DuplicateRegistration
     if request.method == "POST":
+        from django.db import IntegrityError
+        from .onboarding import handoff, remember
+        from .referral_attribution import attribute_user
+
         form = RegisterForm(request.POST)
         if form.is_valid():
-            user = form.save()
-
-            # IB-ATTRIBUTION-FOUNDATION-01 — permanent, exactly-once
-            # attribution to the referring Referral, if any valid
-            # session/cookie signal is present. attribute_user() is
-            # fully fail-open (its own try/except) — never blocks or
-            # fails registration on any error, expected or not.
-            from .referral_attribution import attribute_user
-            attribute_user(user, request)
-
-            # Wallet con saldo cero
-            Wallet.objects.get_or_create(user=user)
-
-            # Email verification — registro sin cuenta verificada
-            EmailVerification.objects.create(user=user, verified=False)
             try:
-                from .email_verification import make_email_token as _make_token
-                from .tasks import send_email_async as _send_async
-                _token = _make_token(user.pk)
-                _verify_url = (
-                    settings.SITE_URL + reverse("simulator:verify_email", args=[_token])
-                )
-                _send_async.delay(
-                    subject="Verifica tu email — TRX Simulator",
-                    message=(
-                        f"Hola {user.username},\n\n"
-                        f"Verifica tu email visitando el siguiente enlace:\n{_verify_url}\n\n"
-                        "El enlace expira en 48 horas.\n\n"
-                        "Si no creaste esta cuenta, ignora este mensaje."
-                    ),
-                    recipient_list=[user.email],
-                )
-                _send_async.delay(
-                    subject="📢 Nuevo usuario registrado",
-                    message=(
-                        f"Un nuevo usuario ha creado cuenta:\n\n"
-                        f"- Usuario: {user.username}\n"
-                        f"- Email: {user.email}\n"
-                    ),
-                    recipient_list=["nafferphotographer@gmail.com"],
-                )
-            except Exception as _exc:
-                logger.warning("[register] email task failed for user=%s: %s",
-                               user.username, _exc)
-
-            auth_login(request, user)
-            return redirect("simulator:accounts")
+                with transaction.atomic(durable=True):
+                    user = form.save()
+                    Wallet.objects.get_or_create(user=user)
+                    EmailVerification.objects.create(user=user, verified=False)
+                    attribute_user(user, request)
+                    notices = (remember(user, "verify"), remember(user, "staff"))
+            except (IntegrityError, DuplicateRegistration):
+                form.add_error(None, "El usuario o el correo ya está registrado.")
+            except Exception as exc:
+                logger.error("register failed error=%s", type(exc).__name__)
+                form.add_error(None, "No pudimos completar el registro. Inténtalo de nuevo.")
+            else:
+                for pk in notices:
+                    handoff(pk)
+                auth_login(request, user)
+                return redirect("simulator:accounts")
     else:
         form = RegisterForm()
     return render(request, "simulator/register.html", {
@@ -1199,7 +1174,9 @@ def account_open_view(request):
     real_products = [p for p in catalog if p.family == AccountProduct.FAMILY_REAL]
     challenge_products = ChallengeProduct.objects.filter(is_active=True).order_by("tier", "price_usd")
 
+    from uuid import uuid4
     return render(request, "simulator/account_open.html", {
+        "demo_opening_id": uuid4(), "real_opening_id": uuid4(),
         "wallet":             wallet,
         "demo_products":      demo_products,
         "real_products":      real_products,
@@ -1216,7 +1193,7 @@ def create_account_view(request):
     Creates a TradingAccount from an AccountProduct catalog entry.
     Expects: product_id=<int>  [amount=<decimal> — required for REAL accounts]
 
-    Demo accounts: no wallet debit, uses product.default_balance.
+    Demo accounts: no wallet debit, uses the selected virtual balance.
     Real accounts:  validates amount >= product.min_deposit, transfers wallet → account.
     CHALLENGE/FUNDED cannot be created via this endpoint.
     """
@@ -1282,8 +1259,8 @@ def create_account_view(request):
             request.session["acct_error"] = "Monto inválido."
             return redirect("simulator:accounts")
 
-        if amount <= 0:
-            request.session["acct_error"] = "El monto debe ser mayor a cero."
+        if not amount.is_finite() or amount <= 0 or amount > Decimal("9999999999.99") or amount.as_tuple().exponent < -2:
+            request.session["acct_error"] = "El monto debe ser mayor a cero y tener hasta dos decimales."
             return redirect("simulator:accounts")
 
         if amount < product.min_deposit:
@@ -1293,17 +1270,29 @@ def create_account_view(request):
             )
             return redirect("simulator:accounts")
 
-        if wallet.available_balance < amount:
-            request.session["acct_error"] = (
-                f"Saldo insuficiente en wallet. Disponible: ${wallet.available_balance:.2f}, "
-                f"solicitado: ${amount:.2f}. Por favor deposita primero."
-            )
-            return redirect("simulator:accounts")
-
-    # ── Create account ─────────────────────────────────────────────────────────
+    from .onboarding import handoff, opening_key, remember, reserve_opening
+    opening_amount = demo_balance if is_demo else amount
     try:
-        from .tasks import send_email_async as _send_email
-        with transaction.atomic():
+        key = opening_key(request, product, opening_amount)
+    except ValueError:
+        request.session["acct_error"] = "Vuelve a abrir el formulario de cuenta."
+        return redirect("simulator:accounts")
+
+    try:
+        with transaction.atomic(durable=True):
+            receipt, fresh = reserve_opening(request.user, product, opening_amount, key)
+            if not fresh:
+                if (receipt.product_id != product.pk or receipt.amount != opening_amount
+                        or not receipt.account_id):
+                    request.session["acct_error"] = "La solicitud cambió. Vuelve a abrir el formulario."
+                else:
+                    request.session["acct_success"] = f"Cuenta #{receipt.account_id} ya creada."
+                return redirect("simulator:accounts")
+            if not is_demo and wallet.available_balance < amount:
+                raise InsufficientFunds(
+                    f"Saldo insuficiente en wallet. Disponible: ${wallet.available_balance:.2f}, "
+                    f"solicitado: ${amount:.2f}. Por favor deposita primero."
+                )
             if is_demo:
                 account = TradingAccount.objects.create(
                     user=request.user,
@@ -1349,6 +1338,9 @@ def create_account_view(request):
                 commercial_profile_snapshot=commercial_pricing_fields_from_account_product(product),
             )
             account.refresh_from_db()
+            receipt.account_id = account.pk
+            receipt.save(update_fields=["account_id"])
+            notice = remember(request.user, "account", account.pk) if request.user.email else None
 
     except InsufficientFunds as exc:
         request.session["acct_error"] = str(exc)
@@ -1358,35 +1350,8 @@ def create_account_view(request):
         request.session["acct_error"] = "La creación de cuenta falló. Intenta de nuevo."
         return redirect("simulator:accounts")
 
-    # ── Confirmation email ─────────────────────────────────────────────────────
-    email = request.user.email
-    if email:
-        if is_demo:
-            subject = "Tu cuenta Demo fue creada — Money Broker"
-        else:
-            subject = "Tu cuenta Real fue creada — Money Broker"
-
-        message = (
-            f"Hola {request.user.username},\n\n"
-            f"Tu cuenta ha sido creada exitosamente.\n\n"
-            f"  Producto       : {product.name}\n"
-            f"  Plataforma     : {product.platform_label}\n"
-            f"  Account ID     : #{account.id}\n"
-            f"  Tipo interno   : {account.account_type}\n"
-            f"  Balance inicial: ${account.balance:.2f}\n"
-            f"  Apalancamiento : 1:{account.leverage}\n"
-            f"  Spread típico  : {product.typical_spread_pips} pips\n"
-            f"  Comisión/lote  : ${product.commission_per_lot:.2f}\n\n"
-            f"  Acceder al dashboard: /dashboard/{account.id}/\n"
-            f"  Login: /login/\n\n"
-            f"— Money Broker"
-        )
-        _send_email.delay(
-            subject=subject,
-            message=message,
-            recipient_list=[email],
-        )
-
+    if notice:
+        handoff(notice)
     request.session["acct_success"] = (
         f"Cuenta {product.name} #{account.id} creada exitosamente."
     )
@@ -5279,7 +5244,7 @@ def profile_view(request):
         form = UserProfileForm(request.POST, instance=request.user)
         if form.is_valid():
             form.save()
-            return redirect("simulator:profile")
+            return redirect(reverse("simulator:profile") + "?saved=1")
     else:
         form = UserProfileForm(instance=request.user)
         saved = request.GET.get("saved") == "1"
@@ -5629,34 +5594,19 @@ def resend_verification_view(request):
     if request.method != "POST":
         return redirect("simulator:home")
 
-    try:
-        ev = request.user.email_verification
-        if ev.verified:
+    from .onboarding import handoff, remember
+    from .models import CustomerNotice
+    with transaction.atomic(durable=True):
+        current, _ = EmailVerification.objects.select_for_update().get_or_create(
+            user=request.user, defaults={"verified": False}
+        )
+        if current.verified:
             return redirect("simulator:home")
-    except EmailVerification.DoesNotExist:
-        EmailVerification.objects.create(user=request.user, verified=False)
-
-    try:
-        from .email_verification import make_email_token as _make_token
-        from .tasks import send_email_async as _send_async
-        _token = _make_token(request.user.pk)
-        _verify_url = (
-            settings.SITE_URL + reverse("simulator:verify_email", args=[_token])
-        )
-        _send_async.delay(
-            subject="Verifica tu email — TRX Simulator",
-            message=(
-                f"Hola {request.user.username},\n\n"
-                f"Verifica tu email visitando:\n{_verify_url}\n\n"
-                "El enlace expira en 48 horas."
-            ),
-            recipient_list=[request.user.email],
-        )
-        logger.info("[resend_verification] sent to user=%s", request.user.username)
-    except Exception as exc:
-        logger.warning("[resend_verification] email failed user=%s: %s",
-                       request.user.username, exc)
-
+        CustomerNotice.objects.filter(
+            user_id=request.user.pk, kind="verify", state="pending"
+        ).update(state="cancelled")
+        notice = remember(request.user, "verify")
+    handoff(notice)
     return redirect("simulator:home")
 
 

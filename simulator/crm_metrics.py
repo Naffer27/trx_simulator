@@ -8,7 +8,6 @@ from datetime import timedelta, timezone as dt_timezone
 from decimal import Decimal
 from statistics import median
 
-from django.contrib.auth import get_user_model
 from django.db.models import F, Sum
 from django.utils import timezone
 
@@ -20,7 +19,7 @@ from .models import (
 )
 from .reporting_scope import scope_accounts, scope_ledger
 
-PERIODS = {'month': 'Este mes', '30d': 'Últimos 30 días', '90d': 'Últimos 90 días', 'all': 'Todo el historial'}
+PERIODS = {'month': 'Este mes', '7d': 'Últimos 7 días', '30d': 'Últimos 30 días', '90d': 'Últimos 90 días', 'all': 'Todo el historial'}
 SOURCES = {'all': 'Todas', 'ib': 'IB / Sub-IB', 'unknown': 'Sin información'}
 SCOPES = {'real': 'Cuentas reales', 'demo': 'Solo DEMO'}
 ZERO = Decimal('0')
@@ -78,9 +77,10 @@ def build_metrics(*, period='month', source='all', ib='', account_scope='real', 
     referrals = list(Referral.objects.order_by('user__username').values('id', 'user__username'))
     if ib and (not str(ib).isdigit() or int(ib) not in {r['id'] for r in referrals}):
         raise ValueError('IB no válido.')
-    start = {'month': month_start(now), '30d': now - timedelta(days=30),
+    start = {'month': month_start(now), '7d': now - timedelta(days=7), '30d': now - timedelta(days=30),
              '90d': now - timedelta(days=90), 'all': None}[period]
-    users = get_user_model().objects.filter(date_joined__lte=now)
+    from .onboarding import customers_at
+    users = customers_at(now)
     if start:
         users = users.filter(date_joined__gte=start)
     if source == 'ib':

@@ -91,6 +91,10 @@ class WithdrawTermsGateTests(TestCase):
 
     def test_user_without_terms_cannot_withdraw(self):
         """POST /withdraw/ without terms → blocked at step 1, no challenge/WR created, wallet untouched."""
+        # Reach the terms gate on the isolated pilot instead of stopping at its allowlist.
+        pilot = patch.dict("os.environ", LUMA_PILOT_USER_IDS=str(self.user.pk), LUMA_PILOT_MAX_USDT="2000")
+        pilot.start()
+        self.addCleanup(pilot.stop)
         r = self.client.post(WITHDRAW_URL, {
             "amount_usd": "1500.00",
             "crypto_currency": "usdttrc20",
@@ -138,7 +142,7 @@ class CreateAccountTermsGateTests(TestCase):
         product.family = AccountProduct.FAMILY_DEMO
         product.save()
 
-        self.client.post(CREATE_URL, {"product_id": product.pk}, follow=True)
+        self.client.post(CREATE_URL, {"product_id": product.pk, "demo_initial_balance": "10000.00"}, follow=True)
         self.assertEqual(TradingAccount.objects.filter(user=self.user).count(), 1)
 
 

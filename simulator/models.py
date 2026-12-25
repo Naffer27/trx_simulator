@@ -5422,3 +5422,33 @@ class DemoExposureLimit(models.Model):
                  (models.Q(lots__isnull=True) | models.Q(lots__gt=0)) &
                  (models.Q(usd__isnull=True) | models.Q(usd__gt=0)))), name="demo_cap_positive"),
         ]
+
+class OpeningReceipt(models.Model):
+    """One successful opening per user and form. No changes to existing account rows."""
+    user_id = models.PositiveBigIntegerField()
+    request_key = models.CharField(max_length=72)
+    product_id = models.PositiveBigIntegerField()
+    amount = models.DecimalField(max_digits=24, decimal_places=2)
+    account_id = models.PositiveBigIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user_id", "request_key"], name="mb_opening_once")
+        ]
+
+
+class CustomerNotice(models.Model):
+    """Queue handoff only. Never store mail bodies, links, passwords or recipient addresses."""
+    user_id = models.PositiveBigIntegerField()
+    kind = models.CharField(max_length=12, choices=[
+        ("verify", "Verificación"), ("staff", "Alta"), ("account", "Apertura")])
+    account_id = models.PositiveBigIntegerField(null=True)
+    audience = models.CharField(max_length=64)
+    state = models.CharField(max_length=12, default="pending")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    due_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "due_at"], name="mb_notice_due")]

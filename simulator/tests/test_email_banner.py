@@ -11,6 +11,7 @@ Covers:
 """
 from unittest.mock import patch
 
+from django.conf import settings
 from django.test import TestCase, override_settings
 
 from simulator.tests.factories import make_user
@@ -31,18 +32,23 @@ class EmailVerificationBannerTests(TestCase):
     def test_unverified_user_sees_banner(self):
         user = make_user(email_verified=False)
         self.client.force_login(user)
-        resp = self.client.get(ACCOUNTS_URL)
-        self.assertEqual(resp.status_code, 200)
-        content = resp.content.decode()
-        self.assertIn("Tu email aún no está verificado", content)
-        self.assertIn("Reenviar email de verificación", content)
+        for lang, label, resend in (
+            ("es", "Tu correo aún no está verificado.", "Reenviar correo de verificación"),
+            ("en", "Your email is not verified yet.", "Resend verification email"),
+        ):
+            with self.subTest(lang=lang):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = lang
+                resp = self.client.get(ACCOUNTS_URL)
+                self.assertContains(resp, label)
+                self.assertContains(resp, resend)
 
     def test_verified_user_does_not_see_banner(self):
         user = make_user(email_verified=True)
         self.client.force_login(user)
         resp = self.client.get(ACCOUNTS_URL)
         self.assertEqual(resp.status_code, 200)
-        self.assertNotIn("Tu email aún no está verificado", resp.content.decode())
+        self.assertNotContains(resp, "Tu correo aún no está verificado.")
+        self.assertNotContains(resp, "/resend-verification/")
 
     def test_banner_contains_resend_url(self):
         user = make_user(email_verified=False)

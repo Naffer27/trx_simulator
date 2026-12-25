@@ -6448,6 +6448,14 @@ class TreasuryHardenedUserAdmin(_DjangoUserAdmin):
     the three overrides below.
     """
 
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj and change and self.has_view_or_change_permission(request, obj):
+            from .onboarding import customer_card
+            context["mb_customer"] = customer_card(self.admin_site, request, obj)
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    change_form_template = "admin/customer_record.html"
+
     def get_form(self, request, obj=None, **kwargs):
         # Stash the target user on the request so formfield_for_
         # manytomany() below (which Django calls with `request` only,

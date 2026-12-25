@@ -1,0 +1,12 @@
+{% extends "admin/change_form.html" %}
+{% block form_top %}
+  {{ block.super }}
+  {% if mb_customer %}
+    <fieldset class="module aligned">
+      <h2>Resumen del cliente</h2>
+      <div class="form-row" style="display:flex;gap:12px 24px;flex-wrap:wrap">
+        {% for label, value in mb_customer %}<span>{{ label }} · <strong>{{ value }}</strong></span>{% endfor %}
+      </div>
+    </fieldset>
+  {% endif %}
+{% endblock %}

@@ -250,7 +250,8 @@ def _customer_report(request, now, state=None):
     user = get_user_model()
     if not can_view(user):
         raise PermissionDenied
-    customers = user.objects.filter(is_staff=False, is_superuser=False, date_joined__lte=now)
+    from .onboarding import customers_at
+    customers = customers_at(now)
     accounts = TradingAccount.objects.filter(user_id=OuterRef("pk"))
     # Match the CRM's funding evidence. EXISTS counts customers, including
     # a customer paid through both providers, exactly once.
@@ -268,7 +269,7 @@ def _customer_report(request, now, state=None):
         "unassigned": ~Exists(accounts),
         "demo": Exists(scope_accounts(accounts, "demo")),
         "real": Exists(scope_accounts(accounts, "real")),
-        "pending": Exists(EmailVerification.objects.filter(user_id=OuterRef("pk"), verified=False)),
+        "pending": ~Exists(EmailVerification.objects.filter(user_id=OuterRef("pk"), verified=True)),
         "funded": Exists(legacy) | Exists(luma),
     }
     filters = {}

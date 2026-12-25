@@ -268,7 +268,7 @@ class UnverifiedUserAccountGateTests(TestCase):
         product.save()
 
         r = self.client.post(CREATE_URL, {
-            "product_id": product.pk,
+            "product_id": product.pk, "demo_initial_balance": "10000.00",
         }, follow=True)
         self.assertEqual(TradingAccount.objects.filter(user=self.user).count(), 1)
 

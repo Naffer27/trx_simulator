@@ -15,6 +15,7 @@ Covers:
 from decimal import Decimal
 from unittest.mock import patch, call
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase
@@ -554,13 +555,17 @@ class FundingProgramsCardTests(TestCase):
         _login(self.client, self.user)
 
     def test_funding_programs_title_present(self):
-        r = self.client.get(OPEN_URL)
-        self.assertContains(r, "Programas de Fondeo")
+        for lang, title in (("es", "Programas de fondeo"), ("en", "Funding programs")):
+            with self.subTest(lang=lang):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = lang
+                self.assertContains(self.client.get(OPEN_URL), title)
 
     def test_funding_programs_links_to_challenges(self):
         r = self.client.get(OPEN_URL)
         self.assertContains(r, "/challenges/")
 
     def test_funding_programs_cta_text_present(self):
-        r = self.client.get(OPEN_URL)
-        self.assertContains(r, "Empezar Challenge")
+        for lang, label in (("es", "Empezar desafío"), ("en", "Start challenge")):
+            with self.subTest(lang=lang):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = lang
+                self.assertContains(self.client.get(OPEN_URL), label)
