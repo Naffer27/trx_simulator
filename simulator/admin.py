@@ -1693,10 +1693,13 @@ class DepositAdmin(UnifiedDepositAdminMixin, admin.ModelAdmin):
 # Exposure / Dealer Analytics
 # ─────────────────────────────────────────────
 
-@admin.action(description="📸 Guardar Snapshot de Exposición ahora")
+@admin.action(description="📸 Guardar Snapshot de Exposición DEMO")
 def take_exposure_snapshot(modeladmin, request, queryset):
     from .exposure_engine import save_snapshot
-    snap = save_snapshot()
+    try:
+        snap = save_snapshot("demo")
+    except ValueError as exc:
+        return modeladmin.message_user(request, str(exc), level=messages.WARNING)
     modeladmin.message_user(
         request,
         f"Snapshot #{snap.pk} guardado — net=${float(snap.net_exposure_usd):,.2f}, "
@@ -1773,15 +1776,15 @@ class BrokerSnapshotAdmin(admin.ModelAdmin):
         return format_html('<a href="{}">→ Live Desk</a>', url)
 
     list_display = (
-        "id", "created_at",
+        "id", "created_at", "risk_scope",
         "total_accounts", "total_open_positions",
         "net_col", "upnl_col", "broker_pnl_col",
         "internal_exposure_usd", "hedge_candidate_usd",
         "flags_col", "live_link",
     )
-    list_filter  = ("created_at",)
+    list_filter  = ("risk_scope", "created_at")
     readonly_fields = (
-        "created_at", "total_accounts", "total_open_positions",
+        "created_at", "risk_scope", "total_accounts", "total_open_positions",
         "total_long_usd", "total_short_usd", "net_exposure_usd",
         "total_unrealized_pnl", "total_realized_pnl_today",
         "internal_exposure_usd", "review_exposure_usd", "hedge_candidate_usd",
@@ -1820,7 +1823,12 @@ class BrokerSnapshotAdmin(admin.ModelAdmin):
 
     def live_analytics_view(self, request):
         from .exposure_engine import compute_live_analytics
-        data = compute_live_analytics()
+        from django.core.exceptions import PermissionDenied
+        from .hedge_prices import SCOPES
+        scope = request.GET.get("scope", "demo")
+        if not self.has_view_permission(request) or scope not in SCOPES:
+            raise PermissionDenied
+        data = compute_live_analytics(scope)
 
         # Build risk-flag severity counts
         high_flags   = [f for f in data["risk_flags"] if f.get("severity") == "HIGH"]
@@ -1845,13 +1853,20 @@ class BrokerSnapshotAdmin(admin.ModelAdmin):
 
     def take_snapshot_view(self, request):
         from .exposure_engine import save_snapshot
-        snap = save_snapshot()
-        messages.success(
-            request,
-            f"Snapshot #{snap.pk} guardado — net=${float(snap.net_exposure_usd):,.2f}, "
-            f"{snap.total_open_positions} posiciones.",
-        )
-        return redirect("admin:broker_live_analytics")
+        from django.core.exceptions import PermissionDenied
+        from django.http import HttpResponseNotAllowed
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        scope = request.POST.get("scope", "demo")
+        try:
+            snap = save_snapshot(scope)
+        except ValueError as exc:
+            messages.warning(request, str(exc))
+            return redirect("admin:broker_live_analytics")
+        messages.success(request, f"Captura {scope} #{snap.pk} guardada.")
+        return redirect(reverse("admin:broker_live_analytics") + "?scope=" + scope)
 
     def shadow_exposure_view(self, request):
         """
@@ -1911,7 +1926,14 @@ class BrokerSnapshotAdmin(admin.ModelAdmin):
             if trader_class:
                 filters["trader_class"] = trader_class
 
+            if not account_type:
+                # Preserve a single existing class in an isolated environment.
+                from .models import Position
+                classes = list(Position.objects.order_by().values_list(
+                    "account__account_type", flat=True).distinct()[:2])
+                filters["account_type"] = classes[0] if len(classes) == 1 else "DEMO"
             comparison = calculate_shadow_broker_exposure(**filters)
+            calc_failed = comparison.generated_at is None
         except Exception as exc:
             import logging
             logging.getLogger("simulator.admin").error(
@@ -4072,8 +4094,10 @@ class LiquidityProviderAdmin(admin.ModelAdmin):
         return super().get_changelist_form(request, form=self.form, **kwargs)
 
     def get_urls(self):
-        from . import fix_admin, hybrid_admin
-        return [path("hibrido-demo/", self.admin_site.admin_view(
+        from . import fix_admin, hybrid_admin, hedge_admin
+        return [path("cobertura-demo/", self.admin_site.admin_view(
+            lambda request: hedge_admin.panel(request, self)), name="simulator_hedge_demo"),
+            path("hibrido-demo/", self.admin_site.admin_view(
             lambda request: hybrid_admin.panel(request, self)), name="simulator_hybrid_demo"),
             path("ensayo-fix/", self.admin_site.admin_view(
             lambda request: fix_admin.preview(request, self)),

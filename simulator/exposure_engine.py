@@ -16,7 +16,9 @@ import urllib.request
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db import transaction
+from django.db.models import Q, Sum
+from .hedge_prices import SCOPES, marks, position_usd
 from django.utils import timezone
 
 from market_data.symbol_specs import get_spec as _get_sym_spec
@@ -127,7 +129,7 @@ def _fetch_price_rest(symbol: str) -> float | None:
 # Core analytics computation
 # ─────────────────────────────────────────────
 
-def compute_live_analytics() -> dict:
+def compute_live_analytics(risk_scope="demo") -> dict:
     """
     Compute current broker-wide exposure analytics from live DB state.
     Pure read — no DB writes. Returns a dict with all panels.
@@ -144,44 +146,44 @@ def compute_live_analytics() -> dict:
     tomorrow_start = today_start + timedelta(days=1)
 
     # ── 1. All open positions with related trader scores ──
-    positions = list(
-        Position.objects
-        .select_related("account", "account__trader_score")
-        .all()
-    )
-
-    # ── 2. Current prices for every symbol in use ──
-    symbols = {p.symbol for p in positions}
-    prices  = {sym: _get_current_price(sym) for sym in symbols}
-
-    # ── 3. Per-position notional + UPnL ──
-    # Notional = qty * price * contract_size (correct for all instrument classes)
-    # UPnL     = pnl_engine.position_pnl_float(), converted to the position's
-    #            own account currency (MARGIN-02 — this bucket is USD-labeled
-    #            ("long_usd"/"short_usd"); a quote-currency instrument like
-    #            USD/JPY previously contributed an unconverted, ~155x-wrong
-    #            number here, same root cause as consumers.py/tasks.py).
-
     from . import pnl_engine
+    if risk_scope not in SCOPES:
+        raise ValueError("Ámbito inválido")
+    accounts = TradingAccount.objects.filter(account_type__in=SCOPES[risk_scope])
+    positions = list(Position.objects.select_related("account", "account__trader_score")
+                     .filter(account__account_type__in=SCOPES[risk_scope]))
+    prices = marks({p.symbol for p in positions})
+    missing = set()
+    # Exclude the entire symbol if one leg cannot be valued. Never fabricate a net.
+    valued = []
+    for pos in positions:
+        try:
+            mark = prices[pos.symbol]
+            quote = position_usd(pos, mark)
+            result = pnl_engine.calculate_position_pnl(
+                pos.side, pos.avg_price, mark.mid, pos.qty, pos.symbol, "USD",
+                contract_size=quote.contract,
+            )
+            if not result.converted or result.pnl_account is None or not result.pnl_account.is_finite():
+                raise ValueError("Conversión incompleta")
+            valued.append((pos, mark.mid, quote.notional_usd, result.pnl_account))
+        except (KeyError, ValueError, TypeError, ArithmeticError):
+            missing.add(pos.symbol)
+
+    def display(value, places):
+        return float(round(value, places))
 
     sym_buckets: dict[str, dict]   = {}
     cls_buckets: dict[str, dict]   = {}
-    total_long   = 0.0
-    total_short  = 0.0
-    total_upnl   = 0.0
+    total_long   = Decimal(0)
+    total_short  = Decimal(0)
+    total_upnl   = Decimal(0)
 
-    for pos in positions:
-        sym       = pos.symbol
-        price     = prices.get(sym, 1.0)
-        qty       = float(pos.qty)
-        entry     = float(pos.avg_price)
-        cs        = crypto_terms.contract(pos)
-        notional  = qty * price * cs
-        account_currency = getattr(pos.account, "currency", "USD") or "USD"
-        upnl = pnl_engine.position_pnl_float(
-            pos.side, entry, price, qty, sym, account_currency=account_currency,
-            contract_size=crypto_terms.contract(pos),
-        )
+    for pos, price, notional, upnl in valued:
+        sym = pos.symbol
+        if sym in missing:
+            continue
+        qty = pos.qty
 
         # Trader intelligence
         score   = getattr(pos.account, "trader_score", None)
@@ -192,9 +194,9 @@ def compute_live_analytics() -> dict:
         if sym not in sym_buckets:
             sym_buckets[sym] = {
                 "symbol": sym, "price": price,
-                "long_qty": 0.0, "short_qty": 0.0,
-                "long_usd": 0.0, "short_usd": 0.0,
-                "unrealized_pnl": 0.0,
+                "long_qty": Decimal(0), "short_qty": Decimal(0),
+                "long_usd": Decimal(0), "short_usd": Decimal(0),
+                "unrealized_pnl": Decimal(0),
                 "_trader_ids": set(),
             }
         b = sym_buckets[sym]
@@ -208,14 +210,14 @@ def compute_live_analytics() -> dict:
             total_short += notional
 
         # ── Class bucket ──
-        if cls not in cls_buckets:
-            cls_buckets[cls] = {
+        if (cls, routing) not in cls_buckets:
+            cls_buckets[cls, routing] = {
                 "trader_class": cls, "routing_profile": routing,
-                "long_usd": 0.0, "short_usd": 0.0,
-                "unrealized_pnl": 0.0,
+                "long_usd": Decimal(0), "short_usd": Decimal(0),
+                "unrealized_pnl": Decimal(0),
                 "_account_ids": set(),
             }
-        c = cls_buckets[cls]
+        c = cls_buckets[cls, routing]
         c["_account_ids"].add(pos.account_id)
         c["unrealized_pnl"] += upnl
         if pos.side == "BUY":
@@ -226,13 +228,13 @@ def compute_live_analytics() -> dict:
         total_upnl += upnl
 
     # ── 4. Finalise symbol buckets ──
-    total_gross = sum(b["long_usd"] + b["short_usd"] for b in sym_buckets.values()) or 1.0
+    total_gross = sum(b["long_usd"] + b["short_usd"] for b in sym_buckets.values()) or Decimal(1)
     symbol_list = []
     for sym, b in sym_buckets.items():
         net_qty  = b["long_qty"]  - b["short_qty"]
         net_usd  = b["long_usd"]  - b["short_usd"]
         gross    = b["long_usd"]  + b["short_usd"]
-        conc_pct = round(gross / total_gross * 100, 2)
+        conc_pct = display(gross / total_gross * 100, 2)
 
         # One-sided flow detection
         is_one_sided = False
@@ -243,16 +245,16 @@ def compute_live_analytics() -> dict:
 
         symbol_list.append({
             "symbol":           sym,
-            "price":            round(b["price"], 6),
-            "long_qty":         round(b["long_qty"],  6),
-            "short_qty":        round(b["short_qty"], 6),
-            "net_qty":          round(net_qty,         6),
-            "long_usd":         round(b["long_usd"],  2),
-            "short_usd":        round(b["short_usd"], 2),
-            "net_usd":          round(net_usd,         2),
+            "price":            display(b["price"], 6),
+            "long_qty":         display(b["long_qty"],  6),
+            "short_qty":        display(b["short_qty"], 6),
+            "net_qty":          display(net_qty,         6),
+            "long_usd":         display(b["long_usd"],  2),
+            "short_usd":        display(b["short_usd"], 2),
+            "net_usd":          display(net_usd,         2),
             "trader_count":     len(b["_trader_ids"]),
             "concentration_pct": conc_pct,
-            "unrealized_pnl":   round(b["unrealized_pnl"], 2),
+            "unrealized_pnl":   display(b["unrealized_pnl"], 2),
             "is_high_risk":     conc_pct >= CONCENTRATION_RISK_PCT or is_one_sided,
             "is_one_sided":     is_one_sided,
         })
@@ -260,15 +262,15 @@ def compute_live_analytics() -> dict:
 
     # ── 5. Finalise class buckets ──
     class_list = []
-    for cls, c in cls_buckets.items():
+    for (cls, routing), c in cls_buckets.items():
         class_list.append({
             "trader_class":    cls,
             "routing_profile": c["routing_profile"],
             "account_count":   len(c["_account_ids"]),
-            "long_usd":        round(c["long_usd"],        2),
-            "short_usd":       round(c["short_usd"],       2),
-            "net_usd":         round(c["long_usd"] - c["short_usd"], 2),
-            "unrealized_pnl":  round(c["unrealized_pnl"], 2),
+            "long_usd":        display(c["long_usd"],        2),
+            "short_usd":       display(c["short_usd"],       2),
+            "net_usd":         display(c["long_usd"] - c["short_usd"], 2),
+            "unrealized_pnl":  display(c["unrealized_pnl"], 2),
         })
     class_list.sort(key=lambda x: x["long_usd"] + x["short_usd"], reverse=True)
 
@@ -294,41 +296,20 @@ def compute_live_analytics() -> dict:
     )
     broker_pnl_unrealized = -internal_upnl  # broker earns when internal traders lose
 
-    # Today's realized PnL for internal routing traders
-    internal_account_ids = {
-        pos.account_id for pos in positions
-        if getattr(getattr(pos.account, "trader_score", None), "routing_profile", "INTERNAL")
-        in ("INTERNAL", "ELITE")
-    }
-    # Also include accounts with no positions (already closed today)
-    all_internal_ids = set(
-        TraderScore.objects.filter(
-            routing_profile__in=["INTERNAL", "ELITE"]
-        ).values_list("account_id", flat=True)
+    entries = LedgerEntry.objects.filter(
+        event_type=LedgerEntry.EV_REALIZED, created_at__gte=today_start,
+        created_at__lt=tomorrow_start, account__in=accounts.filter(currency="USD"),
     )
-    broker_pnl_today = -float(
-        LedgerEntry.objects.filter(
-            event_type=LedgerEntry.EV_REALIZED,
-            created_at__gte=today_start,
-            created_at__lt=tomorrow_start,
-            account_id__in=all_internal_ids,
-        ).aggregate(t=Sum("amount"))["t"] or 0
-    )
-
-    # ── 8. Today's total realized PnL (all accounts) ──
-    today_realized = float(
-        LedgerEntry.objects.filter(
-            event_type=LedgerEntry.EV_REALIZED,
-            created_at__gte=today_start,
-            created_at__lt=tomorrow_start,
-        ).aggregate(t=Sum("amount"))["t"] or 0
-    )
-
-    # ── 9. Total active accounts ──
-    total_accounts = TradingAccount.objects.filter(status="Activo").count()
+    internal = entries.filter(Q(account__trader_score__routing_profile__in=["INTERNAL", "ELITE"])
+                              | Q(account__trader_score__isnull=True))
+    broker_pnl_today = -float(internal.aggregate(t=Sum("amount"))["t"] or 0)
+    today_realized = float(entries.aggregate(t=Sum("amount"))["t"] or 0)
+    total_accounts = accounts.filter(status="Activo").count()
 
     # ── 10. Risk flags ──
-    risk_flags = []
+    risk_flags = [{"type": "UNPRICED", "severity": "HIGH", "symbol": sym,
+                   "msg": f"{sym} · Faltan precios o conversión. Totales parciales."}
+                  for sym in sorted(missing)]
     for sym_data in symbol_list:
         if sym_data["concentration_pct"] >= CONCENTRATION_RISK_PCT:
             risk_flags.append({
@@ -342,7 +323,7 @@ def compute_live_analytics() -> dict:
             risk_flags.append({
                 "type": "ONE_SIDED", "severity": "MEDIUM",
                 "symbol": sym_data["symbol"],
-                "msg": f"{sym_data['symbol']} flujo 100% {dominant} — sin cobertura natural",
+                "msg": f"{sym_data['symbol']} flujo dominante {dominant} — sin cobertura natural",
             })
 
     # Toxic/HEDGE_CANDIDATE active exposure
@@ -360,13 +341,14 @@ def compute_live_analytics() -> dict:
     net_exposure = total_long - total_short
 
     return {
+        "risk_scope": risk_scope, "unpriced": sorted(missing),
         # ── Global ──
         "total_accounts":           total_accounts,
         "total_open_positions":     len(positions),
-        "total_long_usd":           round(total_long,         2),
-        "total_short_usd":          round(total_short,        2),
-        "net_exposure_usd":         round(net_exposure,       2),
-        "total_unrealized_pnl":     round(total_upnl,         2),
+        "total_long_usd":           display(total_long,         2),
+        "total_short_usd":          display(total_short,        2),
+        "net_exposure_usd":         display(net_exposure,       2),
+        "total_unrealized_pnl":     display(total_upnl,         2),
         "total_realized_pnl_today": round(today_realized,     2),
         # ── Routing ──
         "internal_exposure_usd":    round(internal_exp,       2),
@@ -388,14 +370,18 @@ def compute_live_analytics() -> dict:
 # Persist snapshot to DB
 # ─────────────────────────────────────────────
 
-def save_snapshot() -> "BrokerSnapshot":
+@transaction.atomic
+def save_snapshot(risk_scope="demo") -> "BrokerSnapshot":
     """Compute live analytics and persist as a BrokerSnapshot record."""
     from .models import BrokerSnapshot, SymbolExposure, TraderClassExposure
     from decimal import Decimal as D
 
-    data = compute_live_analytics()
+    data = compute_live_analytics(risk_scope)
+    if data["unpriced"]:
+        raise ValueError("Sin valoración completa. No se guardó la captura.")
 
     snap = BrokerSnapshot.objects.create(
+        risk_scope=risk_scope,
         total_accounts           = data["total_accounts"],
         total_open_positions     = data["total_open_positions"],
         total_long_usd           = D(str(data["total_long_usd"])),

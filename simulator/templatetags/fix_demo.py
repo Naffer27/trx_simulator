@@ -24,3 +24,13 @@ def hybrid_demo_summary():
             return {k: data[k] for k in ("symbol", "percent", "a", "b", "filled", "pending", "status", "confirmed")}
     except Exception:
         return {"unavailable": True}
+
+
+@register.simple_tag
+def hedge_demo_summary():
+    try:
+        from simulator.models import HedgeDesk
+        from simulator.hedge_admin import summary
+        return summary(HedgeDesk.objects.filter(pk=1).first() or HedgeDesk())
+    except Exception:
+        return {"unavailable": True}

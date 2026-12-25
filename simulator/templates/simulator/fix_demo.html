@@ -23,3 +23,14 @@
 </div>
 {% endif %}
 {% endif %}
+
+{% if perms.simulator.view_hedgedesk and perms.simulator.view_liquidityprovider and perms.simulator.view_liquidityinstrumentrule %}
+{% url 'admin:simulator_hedge_demo' as desk_url %}
+{% if desk_url %}
+{% hedge_demo_summary as desk %}
+<div>
+<p><strong>Cobertura automática · Solo DEMO</strong> · {% if desk.unavailable %}Sin datos{% elif desk.paused %}En pausa{% elif desk.stale %}Sin ciclo reciente{% elif desk.report.alert %}Revisar alertas{% else %}Activa{% endif %}</p>
+{% if desk.report %}<p>Cupo ficticio en USD · {{ desk.report.used|floatformat:2|default:"—" }} / {{ desk.capacity|floatformat:2 }} · {{ desk.at|date:"H:i:s T" }}</p>{% endif %}
+<a href="{{ desk_url }}">Abrir mesa de cobertura</a></div>
+{% endif %}
+{% endif %}

@@ -118,18 +118,27 @@
 {# ── HEADER ── #}
 <div class="da-header">
   <div>
-    <div class="da-title">📊 Broker Exposure Desk</div>
+    <div class="da-title">📊 Broker Exposure Desk · {{ data.risk_scope|upper }}</div>
     <div class="da-sub">
-      Computed {{ data.computed_at|date:"Y-m-d H:i:s" }} ·
+      Resultados realizados solo de cuentas USD · {{ data.computed_at|date:"Y-m-d H:i:s" }} ·
       {{ data.total_open_positions }} posiciones · {{ data.total_accounts }} cuentas activas
     </div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <a href="{{ snapshot_url }}" class="da-btn da-btn-gold">📸 Guardar Snapshot</a>
+    <a class="da-btn da-btn-ghost" href="?scope=demo">DEMO</a>
+    <a class="da-btn da-btn-ghost" href="?scope=real">Real</a>
+    <a class="da-btn da-btn-ghost" href="?scope=challenge">Desafío</a>
+    <a class="da-btn da-btn-ghost" href="?scope=funded">Fondeada</a>
+    {% if perms.simulator.add_brokersnapshot and not data.unpriced %}
+    <form method="post" action="{{ snapshot_url }}">{% csrf_token %}
+      <input type="hidden" name="scope" value="{{ data.risk_scope }}">
+      <button type="submit" class="da-btn da-btn-gold">Guardar captura</button>
+    </form>{% endif %}
     <a href="{% url 'admin:simulator_brokersnapshot_changelist' %}" class="da-btn da-btn-ghost">Historial →</a>
   </div>
 </div>
 
+{% if data.unpriced %}<p role="alert"><strong>Valoración incompleta.</strong> Se excluyen {{ data.unpriced|join:", " }}. Los importes solo incluyen instrumentos con precio vigente.</p>{% endif %}
 {# ── RISK FLAGS ── #}
 {% if high_flags %}
 <div class="da-risk-bar">

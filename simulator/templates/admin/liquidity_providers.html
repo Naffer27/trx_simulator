@@ -4,6 +4,7 @@
 {% if perms.simulator.view_liquidityinstrumentrule %}
 {% url 'admin:simulator_fix_rehearsal' as lab %}
 {% url 'admin:simulator_hybrid_demo' as hybrid %}
+{% if perms.simulator.view_hedgedesk %}<li><a href="{% url 'admin:simulator_hedge_demo' %}">Cobertura automática · DEMO</a></li>{% endif %}
 {% if hybrid %}<li><a href="{{ hybrid }}">Libro A e híbrido · DEMO</a></li>{% endif %}
 {% if lab %}<li><a href="{{ lab }}">Simular FIX 4.4</a></li>{% endif %}
 {% endif %}

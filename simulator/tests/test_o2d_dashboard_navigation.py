@@ -120,6 +120,10 @@ class ShadowExposureControlCenterVisibilityTests(TestCase):
         client = Client()
         client.force_login(staff)
 
+        from django.contrib.auth.models import Permission
+        self.assertEqual(client.get(reverse("admin:brokerrevsnap_control")).status_code, 403)
+        staff.user_permissions.add(Permission.objects.get(
+            content_type__app_label="simulator", codename="view_brokerledger"))
         resp = client.get(reverse("admin:brokerrevsnap_control"))
 
         self.assertEqual(resp.status_code, 200)

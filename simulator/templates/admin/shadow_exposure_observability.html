@@ -75,9 +75,9 @@
   <div>
     <div class="da-title">🧪 Shadow Exposure Observability</div>
     <div class="da-sub">
-      Generado {{ comparison.generated_at|date:"Y-m-d H:i:s"|default:"—" }} ·
+      {{ applied_filters.account_type }} · {% if not calc_failed %}Generado {{ comparison.generated_at|date:"Y-m-d H:i:s"|default:"—" }} ·
       {{ comparison.total_position_count }} posición(es) totales ·
-      {{ comparison.excluded_position_count }} excluida(s) del shadow
+      {{ comparison.excluded_position_count }} excluida(s) del shadow{% endif %}
     </div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -107,7 +107,7 @@
 
 {% if calc_failed %}
 <div class="calc-failed-bar">
-  ⚠ El cálculo shadow no pudo completarse — mostrando valores en cero. Revise los logs de
+  ⚠ El cálculo shadow no pudo completarse — importes no disponibles. Revise los logs de
   <code>simulator.admin</code> para más detalle.
 </div>
 {% endif %}
@@ -137,7 +137,7 @@
     <button type="submit" class="da-btn da-btn-gold">Filtrar</button>
     <a href="{% url 'admin:broker_shadow_exposure' %}" class="da-btn da-btn-ghost">Limpiar</a>
   </div>
-</form>
+</form>{% if not calc_failed %}
 
 <div class="da-metrics">
 
@@ -173,4 +173,5 @@
 
 </div>
 
+{% endif %}
 {% endblock %}

@@ -2016,6 +2016,8 @@ class BrokerSnapshot(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
+    risk_scope = models.CharField(max_length=12, default="legacy", db_default="legacy", editable=False)
+
     # Global exposure
     total_accounts           = models.PositiveIntegerField(default=0)
     total_open_positions     = models.PositiveIntegerField(default=0)
@@ -2088,7 +2090,7 @@ class TraderClassExposure(models.Model):
     unrealized_pnl   = models.DecimalField(max_digits=18, decimal_places=2, default=0)
 
     class Meta:
-        unique_together = [("snapshot", "trader_class")]
+        unique_together = [("snapshot", "trader_class", "routing_profile")]
         ordering = ["trader_class"]
 
     def __str__(self):
@@ -5360,3 +5362,31 @@ class HybridTrial(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class HedgeDesk(models.Model):
+    """One lock and one durable portfolio per simulated desk. No account or money links."""
+    key = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    revision = models.PositiveBigIntegerField(default=0)
+    paused = models.BooleanField(default=True)
+    capacity = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    rules = models.JSONField(default=dict)
+    inventory = models.JSONField(default=dict)
+    report = models.JSONField(default=dict)
+    last_check = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(key=1, capacity__gte=0),
+                                              name="hedge_single_demo_desk")]
+
+
+class HedgeEvent(models.Model):
+    """Append-only settings changes and simulated order reports, in chronological order."""
+    created = models.DateTimeField(auto_now_add=True)
+    revision = models.PositiveBigIntegerField()
+    actor_id = models.PositiveBigIntegerField(null=True)
+    action = models.CharField(max_length=24)
+    detail = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ("-id",)
