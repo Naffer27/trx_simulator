@@ -5390,3 +5390,35 @@ class HedgeEvent(models.Model):
 
     class Meta:
         ordering = ("-id",)
+
+
+class DemoExposureLimit(models.Model):
+    """The newest revision for a (scope, target) wins, including explicit resets."""
+    SCOPE = (("account", "Cuenta"), ("client", "Cliente"), ("symbol", "Instrumento"), ("ib", "Afiliado y red"))
+    MODE = (("observe", "Observar"), ("block", "Bloquear excesos"), ("off", "Desactivado"))
+    scope = models.CharField(max_length=12, choices=SCOPE)
+    target = models.CharField(max_length=32)
+    mode = models.CharField(max_length=8, choices=MODE)
+    lots = models.DecimalField(max_digits=16, decimal_places=6, null=True, blank=True)
+    usd = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    warning_pct = models.PositiveSmallIntegerField(default=80)
+    prior_usd = models.DecimalField(max_digits=12, decimal_places=2, null=True)
+    reason = models.CharField(max_length=240)
+    actor_id = models.PositiveBigIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-id",)
+        verbose_name = "límite de exposición DEMO"
+        verbose_name_plural = "límites de exposición DEMO"
+        indexes = [models.Index(fields=["scope", "target", "-id"], name="demo_cap_latest")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(scope__in=("account", "client", "symbol", "ib"),
+                warning_pct__range=(1, 100)), name="demo_cap_scope"),
+            models.CheckConstraint(condition=(
+                models.Q(mode="off", lots__isnull=True, usd__isnull=True) |
+                (models.Q(mode__in=("observe", "block")) &
+                 (models.Q(lots__isnull=False) | models.Q(usd__isnull=False)) &
+                 (models.Q(lots__isnull=True) | models.Q(lots__gt=0)) &
+                 (models.Q(usd__isnull=True) | models.Q(usd__gt=0)))), name="demo_cap_positive"),
+        ]

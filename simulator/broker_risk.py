@@ -78,6 +78,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from . import broker_exposure as _exposure
@@ -149,6 +150,7 @@ class RiskCheckResult:
     current_value: "Decimal | int | None" = None
     requested_value: "Decimal | int | None" = None
     limit_value: "Decimal | int | None" = None
+    revision_id: "int | None" = None
 
 
 @dataclass
@@ -650,6 +652,15 @@ def validate_new_order(
     checks += validate_account_limit(account_id, qty_d, risk_scope=risk_scope)
     checks += validate_total_limit(side, qty_d, book, price=price, contract_size=contract_size)
     checks += validate_position_limit(qty_d, book)
+    if account_type == "DEMO":
+        from .exposure_limits import evaluate
+        try:
+            checks += evaluate(book, account_id, symbol, qty_d, price, contract_size)
+        except (ValueError, ArithmeticError, ValidationError):
+            log.exception("Unable to verify the published DEMO limits")
+            checks.append(_check("DEMO_LIMIT_UNAVAILABLE", STATUS_FAIL,
+                                 "No fue posible comprobar los límites DEMO. Contacta a la mesa."))
+
 
     # Correction 2 — fail-closed pricing. Whenever the notional checks
     # above couldn't be trusted, the OVERALL decision's reason_code is the

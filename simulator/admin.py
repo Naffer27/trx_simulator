@@ -117,6 +117,11 @@ class TradeInline(admin.TabularInline):
 
 
 class RiskRuleInline(admin.StackedInline):
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.account_type == "DEMO":
+            return ("max_exposure_usd",)
+        return super().get_readonly_fields(request, obj)
+
     model = RiskRule
     extra = 0
     can_delete = False
@@ -1396,6 +1401,41 @@ class LedgerEntryAdmin(admin.ModelAdmin):
 
 @admin.register(RiskRule)
 class RiskRuleAdmin(admin.ModelAdmin):
+    change_list_template = "admin/exposure_limit_link.html"
+
+    def get_urls(self):
+        from .exposure_admin import desk
+        return [path("limites-demo/", self.admin_site.admin_view(
+            lambda request: desk(self, request)), name="simulator_exposure_demo")] + super().get_urls()
+
+    @admin.display(description="Límite de exposición DEMO")
+    def demo_cap(self, obj):
+        return format_html('<a href="{}?account={}">Simular y publicar límite de cuenta</a>',
+                           reverse("admin:simulator_exposure_demo"), obj.account_id)
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.account.account_type == "DEMO":
+            return (*self.readonly_fields, "max_exposure_usd", "account", "demo_cap")
+        return super().get_readonly_fields(request, obj)
+
+    def get_fieldsets(self, request, obj=None):
+        fields = super().get_fieldsets(request, obj)
+        if obj and obj.account.account_type == "DEMO":
+            return (*fields, ("Exposición DEMO", {"fields": ("demo_cap",),
+                "description": "Max Exposure es una referencia hasta publicar el límite desde la mesa."}))
+        return fields
+
+    def has_delete_permission(self, request, obj=None):
+        if obj and obj.account.account_type == "DEMO":
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        if queryset.filter(account__account_type="DEMO").exists():
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        return super().delete_queryset(request, queryset)
+
     list_display = (
         "id", "account_link", "max_daily_loss_pct", "max_drawdown_pct",
         "max_lot_size", "max_open_positions", "max_exposure_usd",

@@ -394,7 +394,7 @@
       <div class="kv"><span class="kv-k">Max Total Drawdown</span><span class="kv-v warn">{{ risk_rule.max_drawdown_pct|floatformat:2 }}%</span></div>
       <div class="kv"><span class="kv-k">Max Lot Size</span><span class="kv-v">{{ risk_rule.max_lot_size|floatformat:2 }} lots</span></div>
       <div class="kv"><span class="kv-k">Max Open Positions</span><span class="kv-v">{{ risk_rule.max_open_positions }}</span></div>
-      <div class="kv"><span class="kv-k">Max Exposure</span><span class="kv-v">${{ risk_rule.max_exposure_usd|floatformat:2 }}</span></div>
+      <div class="kv"><span class="kv-k">Max Exposure{% if risk_rule.account.account_type == "DEMO" %} · ver vigencia en Límites DEMO{% endif %}</span><span class="kv-v">${{ risk_rule.max_exposure_usd|floatformat:2 }}</span></div>
       <div class="kv"><span class="kv-k">Min Trades (consistency)</span><span class="kv-v">{{ risk_rule.consistency_min_trades }}</span></div>
       {% else %}
       <p style="color:var(--muted);font-size:.75rem;font-style:italic">Sin risk rule — se creará al abrir la primera orden.</p>

@@ -1,0 +1,5 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+<li><a href="{% url 'admin:simulator_exposure_demo' %}">Límites de exposición · DEMO</a></li>
+{{ block.super }}
+{% endblock %}

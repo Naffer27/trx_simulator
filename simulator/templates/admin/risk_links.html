@@ -4,3 +4,7 @@
   <a href="{{ exposure_url }}?scope=challenge" class="{{ link_class }}">Exposure · Desafío →</a>
   <a href="{{ exposure_url }}?scope=funded" class="{{ link_class }}">Exposure · Fondeada →</a>
 {% endif %}
+
+{% if account_scope == 'demo' and perms.simulator.view_riskrule %}
+  <a href="{% url 'admin:simulator_exposure_demo' %}" class="{{ link_class }}">Límites DEMO →</a>
+{% endif %}

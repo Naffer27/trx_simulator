@@ -917,6 +917,9 @@ def _trigger_pending_order_core(pending_order_id: int, execution_price: float, *
             price=execution_price, contract_size=_spec.contract_size,
             account_type=account.account_type,
         )
+        if account.account_type == "DEMO":
+            from .exposure_limits import record
+            record(_risk02, po.account_id, symbol, "pending")
         if not _risk02.allowed:
             return _reject(_risk02.reason_code, _risk02.reason_message)
 
@@ -5524,6 +5527,9 @@ class TradingConsumer(AsyncWebsocketConsumer):
                 # broker_risk.py::_risk_scope_for_account_type().
                 account_type=account.account_type,
             )
+            if account.account_type == "DEMO":
+                from .exposure_limits import record
+                record(_risk02, self._db_account_id, symbol, "market")
             if not _risk02.allowed:
                 log.info(
                     "[db_open] REJECTED account=%s symbol=%s side=%s qty=%s code=%s (RISK-02)",
