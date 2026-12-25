@@ -291,6 +291,10 @@ class HistoricalSnapshotTests(TestCase):
         account = make_account(account_type="STANDARD", user=trader, balance=Decimal("10000"))
 
         t0 = timezone.now() - timezone.timedelta(days=2)
+        # This fixture represents an existing referral before both executions.
+        ReferralAttribution.objects.filter(referred_user=trader).update(
+            attributed_at=t0 - timezone.timedelta(minutes=1),
+        )
         old_rule = _make_rule(fixed_amount=Decimal("2.00"), effective_from=t0)
 
         old_event = _make_lot_event(account, qty="3.00", created_at=t0)

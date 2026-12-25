@@ -1,4 +1,5 @@
 # simulator/admin.py
+from .ib_network_controls import IBPaymentBlocked
 from . import crypto_runtime as crypto_terms
 from .deposit_admin_overview import UnifiedDepositAdminMixin
 from decimal import Decimal
@@ -3510,6 +3511,8 @@ class TreasuryOperationRequestAdmin(admin.ModelAdmin):
             review_notes = request.POST.get("review_notes", "")
             try:
                 approve_treasury_request(instance, request=request, review_notes=review_notes)
+            except IBPaymentBlocked as exc:
+                messages.warning(request, exc.messages[0])
             except TreasuryRequestNotPending:
                 messages.warning(
                     request,
@@ -3676,6 +3679,8 @@ class TreasuryOperationRequestAdmin(admin.ModelAdmin):
                 executed = execute_treasury_request(
                     instance, request=request, execution_notes=execution_notes,
                 )
+            except IBPaymentBlocked as exc:
+                messages.warning(request, exc.messages[0])
             except TreasuryRequestNotApproved:
                 messages.warning(
                     request,

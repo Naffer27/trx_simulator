@@ -7,8 +7,31 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from .crm_metrics import confirmed_deposit_sources
-from .models import LotExecutionEvent, ReferralAttribution, TradingAccount
+from .models import IBCommissionRule, LotExecutionEvent, ReferralAttribution, TradingAccount
 from .onboarding import customers_at
+
+
+def commission_rate_label(ob):
+    """Use the beneficiary's frozen rate, including historical fixed plans."""
+    if ob.rule_type == IBCommissionRule.RULE_SUB_IB_PER_LOT:
+        data = ob.metadata or {}
+        level = data.get('level')
+        prefix = f"#{level} · " if level else ""
+        if ob.applied_percentage_rate is not None:
+            pct = f"{ob.applied_percentage_rate:.3f}".rstrip("0").rstrip(".")
+            basis = f" × ${ob.basis_amount:.2f}" if ob.basis_amount is not None else ""
+            return f"{prefix}{pct}%{basis}"
+        rate = data.get('base_rate')
+        if rate is None:
+            rate = ob.applied_fixed_rate
+        if rate is None:
+            return None
+        divisor = data.get('divisor', '1')
+        reduction = f" ÷ {divisor}" if str(divisor) != '1' else ""
+        return f"{prefix}${rate}/lot{reduction}"
+    if ob.applied_fixed_rate is not None:
+        return f"${ob.applied_fixed_rate}/lot"
+    return f"{ob.applied_percentage_rate}%" if ob.applied_percentage_rate is not None else None
 
 
 def direct_clients(referral, now=None):

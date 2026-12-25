@@ -4702,6 +4702,7 @@ def associates_view(request):
     paginator = Paginator(history_qs, _IB_PORTAL_HISTORY_PAGE_SIZE)
     history_page = paginator.get_page(request.GET.get("page", 1))
 
+    from .ib_reporting import commission_rate_label
     history_rows = [
         {
             "obligation": ob,
@@ -4713,10 +4714,7 @@ def associates_view(request):
             # from the source LotExecutionEvent.qty — never divided/
             # derived here). None for non-PER_LOT rows -> template shows "—".
             "lots": ob.basis_quantity,
-            "rate_label": (
-                f"${ob.applied_fixed_rate}/lot" if ob.applied_fixed_rate is not None
-                else (f"{ob.applied_percentage_rate}%" if ob.applied_percentage_rate is not None else None)
-            ),
+            "rate_label": commission_rate_label(ob),
             "status_label": ib_obligation_status_label(ob),
         }
         for ob in history_page.object_list

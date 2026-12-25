@@ -398,7 +398,11 @@ class BeatScheduleTests(SimpleTestCase):
         # IB-TREASURY-RECONCILIATION-06B's 2 new entries
         # ("reconcile-ib-treasury-settlement-5m",
         # "reconcile-ib-commission-adjustments-5m") = 19.
-        self.assertEqual(len(schedule), 19)
+        # Luma confirmations run alongside the 19 previously covered jobs.
+        luma = schedule["luma-deposit-confirmations"]
+        self.assertEqual(luma["task"], "simulator.send_pending_deposit_confirmations")
+        self.assertEqual(luma["schedule"], 60.0)
+        self.assertEqual(len(schedule), 20)
 
     def test_no_other_task_names_were_renamed_or_removed(self):
         from django.conf import settings

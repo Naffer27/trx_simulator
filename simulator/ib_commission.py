@@ -50,9 +50,10 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from .ib_network_controls import client_attribution
 from .models import (
     BrokerLedger, ChallengeEnrollment, Deposit, IBCommissionObligation,
-    IBCommissionRule, LotExecutionEvent, Referral, ReferralAttribution, TradingAccount,
+    IBCommissionRule, LotExecutionEvent, Referral, TradingAccount,
 )
 
 logger = logging.getLogger("simulator.ib_commission")
@@ -176,11 +177,8 @@ def generate_per_lot_obligation(lot_execution_event: LotExecutionEvent):
     if user is None:
         return None
 
-    try:
-        attribution = ReferralAttribution.objects.select_related("referral").get(
-            referred_user=user,
-        )
-    except ReferralAttribution.DoesNotExist:
+    attribution = client_attribution(user.pk, lot_execution_event.created_at)
+    if attribution is None:
         return None
 
     referral = attribution.referral
@@ -275,11 +273,8 @@ def generate_challenge_percent_obligation(enrollment: ChallengeEnrollment):
     if user is None:
         return None
 
-    try:
-        attribution = ReferralAttribution.objects.select_related("referral").get(
-            referred_user=user,
-        )
-    except ReferralAttribution.DoesNotExist:
+    attribution = client_attribution(user.pk, enrollment.enrolled_at)
+    if attribution is None:
         return None
 
     referral = attribution.referral
@@ -368,11 +363,8 @@ def generate_deposit_percent_obligation(deposit: Deposit):
     if user is None:
         return None
 
-    try:
-        attribution = ReferralAttribution.objects.select_related("referral").get(
-            referred_user=user,
-        )
-    except ReferralAttribution.DoesNotExist:
+    attribution = client_attribution(user.pk, deposit.credited_at or deposit.created_at)
+    if attribution is None:
         return None
 
     referral = attribution.referral
@@ -487,11 +479,8 @@ def generate_trading_commission_revenue_share_obligation(broker_ledger: BrokerLe
     if user is None:
         return None
 
-    try:
-        attribution = ReferralAttribution.objects.select_related("referral").get(
-            referred_user=user,
-        )
-    except ReferralAttribution.DoesNotExist:
+    attribution = client_attribution(user.pk, broker_ledger.created_at)
+    if attribution is None:
         return None
 
     referral = attribution.referral
@@ -630,11 +619,8 @@ def generate_spread_revenue_share_obligation(broker_ledger: BrokerLedger):
     if user is None:
         return None
 
-    try:
-        attribution = ReferralAttribution.objects.select_related("referral").get(
-            referred_user=user,
-        )
-    except ReferralAttribution.DoesNotExist:
+    attribution = client_attribution(user.pk, broker_ledger.created_at)
+    if attribution is None:
         return None
 
     referral = attribution.referral

@@ -1,16 +1,19 @@
 """Multilevel commissions. Exact arithmetic, immutable links, existing Treasury settlement."""
 from decimal import Decimal
+from django.core.cache import cache
 from fractions import Fraction
 import logging
 import time
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from .models import (Referral, ReferralAttribution, IBCommissionRule, IBCommissionObligation,
                      IBNetworkLink, IBNetworkExecution, IBNetworkCarry, IBNetworkAccrual,
                      LotExecutionEvent, TradingAccount, IBNetworkPercentagePlan)
 from .ib_commission import generate_per_lot_obligation, resolve_applicable_rule
+
+from .ib_network_controls import IBPaymentBlocked, client_attribution, require_direct
 
 logger = logging.getLogger(__name__)
 
@@ -67,33 +70,44 @@ def _fraction(value):
 
 
 def process_execution(event):
+    return _process_execution(event)[0]
+
+
+def _process_execution(event):
+    """Return a receipt and the outcome of this attempt while holding the lock."""
+
     with transaction.atomic():
         _lock_network()
         done = IBNetworkExecution.objects.filter(event=event).first()
         if done:
-            return done
+            return done, "duplicate", 0
         # Lock beneficiaries in ascending PK order, matching risk/settlement locks.
-        attr = ReferralAttribution.objects.select_related('referral').filter(referred_user_id=event.account.user_id).first()
+        attr = client_attribution(event.account.user_id, event.created_at)
         chain = ancestors(attr.referral, event.created_at) if attr else []
         beneficiaries = [attr.referral] + chain if attr else []
         refs = {r.pk: r for r in Referral.objects.select_for_update().filter(pk__in=[r.pk for r in beneficiaries]).order_by('pk')}
         done = IBNetworkExecution.objects.create(event=event)
         if event.account.account_type not in TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES or not attr:
-            return done
+            return done, "excluded", 0
         if refs[attr.referral_id].risk_status != Referral.RISK_ACTIVE:
-            return done
+            return done, "excluded", 0
         # Surface ambiguous rules as retryable rather than permanently skipping.
         resolve_applicable_rule(attr.referral, IBCommissionRule.RULE_PER_LOT, event.created_at)
         direct = generate_per_lot_obligation(event)
         if not direct:
-            return done
+            return done, "excluded", 0
         from .ib_percentage import resolve_percentage_plan
         plan = resolve_percentage_plan(attr.referral, event.created_at)
+        budget_rule = None
+        if plan is None:
+            budget_rule = resolve_applicable_rule(attr.referral, IBCommissionRule.RULE_SUB_IB_BUDGET, event.created_at)
+            if not budget_rule or budget_rule.fixed_amount is None:
+                return done, "excluded", 0
+        direct = IBCommissionObligation.objects.select_for_update().get(pk=direct.pk)
+        require_direct(direct)
+        generated = 0
+        accrued = 0
         if plan is not None:
-            if direct.is_held or direct.status in (
-                IBCommissionObligation.ST_CANCELLED, IBCommissionObligation.ST_REVERSED,
-            ):
-                raise ValidationError('La comisión directa requiere revisión antes de calcular superiores.')
             # Percentages use the direct obligation's frozen monetary amount,
             # including its original rounding and any earlier rate version.
             for level, ancestor in enumerate(chain[:5], start=1):
@@ -103,7 +117,8 @@ def process_execution(event):
                 amount = _fraction(direct.calculated_amount) * _fraction(percentage) / 100
                 if amount <= 0:
                     continue
-                _record_accrual(done, attr, ancestor, direct.rule, level, amount, event,
+                accrued += 1
+                generated += _record_accrual(done, attr, ancestor, direct.rule, level, amount, event,
                     plan=plan, basis_amount=direct.calculated_amount,
                     applied_fixed_rate=direct.applied_fixed_rate,
                     applied_percentage_rate=percentage,
@@ -115,9 +130,6 @@ def process_execution(event):
         else:
             # Historical events and scopes without an activated percentage
             # program retain the exact legacy budget/divisor calculation.
-            budget_rule = resolve_applicable_rule(attr.referral, IBCommissionRule.RULE_SUB_IB_BUDGET, event.created_at)
-            if not budget_rule or budget_rule.fixed_amount is None:
-                return done
             remaining = _fraction(budget_rule.fixed_amount) * _fraction(event.qty)
             for level, ancestor in enumerate(chain, start=1):
                 if refs[ancestor.pk].risk_status != Referral.RISK_ACTIVE:
@@ -129,11 +141,12 @@ def process_execution(event):
                 if amount <= 0:
                     continue
                 remaining -= amount
-                _record_accrual(done, attr, ancestor, rule, level, amount, event,
+                accrued += 1
+                generated += _record_accrual(done, attr, ancestor, rule, level, amount, event,
                     metadata={'budget_rule_id': budget_rule.pk,
                               'base_rate': str(rule.fixed_amount),
                               'divisor': str(2 ** (level - 1))})
-        return done
+        return done, ("accrued" if accrued else "excluded"), generated
 
 
 def _record_accrual(done, attr, ancestor, rule, level, amount, event, *,
@@ -161,29 +174,56 @@ def _record_accrual(done, attr, ancestor, rule, level, amount, event, *,
         carry_after=str(after), obligation=obligation)
     carry.remainder = str(after)
     carry.save(update_fields=['remainder'])
+    return int(obligation is not None)
 
 
 def sweep_network(batch_size=500):
-    # Durable receipts replace a moving lookback: a long outage or >500 events
-    # cannot silently discard commissions. Activation has no retroactive payouts.
+    """Prefer eligible events. Receipts are authoritative; the cursor only rotates retries."""
+    result = dict(scanned=0, generated=0, accrued=0, excluded=0, duplicate=0, waiting=0, failed=0)
     first = IBCommissionRule.objects.filter(rule_type=IBCommissionRule.RULE_SUB_IB_BUDGET).order_by('effective_from').first()
     plan = IBNetworkPercentagePlan.objects.order_by('effective_from').first()
     starts = [row.effective_from for row in (first, plan) if row is not None]
-    if not starts:
-        return {'scanned': 0, 'generated': 0, 'failed': 0}
-    events = LotExecutionEvent.objects.filter(created_at__gte=min(starts)).annotate(
-        done=Exists(IBNetworkExecution.objects.filter(event_id=OuterRef('pk')))
-    ).filter(done=False).select_related('account').order_by('pk')[:batch_size]
-    result = {'scanned': 0, 'generated': 0, 'failed': 0}
+    if not starts or batch_size <= 0:
+        return result
+    blocked = IBCommissionObligation.objects.filter(
+        source_event_type='per_lot_execution', source_event_id=OuterRef('pk'),
+        rule_type=IBCommissionRule.RULE_PER_LOT,
+    ).filter(Q(is_held=True) | Q(status__in=(
+        IBCommissionObligation.ST_CANCELLED, IBCommissionObligation.ST_REVERSED,
+    )))
+    pending = LotExecutionEvent.objects.filter(created_at__gte=min(starts)).filter(
+        ~Exists(IBNetworkExecution.objects.filter(event_id=OuterRef('pk')))
+    )
+    # Holds are reviewed on every pass, without taking a slot or writing a receipt.
+    result['waiting'] = pending.filter(Exists(blocked)).count()
+    ready = pending.filter(~Exists(blocked)).select_related('account').order_by('pk')
+    key = 'ib:network:sweep:after:v1'
+    try:
+        after = cache.get(key, 0)
+    except Exception:
+        logger.warning('IB network retry cursor unavailable')
+        after = 0
+    events = list(ready.filter(pk__gt=after)[:batch_size])
+    if after and len(events) < batch_size:
+        events.extend(ready.filter(pk__lte=after)[:batch_size - len(events)])
     deadline = time.monotonic() + 8
     for event in events:
         if time.monotonic() >= deadline:
-            break  # leave durable backlog for the next scheduled run
+            break
+        after = event.pk
         result['scanned'] += 1
         try:
-            process_execution(event)
-            result['generated'] += 1
+            _, outcome, created = _process_execution(event)
+            result[outcome] += 1
+            result['generated'] += created  # new, payable network obligations only
+        except IBPaymentBlocked:
+            result['waiting'] += 1
         except Exception:
             logger.exception('IB network failed event=%s; retained for retry', event.pk)
             result['failed'] += 1
+    if result['scanned']:
+        try:
+            cache.set(key, after, timeout=3600)
+        except Exception:
+            logger.warning('IB network retry cursor could not be saved')
     return result

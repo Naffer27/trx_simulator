@@ -82,6 +82,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .forms import TreasuryOperationRequestForm
+from .ib_network_controls import require_network_sources
 from .models import IBCommissionObligation, Referral, TreasuryOperationRequest
 from .treasury_requests import (
     TREASURY_REVIEW_PERMISSION, TREASURY_SUBMIT_PERMISSION, submit_treasury_request,
@@ -215,6 +216,7 @@ def approve_obligation(obligation, *, request):
                 f"IBCommissionObligation #{locked.pk} is held — cannot approve."
             )
 
+        require_network_sources(locked)
         _validate_amount(locked)
 
         locked.status = IBCommissionObligation.ST_APPROVED
@@ -329,6 +331,7 @@ def link_treasury_request(obligation, *, request):
                 f"IBCommissionObligation #{locked.pk} is held — cannot link to Treasury."
             )
 
+        require_network_sources(locked)
         _validate_amount(locked)
 
         wallet, _created = get_or_create_wallet(locked.referral.user)

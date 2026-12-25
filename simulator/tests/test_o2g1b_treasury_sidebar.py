@@ -29,6 +29,7 @@ class TreasurySidebarSectionTests(TestCase):
     def _get_app_list(self):
         request = RequestFactory().get(reverse("admin:index"))
         request.user = self.superuser
+        request.session = self.client.session
         return admin.site.get_app_list(request)
 
     def test_treasuryoperationrequest_is_grouped_under_treasury(self):

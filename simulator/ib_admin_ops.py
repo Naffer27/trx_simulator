@@ -105,6 +105,7 @@ from .ib_risk_holds import (
     ObligationAlreadyHeld, ObligationNotHeld, ReferralAlreadyFrozen, ReferralNotFrozen,
     freeze_referral, hold_obligation, release_obligation, unfreeze_referral,
 )
+from .ib_network_controls import IBPaymentBlocked
 from .ib_treasury_settlement import (
     ObligationHeld, ObligationInvalidAmount, ObligationNotApproved, ObligationNotPending,
     ReferralNotActive, approve_obligation, link_treasury_request,
@@ -975,6 +976,9 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
                     f"This obligation is no longer PENDING (current status: {instance.status}) — nothing to approve.",
                 )
                 return redirect(detail_url)
+            except IBPaymentBlocked as exc:
+                messages.warning(request, exc.messages[0])
+                return redirect(detail_url)
             except ObligationInvalidAmount as exc:
                 messages.error(request, f"Cannot approve — invalid amount: {exc}")
                 return redirect(detail_url)
@@ -1028,6 +1032,9 @@ class IBCommissionObligationAdmin(admin.ModelAdmin):
                     request,
                     f"This obligation is not APPROVED (current status: {instance.status}) — cannot link to Treasury.",
                 )
+                return redirect(detail_url)
+            except IBPaymentBlocked as exc:
+                messages.warning(request, exc.messages[0])
                 return redirect(detail_url)
             except ObligationInvalidAmount as exc:
                 messages.error(request, f"Cannot link — invalid amount: {exc}")

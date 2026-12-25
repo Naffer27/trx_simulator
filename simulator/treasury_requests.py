@@ -66,6 +66,7 @@ from django.utils import timezone
 
 from . import audit
 from . import broker_audit
+from .ib_network_controls import require_treasury_eligibility
 from .models import TreasuryOperationRequest, WalletTransaction
 
 log = logging.getLogger("simulator.treasury_requests")
@@ -299,6 +300,7 @@ def approve_treasury_request(instance, *, request, review_notes=""):
                 f"User #{request.user.pk} cannot review their own treasury request #{locked.pk}."
             )
 
+        require_treasury_eligibility(locked)
         previous_status = locked.status
         locked.status = TreasuryOperationRequest.ST_APPROVED
         locked.approved_by = request.user
@@ -724,6 +726,7 @@ def execute_treasury_request(instance, *, request, execution_notes=""):
                 "they themselves requested or approved."
             )
 
+        require_treasury_eligibility(locked)
         locked.status = TreasuryOperationRequest.ST_EXECUTING
         locked.executed_by = request.user
         locked.wallet_transaction = None
@@ -793,6 +796,7 @@ def execute_treasury_request(instance, *, request, execution_notes=""):
                     "to move money a second time."
                 )
 
+            require_treasury_eligibility(locked)
             direction, tx_type = _EXECUTION_MAPPING[locked.operation_type]
             op_function = credit_wallet if direction == "credit" else debit_wallet
             note = (

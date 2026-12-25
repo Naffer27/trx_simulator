@@ -37,8 +37,11 @@
 </div>
 
 <div class="tr-section" style="font-size:.78rem;color:#c8ccd8;">
-  Holding this obligation blocks approval and Treasury linking (IB-RISK-HOLDS-07B). It does not
-  affect an already-linked Treasury request, reconciliation, or adjustment/reversal eligibility.
+  Esta retención bloquea la aprobación y el pago pendiente, incluso si ya existe una solicitud en Tesorería.
+  {% if instance.rule_type == "PER_LOT" %}
+  También bloquea los pagos de la red que dependan de esta operación, incluidas sus fracciones.
+  {% endif %}
+  Los importes ya acreditados se conservan. La conciliación y las revisiones siguen disponibles.
 </div>
 
 <form method="post">
