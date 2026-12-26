@@ -16,6 +16,7 @@ state.
 """
 from decimal import Decimal
 
+from django.conf import settings
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.db import connection
@@ -141,11 +142,13 @@ class HomeViewZeroDataStateTests(TestCase):
         self.assertEqual(list(r.context["top_instruments"]), [])
 
     def test_empty_equity_curve(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
         r = self.client.get(reverse("simulator:home"))
         self.assertEqual(r.context["equity_curve"], [])
         self.assertContains(r, "No data yet for this period")
 
     def test_no_challenge_progress_for_retail_account(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
         r = self.client.get(reverse("simulator:home"))
         self.assertIsNone(r.context["challenge_progress"])
         self.assertContains(r, "Trading Activity")
@@ -197,10 +200,12 @@ class HomeViewRealDataTests(TestCase):
         self.assertEqual(r.context["open_positions_count"], 2)
 
     def test_deposits_correct(self):
-        Deposit.objects.create(
+        from .test_closing_lab import post
+        dep = Deposit.objects.create(
             user=self.user, amount_usd=Decimal("500.00"), crypto_currency="BTC",
             status=Deposit.STATUS_FINISHED, credited=True, credited_at=timezone.now(),
         )
+        post(dep)
         # Not credited — must NOT be counted.
         Deposit.objects.create(
             user=self.user, amount_usd=Decimal("999.00"), crypto_currency="BTC",
@@ -210,10 +215,12 @@ class HomeViewRealDataTests(TestCase):
         self.assertEqual(r.context["total_deposited"], Decimal("500.00"))
 
     def test_withdrawals_correct(self):
-        WithdrawalRequest.objects.create(
+        from .test_closing_lab import paid
+        wr = WithdrawalRequest.objects.create(
             user=self.user, amount_usd=Decimal("200.00"), crypto_currency="BTC",
             wallet_address="addr1", status=WithdrawalRequest.STATUS_COMPLETED,
         )
+        paid(wr)
         # Still pending — must NOT be counted as withdrawn.
         WithdrawalRequest.objects.create(
             user=self.user, amount_usd=Decimal("77.00"), crypto_currency="BTC",
@@ -319,6 +326,7 @@ class HomeViewChallengeProgressTests(TestCase):
     shows fabricated challenge data."""
 
     def test_challenge_account_with_target_shows_challenge_progress(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
         user = make_user()
         account = make_account(user, account_type="CHALLENGE", tier="10K", balance=Decimal("10500"))
         account.profit_target = Decimal("1000")
@@ -392,6 +400,7 @@ class HomeViewNavigationAndChromeTests(TestCase):
         self.assertContains(r, reverse("simulator:associates"))
 
     def test_chart_container_renders_with_data(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
         now = timezone.now()
         for i in range(3):
             AccountEquitySnapshot.objects.create(
@@ -405,6 +414,7 @@ class HomeViewNavigationAndChromeTests(TestCase):
         self.assertNotContains(r, "No data yet for this period")
 
     def test_chart_empty_state_renders_safely_with_no_snapshots(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
         r = self.client.get(reverse("simulator:home"))
         self.assertContains(r, "No data yet for this period")
         self.assertNotContains(r, 'id="perfOverviewChart"')

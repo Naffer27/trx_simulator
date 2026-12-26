@@ -160,10 +160,8 @@ def reconcile_deposits_task(self, hours_back: int = 24) -> dict:
     from .models import Deposit
 
     cutoff = timezone.now() - timedelta(hours=hours_back)
-    pending = Deposit.objects.filter(
-        created_at__lte=cutoff,
-        credited=False,
-    ).values("id", "amount_usd", "created_at")
+    from .reconciliation import pending_deposits
+    pending = pending_deposits().filter(created_at__lte=cutoff).values("id")
 
     ids = [d["id"] for d in pending]
     if ids:
@@ -196,10 +194,8 @@ def reconcile_withdrawals_task(self, hours_back: int = 48) -> dict:
     from .models import WithdrawalRequest
 
     cutoff = timezone.now() - timedelta(hours=hours_back)
-    stuck = WithdrawalRequest.objects.filter(
-        created_at__lte=cutoff,
-        status__in=["pending", "processing"],
-    ).values("id", "amount_usd", "status", "created_at")
+    from .reconciliation import aging_withdrawals
+    stuck = aging_withdrawals(cutoff).values("id")
 
     ids = [w["id"] for w in stuck]
     if ids:

@@ -48,7 +48,7 @@ class Informes(TestCase):
 
     @override_settings(LUMA_PAYMENTS_ENABLED=True)
     def test_deposit_sources(self):
-        dep = self.credit(crm.legacy, amount="30", confirmed_amount_usd=M("27"))
+        dep = self.credit(crm.legacy, amount="30", confirmed_amount_usd=M("27"), linked=False)
         from simulator.luma_payments import settle_receipt
         from simulator.wallet_ledger import (
             credit_wallet,

@@ -1377,23 +1377,17 @@ class LedgerEntryAdmin(admin.ModelAdmin):
     search_fields = ("account__user__username", "account__user__email", "event_type")
     ordering      = ("-id",)
     date_hierarchy = "created_at"
-    readonly_fields = ("created_at", "balance_after")
-
-    _ALL_READONLY = ("account", "event_type", "amount", "balance_after", "meta", "created_at")
+    readonly_fields = ("account", "event_type", "amount", "balance_after", "meta", "created_at")
+    actions = None
 
     def has_add_permission(self, request):
-        return request.user.is_superuser
+        return False
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return False
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser
-
-    def get_readonly_fields(self, request, obj=None):
-        if not request.user.is_superuser:
-            return self._ALL_READONLY
-        return self.readonly_fields
+        return False
 
 
 # ─────────────────────────────────────────────
@@ -2980,13 +2974,18 @@ class WalletAdmin(admin.ModelAdmin):
         """
         from .wallet_ledger import reconcile_wallet
 
+        from .reconciliation import unmatched_credits
         results = [reconcile_wallet(w.pk) for w in queryset]
+        exceptions = [(w.pk, n) for w in queryset if (n := unmatched_credits(w))]
+        if exceptions:
+            self.message_user(request, "Revisar vínculos de abono por cartera " +
+                              ", ".join(f"#{pk} ({n})" for pk, n in exceptions), level=messages.WARNING)
         clean = [r for r in results if r["ok"]]
         drifted = [r for r in results if not r["ok"]]
 
         if drifted:
             detail = "; ".join(
-                f"wallet #{r['wallet_id']} stored={r['stored']} computed={r['computed']} drift={r['drift']}"
+                f"wallet #{r['wallet_id']} stored={r['stored']} computed={r['computed']} drift={r['drift']} first_mismatch={r['first_mismatch']}"
                 for r in drifted
             )
             self.message_user(
@@ -2994,7 +2993,7 @@ class WalletAdmin(admin.ModelAdmin):
                 f"{len(clean)} wallet(s) consistent — {len(drifted)} with drift: {detail}",
                 level=messages.WARNING,
             )
-        else:
+        elif not exceptions:
             self.message_user(
                 request,
                 f"Verified {len(clean)} wallet(s) — all consistent (drift = 0).",
@@ -7261,3 +7260,5 @@ from . import crypto_lab_admin  # noqa: E402,F401
 from . import deposit_lab_admin  # noqa: E402,F401
 
 from . import custody_lab_admin  # noqa: E402,F401
+
+from . import close_admin  # noqa: F401

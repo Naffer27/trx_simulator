@@ -305,19 +305,9 @@ def broker_pnl_summary(account_scope="real") -> dict:
     )
     unrealized_pnl = _f(aum["total_equity"]) - _f(aum["total_balance"])
 
-    # Deposit / withdrawal totals
-    total_deposited = (
-        Deposit.objects.filter(credited=True)
-        .aggregate(total=Coalesce(Sum("amount_usd"), _ZERO))
-    )["total"]
-    total_withdrawn = (
-        WithdrawalRequest.objects.filter(status=WithdrawalRequest.STATUS_COMPLETED)
-        .aggregate(total=Coalesce(Sum("amount_usd"), _ZERO))
-    )["total"]
-    pending_deposits = (
-        Deposit.objects.filter(credited=False)
-        .aggregate(total=Coalesce(Sum("amount_usd"), _ZERO))
-    )["total"]
+    from .reconciliation import cash_totals, pending_deposits as open_deposits
+    total_deposited, total_withdrawn = cash_totals(end=timezone.now())
+    pending_deposits = open_deposits().aggregate(total=Coalesce(Sum("amount_usd"), _ZERO))["total"]
 
     # BOOK-03 — correctly-signed broker-perspective figures, single source
     # of truth (simulator/broker_pnl.py, reads BrokerLedger.COUNTERPARTY_PNL

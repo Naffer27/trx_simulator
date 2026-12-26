@@ -42,9 +42,13 @@ def luma(user, age=80, amount='25', status='CREDITED', linked=True, transaction=
     return quote
 
 
-def legacy(user, age=100, amount='10', credited=True, **kwargs):
-    return Deposit.objects.create(user=user, amount_usd=amount, crypto_currency='USDT', credited=credited,
+def legacy(user, age=100, amount='10', credited=True, linked=True, **kwargs):
+    dep = Deposit.objects.create(user=user, amount_usd=amount, crypto_currency='USDT', credited=credited,
         credited_at=NOW-timedelta(days=age) if credited else None, **kwargs)
+    if credited and linked:
+        from .test_closing_lab import post
+        post(dep)
+    return dep
 
 
 def activity(user, age, kind='ECN'):
@@ -90,7 +94,7 @@ class CRMReportingTests(TestCase):
 
     def test_same_wallet_credit_is_not_counted_in_both_providers(self):
         user = customer(age=150)
-        dep = legacy(user, amount=25)
+        dep = legacy(user, amount=25, linked=False)
         wallet = Wallet.objects.create(user=user)
         transaction = WalletTransaction.objects.create(wallet=wallet, deposit=dep, tx_type='DEPOSIT', amount=25, balance_after=25)
         luma(user, transaction=transaction)

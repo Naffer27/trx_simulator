@@ -167,7 +167,8 @@ class CapitalFlowsSeparationTests(TestCase):
 
     def test_deposit_never_counted_as_revenue(self):
         user = make_user()
-        make_deposit(user, amount_usd=Decimal("1000.00"), status=Deposit.STATUS_CONFIRMED, credited=True)
+        from .test_closing_lab import post
+        post(make_deposit(user, amount_usd=Decimal("1000.00"), status=Deposit.STATUS_CONFIRMED, credited=True))
         s = broker_economics_summary()
         self.assertEqual(s.gross_broker_economic_result, Decimal("0.00"))
         self.assertEqual(s.capital_flows.deposits_total, Decimal("1000.00"))
@@ -180,10 +181,12 @@ class CapitalFlowsSeparationTests(TestCase):
 
     def test_withdrawal_principal_never_counted_as_revenue(self):
         user = make_user()
-        WithdrawalRequest.objects.create(
+        from .test_closing_lab import paid
+        wr = WithdrawalRequest.objects.create(
             user=user, amount_usd=Decimal("200.00"), crypto_currency="btc",
             wallet_address="addr", status=WithdrawalRequest.STATUS_COMPLETED,
         )
+        paid(wr)
         s = broker_economics_summary()
         self.assertEqual(s.gross_broker_economic_result, Decimal("0.00"))
         self.assertEqual(s.withdrawal_fee_revenue, Decimal("0.00"))

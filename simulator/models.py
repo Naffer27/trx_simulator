@@ -5479,3 +5479,5 @@ from .crypto_lab_models import CryptoRule  # noqa: E402,F401
 from .deposit_lab_models import DepositPolicy, DepositTrial, DepositEvent  # noqa: E402,F401
 
 from .custody_lab_models import CustodyTrial, CustodyPolicy, CustodyEvent  # noqa: E402,F401
+
+from .close_models import ClosingTrial, ClosingEvent

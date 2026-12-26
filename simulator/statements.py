@@ -132,13 +132,8 @@ def customer_deposits(user, wallet):
 
 
 def withdrawals(qs):
-    # One execution per request even if there were retries. Never count a request
-    # date as payment evidence when the completion timestamp is missing.
-    return qs.annotate(
-        paid_on=Max(
-            "payout_attempts__completed_at", filter=Q(payout_attempts__status=PayoutAttempt.STATUS_COMPLETED)
-        )
-    )
+    from .reconciliation import payments
+    return payments(qs)
 
 
 def withdrawal_summary(qs, span):

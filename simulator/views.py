@@ -892,22 +892,9 @@ def home_view(request):
         period = _DASHBOARD_DEFAULT_PERIOD
     period_start = _dashboard_period_start(period, now)
 
-    # ── Financial cards: Total Deposited / Total Withdrawn / Available
-    # funds. Deposits use the same credited=True, challenge_product=None,
-    # credited_at-anchored definition already established by
-    # ib_commission_triggers.sweep_deposit_percent() for "real wallet
-    # deposit" — never recomputed, just the identical filter. Withdrawals
-    # use status=COMPLETED (the only state where funds actually left),
-    # anchored on created_at (request time — WithdrawalRequest has no
-    # dedicated completion timestamp). Wallet available_balance is a
-    # current-state balance, not a period flow — never period-filtered. ──
-    deposit_qs = Deposit.objects.filter(user=request.user, credited=True, challenge_product__isnull=True)
-    withdrawal_qs = WithdrawalRequest.objects.filter(user=request.user, status=WithdrawalRequest.STATUS_COMPLETED)
-    if period_start is not None:
-        deposit_qs = deposit_qs.filter(credited_at__gte=period_start)
-        withdrawal_qs = withdrawal_qs.filter(created_at__gte=period_start)
-    total_deposited = deposit_qs.aggregate(total=Sum('amount_usd'))['total'] or Decimal('0.00')
-    total_withdrawn = withdrawal_qs.aggregate(total=Sum('amount_usd'))['total'] or Decimal('0.00')
+    from .reconciliation import cash_totals
+    total_deposited, total_withdrawn = cash_totals(
+        user_id=request.user.pk, start=period_start, end=now)
     wallet, _ = get_or_create_wallet(request.user)
 
     # ── Performance metrics (Win Rate / Wins / Losses / Avg Win / Avg

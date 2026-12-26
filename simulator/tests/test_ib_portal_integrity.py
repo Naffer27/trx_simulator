@@ -285,7 +285,11 @@ class RevenueTests(TestCase):
         url = reverse('admin:simulator_ibcommissionobligation_changelist') + '?ib_source=review'
         self.client.force_login(self.ref.user)
         self.assertNotEqual(self.client.get(url).status_code, 200)
-        self.client.force_login(_make_reviewer())
+        from .test_staff_2fa_enforcement import _make_totp_device, _set_2fa_verified
+        reviewer = _make_reviewer()
+        _make_totp_device(reviewer)
+        self.client.force_login(reviewer)
+        _set_2fa_verified(self.client)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual({row.pk for row in response.context['cl'].result_list}, review)

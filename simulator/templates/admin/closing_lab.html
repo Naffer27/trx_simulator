@@ -1,0 +1,65 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+.mb29{max-width:1140px;--line:var(--hairline-color);color:var(--body-fg)}
+.mb29 h2{font-size:1.15rem;font-weight:600;margin:0 0 .8rem}
+.mb29 section{border:1px solid var(--line);padding:18px;border-radius:12px;margin:0 0 16px}
+.mb29 .top{background:#111925;color:#f4f6fa;border:0}.mb29 .top b{color:#ffd052;letter-spacing:.09em}
+.mb29 .flex,.mb29 form{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.mb29 button{background:#ffcf32;border:0;color:#151920;font-weight:600;border-radius:7px;padding:10px 16px;cursor:pointer}
+.mb29 button.secondary{background:#e3e8ef;color:#19222d}.mb29 select{height:auto;max-width:100%;padding:9px}
+.mb29 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:15px 0}
+.mb29 .cards div{border:1px solid var(--line);padding:14px;border-radius:9px}
+.mb29 .cards strong{display:block;font-size:1.45rem;font-variant-numeric:tabular-nums;margin-top:6px}
+.mb29 .scroll{overflow:auto}.mb29 table{width:100%}.mb29 th,.mb29 td{padding:11px 8px;white-space:nowrap}
+.mb29 .num{text-align:right;font-variant-numeric:tabular-nums}.mb29 .tag{border-radius:5px;background:#ffeabc;color:#543501;padding:4px 8px}
+.mb29 .ok{background:#cef3df;color:#145138}.mb29 .end{margin-left:auto}.mb29 p{line-height:1.6}
+</style>
+{% endblock %}
+{% block content %}
+<div class="mb29">
+<section class="top">
+<b>MONEY BROKER &nbsp; / &nbsp; ENSAYO</b>
+<p>Compara el libro de Money con comprobantes ficticios de Luma y de depósitos tradicionales. Los ajustes se guardan solo en este laboratorio. Ninguna acción mueve dinero.</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="create"><input type="hidden" name="id" value="{{ new_key }}"><input type="hidden" name="revision" value="0">
+<label for="sc">Escenario</label><select id="sc" name="scenario">{% for code, name in scenarios %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+<button>Crear ensayo</button></form></section>
+<section>
+<h2>Seguimiento</h2>
+<div class="flex"><span>En revisión · {{ counts.open|default:0 }}</span> <span>Por aprobar · {{ counts.sent|default:0 }}</span> <span>Cerrados · {{ counts.closed|default:0 }}</span>
+{% if recent %}<form class="end" method="get"><select aria-label="Últimos 30 ensayos" name="item">{% for c in recent %}<option value="{{ c.pk }}" {% if case.pk == c.pk %}selected{% endif %}>{{ c.pk|stringformat:"s"|slice:":8" }} · {{ c.title }} · {{ c.label }}</option>{% endfor %}</select><button class="secondary">Ver</button></form>{% endif %}</div>
+{% if not case %}<p>Elige un escenario y crea el primer ensayo para revisar sus movimientos.</p>{% endif %}
+</section>
+{% if case %}
+<section>
+<div class="flex"><h2>{{ case.title }} · USD</h2><span class="tag">{{ case.label }}</span><a class="end" href="?item={{ case.pk }}&amp;csv=1">Descargar CSV ↓</a></div>
+<p>Responsable #{{ case.owner_id }} · Corte diario en UTC de 00:00 hasta antes de la siguiente medianoche. Cambio simulado de 1 USDT por 1 USD.</p>
+<div class="cards">{% for name, value in cards %}<div>{{ name }}<strong>{{ value }}</strong></div>{% endfor %}</div>
+<div class="scroll"><table><thead><tr><th>Referencia</th><th class="num">Money</th><th class="num">Soporte</th><th class="num">Diferencia</th><th>Control</th><th class="num">Ajuste posible</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.ref }}</td><td class="num">{{ row.money }}</td><td class="num">{{ row.proof }}</td><td class="num">{{ row.gap }}</td><td><span class="tag {% if row.flag == 'Conforme' %}ok{% endif %}">{{ row.flag }}</span></td><td class="num">{{ row.adjustment }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p>D-01 · Abono Luma. D-02 · Se acreditaron 27 de los 30 USD solicitados. R-01 · El retiro bruto de 20 USD incluye 19,70 de entrega, 0,20 de coste y 0,10 de comisión retenida.</p>
+{% if case.report.blocked %}<p><strong>Cierre bloqueado.</strong> Revisa la referencia y el corte. El importe de un comprobante ausente se muestra como cero. Este caso conserva la incidencia.</p>
+{% else %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="id" value="{{ case.pk }}"><input type="hidden" name="revision" value="{{ case.revision }}">
+{% if case.stage == "closed" %}
+<span>Cierre de ensayo aprobado. Los importes originales se conservan.</span>
+<input type="hidden" name="reason" value="audit"><button class="secondary" name="action" value="reopen">Reabrir para revisión</button>
+{% elif case.stage == "open" and owner or case.stage == "sent" and not owner %}
+<input type="hidden" name="reason" value="{% if case.report.pending %}adjust{% else %}match{% endif %}">
+{% if owner %}<button name="action" value="submit">{% if case.report.pending %}Proponer ajustes de ensayo{% else %}Solicitar cierre{% endif %}</button>
+{% else %}<button name="action" value="approve">Aprobar cierre de ensayo</button>{% endif %}
+{% else %}{% if owner %}Pendiente de aprobación por otro superadministrador.{% else %}El responsable debe enviar la propuesta.{% endif %}{% endif %}
+</form>
+{% if case.stage == "sent" and not owner %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ case.pk }}"><input type="hidden" name="revision" value="{{ case.revision }}"><input type="hidden" name="reason" value="retry"><button class="secondary" name="action" value="return">Devolver para revisión</button></form>{% endif %}
+{% endif %}
+</section>
+<section><h2>Historial del ensayo</h2><div class="scroll"><table>
+<thead><tr><th>Versión</th><th>Fecha</th><th>Personal</th><th>Acción</th><th>Motivo</th></tr></thead><tbody>
+{% for e in events %}<tr><td>{{ e.revision }}</td><td>{{ e.created_at|date:"Y-m-d H:i:s T" }}</td><td>#{{ e.actor_id }}</td><td>{{ e.label }}</td><td>{{ e.detail }}</td></tr>{% endfor %}</tbody>
+</table></div></section>
+{% endif %}
+</div>
+{% endblock %}

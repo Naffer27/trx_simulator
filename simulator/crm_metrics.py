@@ -40,28 +40,8 @@ def month_after(value, offset):
 
 
 def confirmed_deposit_sources(user_ids, now):
-    """One event per provider record; never count an internal wallet transfer.
-
-    Luma's CREDITED state is checked against its unique wallet credit. Historical
-    provider rows use their existing credited gate and actual confirmed amount.
-    A legacy row linked to the very same Luma wallet entry is not counted twice.
-    """
-    luma = LumaQuote.objects.filter(
-        user_id__in=user_ids, status='CREDITED', credited_at__lte=now,
-        wallet_transaction__tx_type=WalletTransaction.TX_DEPOSIT,
-        wallet_transaction__wallet__user_id=F('user_id'),
-        wallet_transaction__amount=F('credit_usd'),
-    )
-    linked = luma.filter(wallet_transaction__deposit_id__isnull=False).values(
-        'wallet_transaction__deposit_id'
-    )
-    legacy = Deposit.objects.filter(
-        user_id__in=user_ids, credited=True, credited_at__lte=now,
-        challenge_product__isnull=True,
-    ).exclude(pk__in=linked).annotate(
-        confirmed_usd=Coalesce('confirmed_amount_usd', 'amount_usd')
-    ).filter(confirmed_usd__gt=0)
-    return ((luma, 'credit_usd', 'Luma'), (legacy, 'confirmed_usd', 'Histórico'))
+    from .reconciliation import deposit_sources
+    return deposit_sources(user_ids, now)
 
 
 def confirmed_deposits(user_ids, now):

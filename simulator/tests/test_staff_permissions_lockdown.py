@@ -325,14 +325,14 @@ class TestLedgerEntryPermissions(TestCase):
     def test_staff_has_no_delete_permission(self):
         self.assertFalse(self.le_admin.has_delete_permission(self._staff_req()))
 
-    def test_superuser_has_add_permission(self):
-        self.assertTrue(self.le_admin.has_add_permission(self._super_req()))
+    def test_superuser_has_no_add_permission(self):
+        self.assertFalse(self.le_admin.has_add_permission(self._super_req()))
 
-    def test_superuser_has_change_permission(self):
-        self.assertTrue(self.le_admin.has_change_permission(self._super_req()))
+    def test_superuser_has_no_change_permission(self):
+        self.assertFalse(self.le_admin.has_change_permission(self._super_req()))
 
-    def test_superuser_has_delete_permission(self):
-        self.assertTrue(self.le_admin.has_delete_permission(self._super_req()))
+    def test_superuser_has_no_delete_permission(self):
+        self.assertFalse(self.le_admin.has_delete_permission(self._super_req()))
 
     def test_staff_all_fields_readonly(self):
         req = self._staff_req()
@@ -340,11 +340,11 @@ class TestLedgerEntryPermissions(TestCase):
         for field in ("account", "event_type", "amount", "balance_after", "meta", "created_at"):
             self.assertIn(field, ro, msg=f"Expected '{field}' in readonly_fields for staff")
 
-    def test_superuser_amount_not_readonly(self):
+    def test_superuser_amount_readonly(self):
         req = self._super_req()
         ro = self.le_admin.get_readonly_fields(req, obj=object())
-        self.assertNotIn("amount", ro)
-        self.assertNotIn("event_type", ro)
+        self.assertIn("amount", ro)
+        self.assertIn("event_type", ro)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

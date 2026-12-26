@@ -217,7 +217,10 @@ class VerifyWalletConsistencyActionTests(TestCase):
         self.assertIn("verify_wallet_consistency", ma.get_actions(request))
 
     def test_consistent_wallet_reports_success_and_writes_nothing(self):
+        from .test_crm_metrics import legacy
         wallet = make_wallet(initial_balance=Decimal("300"))
+        dep = legacy(wallet.user, amount="300", linked=False)
+        WalletTransaction.objects.filter(wallet=wallet).update(deposit=dep)
         balance_before = wallet.available_balance
         tx_count_before = WalletTransaction.objects.filter(wallet=wallet).count()
 

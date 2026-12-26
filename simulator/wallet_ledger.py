@@ -344,32 +344,9 @@ def transfer_to_wallet(wallet_id: int, trading_account_id: int, amount, *, note:
 # ─────────────────────────────────────────────
 
 def reconcile_wallet(wallet_id: int) -> dict:
-    """
-    Verify that Wallet.available_balance equals the sum of all WalletTransaction.amount.
-
-    Returns a dict:
-      { wallet_id, stored, computed, drift, ok }
-
-    drift != 0 means someone modified available_balance without going through the ledger.
-    """
-    from django.db.models import Sum
-    from .models import Wallet, WalletTransaction
-
-    wallet = Wallet.objects.get(pk=wallet_id)
-    computed = (
-        WalletTransaction.objects
-        .filter(wallet_id=wallet_id)
-        .aggregate(total=Sum("amount"))["total"]
-    ) or Decimal("0")
-
-    drift = computed - wallet.available_balance
-    return {
-        "wallet_id": wallet_id,
-        "stored":    wallet.available_balance,
-        "computed":  computed,
-        "drift":     drift,
-        "ok":        drift == Decimal("0"),
-    }
+    """Verify the final and running balances without mutating the wallet."""
+    from .reconciliation import wallet_check
+    return wallet_check(wallet_id)
 
 
 # ─────────────────────────────────────────────
