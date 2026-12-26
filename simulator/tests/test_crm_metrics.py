@@ -213,6 +213,15 @@ class CRMReportingTests(TestCase):
 
 @override_settings(TOTP_STAFF_REQUIRED=False, INTERACTIVE_SESSION_ENABLED=False)
 class CRMAccessTests(TestCase):
+    def login_verified(self,user):
+        from .test_staff_2fa_enforcement import _make_totp_device, _set_2fa_verified
+        if user.is_staff:
+            _make_totp_device(user)
+        self.client.force_login(user)
+        if user.is_staff:
+            _set_2fa_verified(self.client)
+
+
     def setUp(self):
         self.owner = make_user(is_staff=True)
         OwnerRoot.objects.create(user=self.owner, established_by='isolated-test')
@@ -226,12 +235,12 @@ class CRMAccessTests(TestCase):
     def test_staff_superuser_and_client_cannot_access_either_format(self):
         for flags in ({}, {'is_staff': True}, {'is_staff': True, 'is_superuser': True}):
             user = make_user(**flags)
-            self.client.force_login(user)
+            self.login_verified(user)
             for params in ({}, {'format': 'csv'}):
                 self.assertEqual(self.client.get(URL, params).status_code, 403)
 
     def test_owner_html_renders_with_no_financial_writes(self):
-        self.client.force_login(self.owner)
+        self.login_verified(self.owner)
         with CaptureQueriesContext(connection) as queries:
             response = self.client.get(URL, {'period': 'all'})
         self.assertEqual(response.status_code, 200)
@@ -241,11 +250,11 @@ class CRMAccessTests(TestCase):
         self.assertTrue(all(q['sql'].lstrip().upper().startswith('SELECT') for q in queries))
 
     def test_owner_cannot_post_or_modify_from_dashboard(self):
-        self.client.force_login(self.owner)
+        self.login_verified(self.owner)
         self.assertEqual(self.client.post(URL, {'balance': '100000'}).status_code, 405)
 
     def test_csv_uses_same_filters_and_no_private_identity_columns(self):
-        self.client.force_login(self.owner)
+        self.login_verified(self.owner)
         response = self.client.get(URL, {'period': 'all', 'format': 'csv', 'source': 'ib'})
         self.assertEqual(response.status_code, 200)
         self.assertIn('text/csv', response['Content-Type'])
@@ -261,11 +270,11 @@ class CRMAccessTests(TestCase):
     @override_settings(TOTP_STAFF_REQUIRED=True)
     @patch('simulator.crm_views.totp_session_verified', return_value=True)
     def test_owner_verified_session_can_view(self, _verified):
-        self.client.force_login(self.owner)
+        self.login_verified(self.owner)
         self.assertEqual(self.client.get(URL).status_code, 200)
 
     def test_invalid_query_returns_400(self):
-        self.client.force_login(self.owner)
+        self.login_verified(self.owner)
         self.assertEqual(self.client.get(URL, {'account_scope': 'all'}).status_code, 400)
         self.assertEqual(self.client.get(URL, {'format': 'json'}).status_code, 400)
 

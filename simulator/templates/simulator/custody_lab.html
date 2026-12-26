@@ -1,0 +1,84 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › <a href="{% url 'admin:simulator_psproute_changelist' %}">Centro PSP</a> › Custodia</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<style>
+.mb27{max-width:1190px;line-height:1.5;--line:var(--border-color,#cdd8e1);--gold:#ffd029;overflow-wrap:anywhere}
+.mb27 *{box-sizing:border-box;min-width:0}
+.mb27 header{background:#102237;color:#e3ecf7;padding:22px 24px;border-radius:15px;border-bottom:4px solid var(--gold)}
+.mb27 header b{color:var(--gold);font-size:12px;letter-spacing:.08em}
+.mb27 header h1{color:white;font-weight:680;font-size:clamp(22px,3vw,30px);margin:7px 0}
+.mb27 h2,.mb27 summary{font-size:18px;font-weight:650;margin:0 0 10px;padding:0;color:inherit;background:none;text-transform:none;letter-spacing:normal}
+.mb27 summary{cursor:pointer;margin:0}.mb27 p{margin:8px 0 12px;line-height:1.6}
+.mb27 section,.mb27 details,.mb27 .stats>div{margin:14px 0;padding:19px;border-radius:13px;border:1px solid var(--line);background:var(--body-bg)}
+.mb27 .stats,.mb27 .fields,.mb27 .scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(206px,100%),1fr));gap:12px;align-items:end}
+.mb27 .stats{margin:14px 0;align-items:stretch}.mb27 .stats>div{margin:0;color:var(--body-quiet-color);padding:15px}
+.mb27 .stats strong{display:block;font-size:19px;font-weight:680;color:var(--body-fg);font-variant-numeric:tabular-nums}
+.mb27 label{display:grid;gap:4px;font-weight:550}.mb27 input,.mb27 select,.mb27 textarea{width:100%;min-height:39px;height:auto;padding:9px 10px;font-size:15px;background:var(--body-bg);color:var(--body-fg);border-radius:8px;border:1px solid var(--line)}
+.mb27 textarea{font:13px/1.5 ui-monospace,monospace;min-height:85px;resize:vertical}
+.mb27 button{background:var(--gold);border:0;border-radius:9px;color:#142537;font-weight:680;font-size:14px;padding:11px 16px;cursor:pointer}
+.mb27 .sub{background:#1c425d;color:white}.mb27 .actions{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin-top:14px}
+.mb27 .notice,.mb27 .ok{padding:12px 15px;background:#fff4d5;color:#673e00;border-radius:9px;margin:12px 0}
+.mb27 .ok{background:#dbf4e9;color:#075642}.mb27 .notice a{color:#554008;text-decoration:underline}
+.mb27 .cols{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin:13px 0}
+.mb27 .log{display:flex;flex-wrap:wrap;padding:11px 0;align-items:center;gap:5px 16px;border-top:1px solid var(--line)}
+.mb27 .log>:first-child{flex:1 1 178px}.mb27 .log>span{flex:1 1 130px}
+.mb27 .muted{font-size:13px;color:var(--body-quiet-color)}
+.mb27 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:13px}
+.mb27 :focus-visible{outline:3px solid #d99d00;outline-offset:2px}
+@media(max-width:700px){.mb27 section,.mb27 details,.mb27 header{padding:14px}.mb27 .cols{grid-template-columns:1fr}.mb27 .stats{grid-template-columns:1fr 1fr;gap:7px}.mb27 .stats>div{padding:10px}.mb27 .stats strong{font-size:16px}.mb27 button{width:100%}.mb27 input,.mb27 select{font-size:16px}}
+</style>
+<div class="mb27">
+<header><b>MONEY BROKER &nbsp; / &nbsp; TESORERÍA &nbsp; · &nbsp; SOLO ENSAYOS</b><h1>Centro de Custodia</h1>
+Compara lo que corresponde a los clientes con los libros y el extracto de prueba. Sin acceso a saldos reales ni envío de pagos.</header>
+{% if warn %}<div class="notice" role="alert">{{ warn }} {{ config.errors }} {{ cut.errors }} {{ review.errors }}</div>{% endif %}
+<section><form method="get" class="scope">{% for field in scope %}<label>{{ field.label }}{{ field }}</label>{% endfor %}<button type="submit" class="sub">Cargar ejemplo</button></form></section>
+<div class="stats"><div>Cuenta ficticia<strong>{{ current.account }}</strong></div><div>Cortes por revisar<strong>{{ pending }}</strong></div><div>Con alerta histórica<strong>{{ alerts }}</strong></div><div>Custodia real<strong>Por acreditar</strong></div></div>
+<details {% if config.errors %}open{% endif %}><summary>Configuración y documentos pendientes · versión {{ current.version }}</summary>
+<p>Prepara el registro sin cargar documentos, datos de clientes, claves ni direcciones reales. Los estados solo sirven para seguimiento interno. El visto bueno legal y la activación de fondos reales quedan pendientes.</p>
+<form method="post" action="{{ path }}">{% csrf_token %}<input type="hidden" name="action" value="configure">
+{% for k,v in fields.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+{% for h in config.hidden_fields %}{{ h }}{% endfor %}
+<div class="fields">{% for f in config.visible_fields %}<label>{{ f.label }}{{ f }}</label>{% endfor %}</div>
+<div class="actions"><button>Guardar preparación</button><span>Cuenta con formato SIM-{{ fields.entity }}-{{ fields.asset }}-01</span></div>
+</form>
+{% for event in revisions %}<div class="log"><b>Versión {{ event.details.revision }}</b><span>{{ event.created|date:"d/m/Y H:i" }}</span><span>Operador {{ event.actor }}</span><span>{{ event.details.after.account }}</span></div>{% endfor %}
+</details>
+{% if selected %}
+<section id="resultado"><h2>Corte del {{ selected.cutoff|date:"d/m/Y H:i" }} UTC · {{ selected.get_asset_display }}</h2>
+<div class="{% if selected.verdict == 'balanced' %}ok{% else %}notice{% endif %}"><strong>{{ selected.get_verdict_display }}</strong> · {{ selected.get_review_display }} · {{ selected.source.policy.account }} · v{{ selected.revision }}. Este resultado es histórico y no autoriza pagos.</div>
+{% with r=selected.result %}
+<div class="stats">
+<div>Obligaciones + retenido<strong>{{ r.needed }}</strong></div><div>Activo contable<strong>{{ r.book }}</strong></div><div>Saldo externo simulado<strong>{{ r.actual|default_if_none:"Sin dato" }}</strong></div><div>Recursos propios excluidos<strong>{{ r.own }}</strong></div></div>
+<p>Diferencia interna <b>{{ r.internal_diff }}</b> · Diferencia externa <b>{{ r.external_diff|default_if_none:"Sin dato" }}</b> · Retiros incluidos <b>{{ r.pending }}</b> · Sin asignar <b>{{ r.held }}</b>.</p>
+{% if r.stale %}<p class="notice">El extracto estaba vencido al comparar.</p>{% endif %}
+{% if selected.verdict != 'balanced' %}<p>Revisar antes de cualquier autorización. Escala la incidencia y prepara otro corte con las correcciones. Ningún recurso propio cubre automáticamente una diferencia.</p>{% endif %}
+<details><summary>Detalle por cliente y evidencia de prueba</summary>
+{% for c in r.clients %}<div class="log"><b>{{ c.client }}</b><span>Obligación {{ c.debt }}</span><span>Pendiente {{ c.pending }}</span></div>{% endfor %}
+<pre>{{ selected.source.positions }}{% if selected.source.external %}
+
+{{ selected.source.external }}{% endif %}</pre></details>
+{% endwith %}
+{% for event in events %}<div class="log"><b>{{ event.created|date:"d/m/Y H:i" }}</b><span>Operador {{ event.actor }}</span><span>{{ event.details.reason|default:"Registro del corte" }}</span></div>{% endfor %}
+{% if selected.review == "open" %}{% if selected.actor != request.user.pk %}
+<form method="post" action="{{ path }}" class="actions">{% csrf_token %}<input type="hidden" name="action" value="inspect">
+{% for k,v in fields.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+{% for h in review.hidden_fields %}{{ h }}{% endfor %}<label>Segunda revisión{{ review.reason }}</label><button>Registrar decisión</button></form>
+{% else %}<p class="muted">Pendiente de revisión por otro superadministrador.</p>{% endif %}{% endif %}
+</section>
+{% endif %}
+<section><h2>Nuevo corte de ensayo · {{ fields.asset }}</h2>
+<p>Una fila por cliente ficticio. Usa saldos finales después de transferencias. Registra solo resultados realizados que no estén incluidos en trading. Cuenta una sola vez los retiros ya descontados y las obligaciones de PAMM e IB que sigan por pagar.</p>
+<form method="post" action="{{ path }}">{% csrf_token %}<input type="hidden" name="action" value="record">
+{% for k,v in fields.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+{% for h in cut.hidden_fields %}{{ h }}{% endfor %}
+<div class="fields"><label>{{ cut.cutoff.label }}{{ cut.cutoff }}</label><label>{{ cut.book.label }}{{ cut.book }}</label><label>{{ cut.own.label }}{{ cut.own }}</label></div>
+<div class="cols"><label>{{ cut.positions.label }}{{ cut.positions }}</label><label>{{ cut.external.label }}{{ cut.external }}</label></div>
+<p class="muted">Pega solo datos SIM. Los importes usan punto decimal. El extracto es opcional y debe corresponder a la misma cuenta, red, activo y corte. Un campo vacío queda sin verificar.</p>
+<button>Comparar y guardar ensayo</button>
+</form></section>
+<section><h2>Historial de cortes · {{ fields.entity }} / {{ fields.asset }}</h2>
+{% for row in history %}<div class="log"><a href="{{ path }}?{{ query }}&amp;item={{ row.pk.hex }}#resultado">{{ row.cutoff|date:"d/m/Y H:i" }} UTC · {{ row.pk.hex|slice:":6" }}</a><span>{{ row.get_verdict_display }}</span><span>{{ row.get_review_display }}</span><span>Obligación {{ row.result.needed }}</span></div>
+{% empty %}<p>Sin ensayos registrados para este ámbito.</p>{% endfor %}
+{% if history.has_other_pages %}<div class="actions">{% if history.has_previous %}<a href="?{{ query }}&amp;page={{ history.previous_page_number }}">← Anteriores</a>{% endif %}{{ history.number }} / {{ history.paginator.num_pages }}{% if history.has_next %}<a href="?{{ query }}&amp;page={{ history.next_page_number }}">Siguientes →</a>{% endif %}</div>{% endif %}</section>
+</div>{% endblock %}

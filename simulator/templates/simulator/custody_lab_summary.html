@@ -1,0 +1,5 @@
+{% load custody_lab_tags %}{% custody_summary as custody %}
+{% if custody %}<details style="border:1px solid #91999e66;border-radius:12px;margin:14px 0;padding:14px">
+<summary style="cursor:pointer;font-weight:700">Custodia · solo ensayos · {% if custody.unavailable %}Resumen no disponible{% else %}{{ custody.open }} por revisar · {{ custody.alerts }} con alerta{% endif %}</summary>
+{% if not custody.unavailable %}<p>{{ custody.count }} cortes simulados · {{ custody.closed }} cierres con doble revisión. Separación real pendiente de acreditar.</p>
+<a href="{{ custody.url }}">Centro de Custodia →</a>{% endif %}</details>{% endif %}

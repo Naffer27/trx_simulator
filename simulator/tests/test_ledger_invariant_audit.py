@@ -87,7 +87,11 @@ def _deposit_ipn(payment_id, status, deposit_pk, amount="100.00"):
 # 1. Commission: coherencia EV_COMMISSION y BrokerLedger REV_COMMISSION
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestCommissionLedgerCoherence(TestCase):
+from django.test import TransactionTestCase
+
+
+# Async consumers close old connections. Use real transaction boundaries.
+class TestCommissionLedgerCoherence(TransactionTestCase):
     """
     _db_open_position_atomic debe crear LedgerEntry(EV_COMMISSION) y
     BrokerLedger(REV_COMMISSION) coherentes cuando commission > 0,
@@ -172,7 +176,7 @@ class TestCommissionLedgerCoherence(TestCase):
 # 2. Realized PnL — consumer path (_db_close_position_atomic)
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestRealizedPnLCoherenceConsumer(TestCase):
+class TestRealizedPnLCoherenceConsumer(TransactionTestCase):
     """
     _db_close_position_atomic (ruta WS/consumer) debe mantener coherencia entre
     Trade.profit_loss, LedgerEntry(EV_REALIZED) y TradingAccount.balance.
@@ -251,7 +255,7 @@ class TestRealizedPnLCoherenceConsumer(TestCase):
 # 3. LedgerEntry sequential invariant
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestLedgerSequentialInvariant(TestCase):
+class TestLedgerSequentialInvariant(TransactionTestCase):
     """
     Tras N operaciones financieras, el último LedgerEntry.balance_after
     debe coincidir con TradingAccount.balance,  y la suma de EV_REALIZED

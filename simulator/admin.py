@@ -7195,3 +7195,5 @@ from . import luma_admin  # noqa: F401, E402
 from . import psp_admin  # noqa: F401, E402
 from . import crypto_lab_admin  # noqa: E402,F401
 from . import deposit_lab_admin  # noqa: E402,F401
+
+from . import custody_lab_admin  # noqa: E402,F401

@@ -167,7 +167,7 @@ class CapitalFlowsSeparationTests(TestCase):
 
     def test_deposit_never_counted_as_revenue(self):
         user = make_user()
-        make_deposit(user, amount_usd=Decimal("1000.00"), status=Deposit.STATUS_CONFIRMED)
+        make_deposit(user, amount_usd=Decimal("1000.00"), status=Deposit.STATUS_CONFIRMED, credited=True)
         s = broker_economics_summary()
         self.assertEqual(s.gross_broker_economic_result, Decimal("0.00"))
         self.assertEqual(s.capital_flows.deposits_total, Decimal("1000.00"))
@@ -191,7 +191,7 @@ class CapitalFlowsSeparationTests(TestCase):
 
     def test_capital_flows_never_merges_into_retained_economics(self):
         user = make_user()
-        make_deposit(user, amount_usd=Decimal("9999.00"), status=Deposit.STATUS_CONFIRMED)
+        make_deposit(user, amount_usd=Decimal("9999.00"), status=Deposit.STATUS_CONFIRMED, credited=True)
         s = broker_economics_summary()
         self.assertEqual(s.retained.retained_economics, Decimal("0.00"))
 

@@ -404,23 +404,34 @@ def _breakdown_by_symbol(obligations, adjustments_qs) -> list[IBExpenseGroupRow]
 def _capital_flows_summary(*, period, start, end, now) -> CapitalFlowsSummary:
     p_start, p_end = utc_period_window(period, now=now, start=start, end=end)
 
-    deposits = Deposit.objects.filter(status__in=Deposit.CREDITED_STATUSES)
-    if p_start is not None:
-        deposits = deposits.filter(created_at__gte=p_start)
-    if p_end is not None:
-        deposits = deposits.filter(created_at__lte=p_end)
-    # Legacy deposits and Luma use distinct writers. Count a Luma receipt only
-    # once, and exclude any quote linked to an already represented legacy deposit.
+    # Only effective client credits. Challenge purchases are a separate flow.
+    from django.db.models import F
+    from django.db.models.functions import Coalesce
+    from .models import WalletTransaction
     from .luma_models import LumaQuote
-    luma = LumaQuote.objects.filter(status="CREDITED", wallet_transaction__isnull=False)
-    luma = luma.filter(wallet_transaction__deposit__isnull=True)
-    if p_start is not None:
-        luma = luma.filter(credited_at__gte=p_start)
-    if p_end is not None:
-        luma = luma.filter(credited_at__lte=p_end)
-    deposits_total = (deposits.aggregate(t=Sum("amount_usd"))["t"] or _ZERO) + (
-        luma.aggregate(t=Sum("credit_usd"))["t"] or _ZERO)
 
+    # Keep one source per credit, even when the two sources have different dates.
+    receipts = LumaQuote.objects.filter(
+        status="CREDITED", credited_at__isnull=False,
+        wallet_transaction__tx_type=WalletTransaction.TX_DEPOSIT,
+        wallet_transaction__amount=F("credit_usd"),
+        wallet_transaction__wallet__user_id=F("user_id"),
+        wallet_transaction__deposit__challenge_product__isnull=True,
+    )
+    linked = receipts.filter(wallet_transaction__deposit__isnull=False).values("wallet_transaction__deposit_id")
+    deposits = Deposit.objects.filter(credited=True, challenge_product__isnull=True).exclude(
+        pk__in=linked).annotate(
+            effective=Coalesce("confirmed_amount_usd", "amount_usd"),
+            effective_at=Coalesce("credited_at", "confirmed_at", "created_at"),
+        ).filter(effective__gt=0)
+    if p_start is not None:
+        deposits = deposits.filter(effective_at__gte=p_start)
+        receipts = receipts.filter(credited_at__gte=p_start)
+    if p_end is not None:
+        deposits = deposits.filter(effective_at__lte=p_end)
+        receipts = receipts.filter(credited_at__lte=p_end)
+    deposits_total = (deposits.aggregate(t=Sum("effective"))["t"] or _ZERO) + (
+        receipts.aggregate(t=Sum("credit_usd"))["t"] or _ZERO)
 
     withdrawals = WithdrawalRequest.objects.filter(status=WithdrawalRequest.STATUS_COMPLETED)
     if p_start is not None:
@@ -434,9 +445,9 @@ def _capital_flows_summary(*, period, start, end, now) -> CapitalFlowsSummary:
         coverage=CategoryCoverage(
             COVERAGE_PARTIAL,
             "Legacy credited deposits plus Luma credited receipts linked to wallet entries; "
-            "Luma uses credit date, legacy flows use creation date. External treasury "
+            "Luma uses credit date, legacy uses credit, confirmation or creation date. External treasury "
             "and client liabilities have not been reconciled. "
-            "Confirmed deposits and completed withdrawals, principal amount only — "
+            "Credited deposits and completed withdrawals, principal amount only — "
             "capital movement, never revenue. Kept structurally separate from every "
             "revenue/economics field in this module.",
         ),

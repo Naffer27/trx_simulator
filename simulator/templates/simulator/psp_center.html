@@ -24,6 +24,7 @@
 Rutas de nuevas solicitudes · El laboratorio usa datos ficticios y no realiza pagos.</div>
 {% url "admin:simulator_deposittrial_changelist" as deposit_lab_available %}{% if deposit_lab_available %}
 <p class="links"><a href="{{ deposit_lab_available }}">Centro de Control de Depósitos · tarjetas y transferencias de ensayo →</a></p>
+{% url "admin:simulator_custodytrial_changelist" as custody_url %}{% if custody_url %}<p class="links"><a href="{{ custody_url }}">Centro de Custodia · conciliación de ensayo →</a></p>{% endif %}
 {% endif %}
 <p class="links"><a href="{% url 'admin:simulator_cryptorule_changelist' %}">Laboratorio cripto · países, topes y conciliación →</a></p>
 <nav aria-label="Canal">

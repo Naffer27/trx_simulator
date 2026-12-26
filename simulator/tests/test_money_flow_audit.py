@@ -410,89 +410,47 @@ class AdminRejectIdempotencyTest(TestCase):
 # ── 9. Admin approve idempotency — no double payout ──────────────────────────
 
 class AdminApproveIdempotencyTest(TestCase):
-    """
-    Verify that the status pre-claim (PENDING → APPROVED) prevents two concurrent
-    approve actions from both calling create_payout for the same WR.
-    """
+    """Exercise the configured manual USDT route, never send a legacy payout."""
 
     def setUp(self):
-        self.admin  = make_user(is_staff=True, is_superuser=True)
-        self.user   = make_user()
+        from .test_withdrawal_second_approval import _make_pending_wr, _make_admin
+        self.admin = make_user(is_staff=True, is_superuser=True)
+        self.user = make_user()
         self.wallet = make_wallet(self.user, initial_balance=Decimal("200"))
-        self.wr     = _make_pending_wr(self.user, self.wallet, "80.00")
+        self.wr = _make_pending_wr(self.user, self.wallet, "80.00")
+        self.ma = _make_admin()
 
-    @patch("simulator.tasks.send_email_async.delay")
-    @patch("simulator.nowpayments.estimate_price", return_value=Decimal("0.001"))
-    @patch("simulator.nowpayments.create_payout_with_token", return_value={
-        "id": "batch_01", "status": "CREATED",
-        "withdrawals": [{"id": "pay_01"}],
-    })
-    def test_approve_already_processing_wr_not_double_approved(self, mock_payout, _price, _email):
-        from simulator.admin import approve_withdrawals, WithdrawalRequestAdmin
-        from django.contrib.admin.sites import AdminSite
-
-        ma = WithdrawalRequestAdmin(WithdrawalRequest, AdminSite())
-        qs = WithdrawalRequest.objects.filter(pk=self.wr.pk)
-
-        # First approval — succeeds
-        approve_withdrawals(ma, _admin_request(self.admin), qs)
+    @patch("simulator.nowpayments.create_payout_with_token")
+    def test_approve_already_processing_wr_not_double_approved(self, legacy):
+        from .test_withdrawal_second_approval import _approve
+        _approve(self.ma,self.admin,self.wr).assert_called_once()
         self.wr.refresh_from_db()
-        self.assertEqual(self.wr.status, WithdrawalRequest.STATUS_PROCESSING)
+        self.assertEqual(self.wr.status,WithdrawalRequest.STATUS_PROCESSING)
+        _approve(self.ma,self.admin,self.wr).assert_not_called()
+        self.assertEqual(PayoutAttempt.objects.filter(withdrawal_request=self.wr).count(),1)
+        legacy.assert_not_called()
 
-        payout_calls_after_first = mock_payout.call_count
-
-        # Second approval of same WR (now PROCESSING — filtered out by PENDING check)
-        approve_withdrawals(ma, _admin_request(self.admin), qs)
-
-        self.assertEqual(
-            mock_payout.call_count, payout_calls_after_first,
-            "create_payout must not be called a second time for an already-processed WR",
-        )
-
-    @patch("simulator.tasks.send_email_async.delay")
-    @patch("simulator.nowpayments.estimate_price", return_value=Decimal("0.001"))
-    @patch("simulator.nowpayments.create_payout_with_token", side_effect=Exception("NP down"))
-    def test_approve_api_failure_stays_processing_never_pending(self, mock_payout, _price, _email):
-        """
-        FIX-02A.2 — superseded assertion. Before FIX-02A.2, a NowPayments
-        failure after the PENDING->APPROVED claim rolled WithdrawalRequest
-        back to PENDING — the exact bug FIX-02A.2 was authorized to close
-        (a subsequent admin retry could then produce a second real payout
-        for a request NowPayments may have already received ambiguously).
-
-        Post-FIX-02A.2: once a PayoutAttempt exists (created inside TXN1,
-        before any provider call), WithdrawalRequest.status is NEVER
-        reverted to 'pending' again. An ambiguous/ill-typed failure from
-        create_payout_with_token() — the real boundary NowPaymentsAdapter
-        calls after the FIX-02A.2 JWT-blocker fix, one real auth call
-        followed by the one real payout POST, patched here (as simulated
-        here — a bare Exception, not a typed requests error) — is
-        classified ProviderResponseError by NowPaymentsAdapter and lands
-        the PayoutAttempt in UNKNOWN, which maps to
-        WithdrawalRequest.status == 'processing' — never a silent
-        rollback that invites an unsafe re-approval.
-        """
-        from simulator.admin import approve_withdrawals, WithdrawalRequestAdmin
-        from django.contrib.admin.sites import AdminSite
-
-        ma = WithdrawalRequestAdmin(WithdrawalRequest, AdminSite())
-        qs = WithdrawalRequest.objects.filter(pk=self.wr.pk)
-        approve_withdrawals(ma, _admin_request(self.admin), qs)
-
-        self.assertEqual(mock_payout.call_count, 1, "create_payout_with_token must have been called exactly once")
-
+    def test_approve_api_failure_stays_processing_never_pending(self):
+        from requests import Timeout
+        import os
+        from django.test import override_settings
+        from simulator.admin import approve_withdrawals
+        from .test_withdrawal_second_approval import _admin_request, _approve
+        with patch.dict(os.environ, {"LUMA_PILOT_USER_IDS":str(self.user.pk), "LUMA_PILOT_MAX_USDT":"5000"}), \
+             override_settings(NEW_WITHDRAWAL_PROVIDER="luma_manual", LUMA_USD_PER_USDT="1",
+                               LUMA_API_KEY="synthetic", LUMA_API_BASE="https://test.invalid"), \
+             patch("simulator.luma_withdrawals.requests.post",side_effect=Timeout("offline")) as post, \
+             patch("simulator.tasks.send_email_async.delay"):
+            approve_withdrawals(self.ma,_admin_request(self.admin),WithdrawalRequest.objects.filter(pk=self.wr.pk))
+            post.assert_called_once()
         self.wr.refresh_from_db()
-        self.assertEqual(
-            self.wr.status, WithdrawalRequest.STATUS_PROCESSING,
-            "WR must stay 'processing' (UNKNOWN semantics) — never roll back to 'pending' "
-            "once a PayoutAttempt exists (FIX-02A.2 closes the unsafe-retry window).",
-        )
-        self.assertEqual(
-            PayoutAttempt.objects.filter(withdrawal_request=self.wr, status=PayoutAttempt.STATUS_UNKNOWN).count(), 1,
-        )
+        self.assertEqual(self.wr.status,WithdrawalRequest.STATUS_PROCESSING)
+        _approve(self.ma,self.admin,self.wr).assert_not_called()
+        self.assertEqual(PayoutAttempt.objects.filter(
+            withdrawal_request=self.wr,status=PayoutAttempt.STATUS_UNKNOWN).count(),1)
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.available_balance,Decimal("120"))
 
-
-# ── 10. Payout callback FAILED refunds a PROCESSING WR ───────────────────────
 
 class PayoutCallbackProcessingRefundTest(TestCase):
     """

@@ -266,6 +266,7 @@
 </details>
 {% url "admin:simulator_deposittrial_changelist" as deposit_lab_available %}{% if deposit_lab_available %}
 {% include "simulator/deposit_lab_summary.html" with mode="metrics" %}
+{% url "admin:simulator_custodytrial_changelist" as custody_url %}{% if custody_url %}{% include "simulator/custody_lab_summary.html" %}{% endif %}
 {% endif %}
 <footer>
 <span>
