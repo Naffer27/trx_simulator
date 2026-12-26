@@ -23,6 +23,12 @@ def checkout(request,quote_id=None):
     if not _is_email_verified(request.user) or not _has_accepted_terms(request.user):
         return HttpResponse('Verifica tu correo y acepta las condiciones antes de depositar.',status=403)
     q=get_object_or_404(LumaQuote,pk=quote_id,user=request.user) if quote_id else None
+    if q is None:
+        from .psp import guard, PaymentBlocked
+        try:
+            guard("deposit", "luma")
+        except PaymentBlocked as exc:
+            return HttpResponse(str(exc), status=503)
     if q and q.network not in dict(deposit_routes(request.user)) and q.status != 'CREDITED':
         raise Http404
     form_signer = TimestampSigner(salt=f"luma.deposit-form.{request.user.pk}")
@@ -62,7 +68,8 @@ def checkout(request,quote_id=None):
 @csrf_exempt
 @require_POST
 def callback(request):
-    if not enabled():return JsonResponse({'error':'disabled'},status=503)
+    from .luma_payments import receipts_enabled
+    if not receipts_enabled():return JsonResponse({'error':'disabled'},status=503)
     try: size=int(request.META.get('CONTENT_LENGTH') or 0)
     except ValueError:return JsonResponse({'error':'invalid size'},status=400)
     if size>65536:return JsonResponse({'error':'body too large'},status=413)

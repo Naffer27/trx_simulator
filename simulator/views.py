@@ -1559,6 +1559,7 @@ def transfer_funds_view(request):
 # NOWPAYMENTS — imported from service layer
 # ===================================================
 from . import nowpayments as _np
+from . import psp
 
 
 # ===================================================
@@ -1871,48 +1872,23 @@ def challenge_purchase_view(request, product_id):
             except (ValueError, AttributeError):
                 error = f"Moneda no soportada: {crypto_currency}"
             else:
-                deposit = Deposit.objects.create(
-                    user=request.user,
-                    amount_usd=product.price_usd,
-                    crypto_currency=crypto_currency,
-                    status=Deposit.STATUS_PENDING,
-                    challenge_product=product,
-                )
-                logger.info(
-                    "[challenge_purchase] deposit=%d product=%d user=%s amount=%.2f",
-                    deposit.pk, product.pk, request.user.username, float(product.price_usd),
-                )
+                from .aml import entry_restricted, BLOCKED
+                if entry_restricted(request.user):
+                    return HttpResponse(BLOCKED, status=403)
                 try:
-                    callback_url = request.build_absolute_uri(
-                        reverse("simulator:deposit_callback")
-                    )
-                    data = _np.create_payment(
-                        product.price_usd, crypto_currency, deposit.id, callback_url
-                    )
-                    from django.utils.dateparse import parse_datetime
-                    exp_raw = data.get("expiration_estimate_date")
-                    Deposit.objects.filter(pk=deposit.pk).update(
-                        nowpayments_payment_id  = str(data.get("payment_id", "")),
-                        nowpayments_invoice_url = data.get("invoice_url", "") or "",
-                        pay_address             = data.get("pay_address", "") or "",
-                        pay_amount              = data.get("pay_amount"),
-                        expires_at              = parse_datetime(exp_raw) if exp_raw else None,
-                        status                  = data.get("payment_status", Deposit.STATUS_WAITING),
-                    )
-                    return redirect("simulator:deposit_status", deposit_id=deposit.pk)
-                except Exception as exc:
-                    logger.error(
-                        "[challenge_purchase] NP failed deposit=%d %s: %s",
-                        deposit.pk, type(exc).__name__, exc, exc_info=True,
-                    )
-                    Deposit.objects.filter(pk=deposit.pk).update(status=Deposit.STATUS_FAILED)
-                    error = "No se pudo crear el pago. Por favor intenta más tarde."
+                    deposit, fresh = psp.claim(request, price, crypto_currency, product)
+                except psp.PaymentBlocked as exc:
+                    return HttpResponse(str(exc), status=409)
+                if fresh:
+                    psp.dispatch(deposit, request.build_absolute_uri(reverse("simulator:deposit_callback")))
+                return redirect("simulator:deposit_status", deposit_id=deposit.pk)
 
     # Refresh wallet for accurate balance after any concurrent changes
     wallet.refresh_from_db()
     wallet_error = request.session.pop("challenge_error", None)
     from .currencies import CRYPTO_CHOICES
     return render(request, "simulator/challenge_purchase.html", {
+        "psp_form": psp.form_token(request.user, product),
         "product":             product,
         "crypto_choices":      CRYPTO_CHOICES,
         "error":               error,
@@ -2086,6 +2062,12 @@ def deposit_view(request):
             from django.http import HttpResponseForbidden
             return HttpResponseForbidden("Tu cuenta no está habilitada para depósitos.")
         return redirect("simulator:luma_checkout")
+    if not psp.source("deposit"):
+        return HttpResponse(psp.PAUSED, status=503)
+    try:
+        psp.guard("deposit", "nowpayments")
+    except psp.PaymentBlocked as exc:
+        return HttpResponse(str(exc), status=503)
 
     wallet, _ = get_or_create_wallet(request.user)
     error = None
@@ -2120,16 +2102,12 @@ def deposit_view(request):
                     "active_section": "deposit",
                 })
 
-            deposit = Deposit.objects.create(
-                user=request.user,
-                amount_usd=amount_usd,
-                crypto_currency=crypto_currency,
-                status=Deposit.STATUS_PENDING,
-            )
-            logger.info(
-                "[deposit] row created deposit_id=%d user=%s amount_usd=%.2f currency=%s",
-                deposit.id, request.user.username, float(amount_usd), crypto_currency,
-            )
+            try:
+                deposit, fresh = psp.claim(request, amount_usd, crypto_currency)
+            except psp.PaymentBlocked as exc:
+                return HttpResponse(str(exc), status=409)
+            if not fresh:
+                return redirect("simulator:deposit_status", deposit_id=deposit.pk)
             # AUDIT-02 — activates a constant that existed since Phase B but
             # was never called. Procedural, pre-financial moment: stays in
             # AuditLog only (see docs/AUDIT_TRAIL_ENGINE_PLAN.md §2).
@@ -2142,42 +2120,14 @@ def deposit_view(request):
                     "currency": crypto_currency,
                 },
             )
-            try:
-                callback_url = request.build_absolute_uri(
-                    reverse("simulator:deposit_callback")
-                )
-                data = _np.create_payment(
-                    amount_usd, crypto_currency, deposit.id, callback_url
-                )
-                from django.utils.dateparse import parse_datetime
-                exp_raw = data.get("expiration_estimate_date")
-                Deposit.objects.filter(pk=deposit.pk).update(
-                    nowpayments_payment_id = str(data.get("payment_id", "")),
-                    nowpayments_invoice_url= data.get("invoice_url", "") or "",
-                    pay_address            = data.get("pay_address", "") or "",
-                    pay_amount             = data.get("pay_amount"),
-                    expires_at             = parse_datetime(exp_raw) if exp_raw else None,
-                    status                 = data.get("payment_status", Deposit.STATUS_WAITING),
-                )
-                logger.info(
-                    "[deposit] invoice created deposit_id=%d payment_id=%s → redirect",
-                    deposit.id, data.get("payment_id", "?"),
-                )
-                return redirect("simulator:deposit_status", deposit_id=deposit.id)
-
-            except Exception as exc:
-                np_body = getattr(getattr(exc, "response", None), "text", "")[:500]
-                logger.error(
-                    "[deposit] FAILED deposit_id=%d %s: %s np=%s",
-                    deposit.id, type(exc).__name__, exc, np_body, exc_info=True,
-                )
-                Deposit.objects.filter(pk=deposit.pk).update(status=Deposit.STATUS_FAILED)
-                error = "No se pudo crear el pago. Por favor intenta más tarde."
+            psp.dispatch(deposit, request.build_absolute_uri(reverse("simulator:deposit_callback")))
+            return redirect("simulator:deposit_status", deposit_id=deposit.pk)
     else:
         form = DepositForm()
 
     return render(request, "simulator/deposit.html", {
         "form":           form,
+        "psp_form":       psp.form_token(request.user),
         "wallet":         wallet,
         "error":          error,
         "active_section": "deposit",
@@ -2292,6 +2242,14 @@ def deposit_callback(request):
     with transaction.atomic():
         # Two concurrent callbacks serialize here; the loser reads credited=True.
         deposit = Deposit.objects.select_for_update().get(pk=deposit.pk)
+        if psp.PSPIntent.objects.filter(deposit_id=deposit.pk).exists():
+            if (not payment_id or payment_id == "None" or len(payment_id) > 64
+                    or payment_status not in dict(Deposit.STATUS_CHOICES)
+                    or (order_id and order_id != str(deposit.pk))
+                    or (deposit.nowpayments_payment_id and deposit.nowpayments_payment_id != payment_id)
+                    or (data.get("pay_currency") and data["pay_currency"] != to_np_code(deposit.crypto_currency))):
+                return JsonResponse({"error": "Payment needs review"}, status=409)
+            psp.notified(deposit.pk)
 
         # ── Idempotency gate ──────────────────────────────────────────────
         if deposit.credited:
@@ -2516,6 +2474,8 @@ def deposit_status_view(request, deposit_id):
             account_url = reverse("simulator:dashboard_account", args=[account_id])
 
     return render(request, "simulator/deposit_status.html", {
+        "psp_waiting": deposit.status == Deposit.STATUS_PENDING and not deposit.credited
+                       and psp.PSPIntent.objects.filter(deposit_id=deposit.pk, state__in=["review", "sending"]).exists(),
         "posted_amount": statements.posted_amount(deposit),
         "deposit":           deposit,
         "wallet":            wallet,
@@ -2932,6 +2892,12 @@ def withdraw_view(request):
             if not allowed(request.user):
                 messages.error(request,'Tu cuenta no está habilitada para retiros por Luma.')
                 return redirect('simulator:withdraw')
+            try:
+                psp.guard("withdraw", "luma", wallet.available_balance if form.cleaned_data.get(
+                    "withdraw_all") else form.cleaned_data.get("amount_usd"))
+            except psp.PaymentBlocked as exc:
+                messages.error(request, str(exc))
+                return redirect("simulator:withdraw")
             if not permits(wallet.available_balance if form.cleaned_data.get('withdraw_all') else form.cleaned_data.get('amount_usd'),'withdraw'):
                 messages.error(request, f"Revisa el importe del retiro. Mínimo 20 USD y máximo {limit('withdraw'):.2f} USD.")
                 return redirect('simulator:withdraw')
@@ -3117,6 +3083,10 @@ def withdraw_otp_verify_view(request):
         frozen=verified_challenge.amount_usd
         if frozen is None or verified_challenge.user_id!=request.user.pk or verified_challenge.status!=WithdrawalEmailOTPChallenge.STATUS_VERIFIED:
             return None, "Vuelve a iniciar la solicitud de retiro."
+        try:
+            psp.guard("withdraw", "luma", frozen)
+        except psp.PaymentBlocked as exc:
+            return None, str(exc)
         problem=verify_coverage(request.user, frozen, verified_challenge.pk)
         if problem:
             # Require fresh confirmation after any unavailable or insufficient reservation.
@@ -3177,6 +3147,7 @@ def withdraw_otp_verify_view(request):
                     verified_challenge.save(update_fields=['status'])
                     request.session.pop('withdraw_otp_challenge_id',None)
                     return None, "El saldo cambió. Confirma de nuevo el importe del retiro."
+                psp.guard("withdraw", "luma", final_amount)
                 if not allowed(request.user) or not permits(final_amount,'withdraw'):
                     raise ValueError('Retiro fuera del ensayo interno habilitado.')
                 crypto_currency = CURRENCY_BY_ASSET_NETWORK[(verified_challenge.asset, verified_challenge.network)]

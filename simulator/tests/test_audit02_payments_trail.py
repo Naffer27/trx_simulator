@@ -562,9 +562,10 @@ class DepositAuditTrailTests(TestCase):
         user = _make_factory_user()
         self.client.force_login(user)
 
-        self.client.post(
-            "/deposit/", {"amount_usd": "50", "crypto_currency": "btc"},
-        )
+        with self.settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                           LUMA_DEPOSIT_MAX_USDT="100", LUMA_USD_PER_USDT="1"):
+            token = self.client.get("/deposit/").context["psp_form"]
+            self.client.post("/deposit/", {"amount_usd": "50", "crypto_currency": "btc", "psp_form": token})
 
         self.assertTrue(
             AuditLog.objects.filter(event_type="deposit.created", user=user).exists()

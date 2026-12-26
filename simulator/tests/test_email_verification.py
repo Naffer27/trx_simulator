@@ -18,7 +18,7 @@ Covers:
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 
@@ -173,6 +173,8 @@ class UnverifiedUserDepositGateTests(TestCase):
     def tearDown(self):
         _PATCH_RATELIMIT.stop()
 
+    @override_settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                       LUMA_DEPOSIT_MAX_USDT="200", LUMA_USD_PER_USDT="1")
     def test_unverified_user_cannot_deposit(self):
         """POST /deposit/ with unverified email → blocked with error, no Deposit created."""
         from simulator.models import Deposit
@@ -184,6 +186,8 @@ class UnverifiedUserDepositGateTests(TestCase):
         self.assertContains(r, "verifica")
         self.assertEqual(Deposit.objects.filter(user=self.user).count(), 0)
 
+    @override_settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                       LUMA_DEPOSIT_MAX_USDT="200", LUMA_USD_PER_USDT="1")
     def test_verified_user_can_deposit(self):
         """POST /deposit/ with verified email → passes gate (NP call may fail but gate opens)."""
         from simulator.models import Deposit
@@ -193,6 +197,7 @@ class UnverifiedUserDepositGateTests(TestCase):
 
         with patch("simulator.nowpayments.create_payment", side_effect=Exception("NP down")):
             self.client.post(DEPOSIT_URL, {
+                "psp_form": self.client.get(DEPOSIT_URL).context["psp_form"],
                 "amount_usd": "100.00",
                 "crypto_currency": "btc",
             })
@@ -306,11 +311,14 @@ class VerifiedUserPassesAllGatesTests(TestCase):
     def tearDown(self):
         _PATCH_RATELIMIT.stop()
 
+    @override_settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                       LUMA_DEPOSIT_MAX_USDT="200", LUMA_USD_PER_USDT="1")
     def test_verified_user_deposit_gate_passes(self):
         """Verified user's POST to /deposit/ passes the email gate (NP call may fail)."""
         from simulator.models import Deposit
         with patch("simulator.nowpayments.create_payment", side_effect=Exception("NP down")):
             self.client.post(DEPOSIT_URL, {
+                "psp_form": self.client.get(DEPOSIT_URL).context["psp_form"],
                 "amount_usd": "100.00",
                 "crypto_currency": "btc",
             })

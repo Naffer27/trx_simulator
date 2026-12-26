@@ -17,7 +17,7 @@ Covers:
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 
@@ -66,6 +66,8 @@ class DepositTermsGateTests(TestCase):
     def tearDown(self):
         _PATCH_RATELIMIT.stop()
 
+    @override_settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                       LUMA_DEPOSIT_MAX_USDT="200", LUMA_USD_PER_USDT="1")
     def test_user_without_terms_cannot_deposit(self):
         """POST /deposit/ without terms → blocked with error, no Deposit row."""
         from simulator.models import Deposit
@@ -179,11 +181,14 @@ class VerifiedUserWithTermsTests(TestCase):
     def tearDown(self):
         _PATCH_RATELIMIT.stop()
 
+    @override_settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                       LUMA_DEPOSIT_MAX_USDT="200", LUMA_USD_PER_USDT="1")
     def test_user_with_terms_passes_deposit_gate(self):
         """User with accepted terms passes the gate (NP call may fail, gate is open)."""
         from simulator.models import Deposit
         with patch("simulator.nowpayments.create_payment", side_effect=Exception("NP down")):
             self.client.post(DEPOSIT_URL, {
+                "psp_form": self.client.get(DEPOSIT_URL).context["psp_form"],
                 "amount_usd": "100.00",
                 "crypto_currency": "btc",
             })
@@ -211,6 +216,8 @@ class StaleTermsVersionTests(TestCase):
     def tearDown(self):
         _PATCH_RATELIMIT.stop()
 
+    @override_settings(PSP_DEPOSIT_PROVIDER="nowpayments", LUMA_PAYMENTS_ENABLED=False,
+                       LUMA_DEPOSIT_MAX_USDT="200", LUMA_USD_PER_USDT="1")
     def test_old_terms_version_is_rejected(self):
         """Acceptance of an old version does NOT pass the current gate."""
         from simulator.models import Deposit

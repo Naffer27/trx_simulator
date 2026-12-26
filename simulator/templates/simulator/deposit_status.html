@@ -245,7 +245,7 @@
 <div class="ps-wrap">
 
   <!-- ═══════════════ STATUS BANNER ═══════════════ -->
-  <div id="psBanner" class="ps-banner {% if deposit.credited %}ps-banner-success{% elif deposit.status == 'waiting' %}ps-banner-waiting{% elif deposit.status == 'confirming' %}ps-banner-confirming{% else %}ps-banner-failed{% endif %}">
+  <div id="psBanner" class="ps-banner {% if deposit.credited %}ps-banner-success{% elif psp_waiting or deposit.status == 'waiting' %}ps-banner-waiting{% elif deposit.status == 'confirming' %}ps-banner-confirming{% else %}ps-banner-failed{% endif %}">
     <div class="ps-banner-icon" id="psBannerIcon">
       {% if deposit.credited %}
         <i class="fa-solid fa-circle-check"></i>
@@ -262,7 +262,9 @@
         {% if deposit.credited %}{% if is_challenge %}{% ui "Challenge activado" %}{% else %}{% ui "Depósito acreditado" %}{% endif %}{% elif deposit.status == 'waiting' %}{% if is_challenge %}{% ui "Esperando confirmación del pago" %}{% else %}{% ui "Esperando pago" %}{% endif %}{% elif deposit.status == 'confirming' %}{% ui "Confirmando en blockchain" %}{% else %}{{ deposit.get_status_display }}{% endif %}
       </div>
       <div class="ps-banner-sub" id="psBannerSub">
-        {% if deposit.credited %}
+        {% if psp_waiting %}
+          {% if ui_lang == 'en' %}We are checking the provider response. Do not pay or create another request. Keep this reference.{% else %}Estamos verificando la respuesta del proveedor. Conserva esta referencia. No pagues ni crees otra solicitud.{% endif %}
+        {% elif deposit.credited %}
           {% if is_challenge %}{% ui "Tu cuenta Phase 1 está lista. ¡Comienza a operar!" %}{% else %}${{ posted_amount|floatformat:2 }} {% ui "añadidos a tu wallet." %}{% endif %}
         {% elif deposit.status == 'waiting' %}
           {% if is_challenge %}{% ui "Tu challenge se activará automáticamente cuando confirmemos el pago." %}{% else %}{% ui "Envía exactamente el monto indicado a la dirección de abajo." %}{% endif %}
@@ -345,7 +347,7 @@
   {% endif %}
 
   <!-- ═══════════════ INFO ═══════════════ -->
-  {% if not is_final %}
+  {% if not is_final and not psp_waiting %}
   <div style="margin-top:18px;display:flex;flex-direction:column;gap:6px;">
     <div class="ps-info-row">
       <i class="fa-solid fa-shield-halved"></i>

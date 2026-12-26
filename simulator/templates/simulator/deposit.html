@@ -160,6 +160,7 @@
 
     <form method="post" id="depositForm">
       {% csrf_token %}
+      <input type="hidden" name="psp_form" value="{{ psp_form }}">
 
       <!-- Amount -->
       <div class="form-group">

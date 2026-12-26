@@ -1,0 +1,63 @@
+{% extends 'admin/base_site.html' %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> › Centro de Control PSP</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<style>
+.psp{max-width:1120px;line-height:1.55;--rule:var(--hairline-color,#dfe5ea)}
+.psp *{box-sizing:border-box}.psp .mast{background:#102237;color:#edf3fa;border-radius:14px;padding:24px;border-bottom:4px solid #f7ca21}
+.psp .mast h1{color:#fff;font-size:28px;font-weight:650;margin:8px 0}.psp .mast b{font-size:12px;color:#ffd954;letter-spacing:.09em}
+.psp nav,.psp .cols,.psp .buttons,.psp .links{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.psp nav a,.psp section{border:1px solid var(--rule);border-radius:12px;padding:18px;background:var(--body-bg);flex:1 1 230px;color:var(--body-fg);min-width:0}
+.psp nav a[aria-current]{border:2px solid #d5a70a;padding:17px}.psp nav strong{display:block;font-size:17px;margin:3px 0}
+.psp nav small{font-size:12px}.psp section{flex-basis:330px}
+.psp h2{font-size:19px;margin:0 0 12px;padding:0;background:transparent;color:var(--body-fg)}
+.psp label{display:block;font-weight:600;margin:10px 0 4px}
+.psp select,.psp input:not([type=checkbox]){width:100%;max-width:100%;height:38px;padding:7px;font-size:14px;border-radius:6px}
+.psp .button{padding:12px 16px;background:#f8cd25;color:#172333;font-weight:700;height:auto;border-radius:8px}.psp .button.alt{background:#26455f;color:white}
+.psp .events{border-left:4px solid #168968;background:var(--darkened-bg);padding:16px;border-radius:8px;margin:10px 0}
+.psp .events li{font-size:14px}.psp .links a{border-bottom:1px solid}.psp .log{margin:12px 0;padding:10px 0;border-top:1px solid var(--rule);overflow-wrap:anywhere}
+.psp .log a{display:inline-block;margin-left:6px}.psp p{font-size:14px;line-height:1.5}
+@media(max-width:620px){.psp .mast,.psp section{padding:14px}.psp .mast h1{font-size:22px}.psp nav a{flex:1 1 100%}.psp .button{width:100%}}
+</style>
+<div class="psp">
+<div class="mast"><b>MONEY BROKER &nbsp; / &nbsp; TESORERÍA</b><h1>Centro de Control PSP</h1>
+Rutas de nuevas solicitudes · El laboratorio usa datos ficticios y no realiza pagos.</div>
+<nav aria-label="Canal">
+{% for row in rows %}<a href="?channel={{ row.code }}" {% if row.code == code %}aria-current="page"{% endif %}>
+<small>{{ row.label }}</small><strong>{{ row.route }}{% if row.paused %} · En pausa{% endif %}</strong>
+{% if row.ceiling %}Tope adicional de {{ row.ceiling }} USD{% else %}Sin tope adicional{% endif %}</a>{% endfor %}
+</nav>
+<p>Las tarjetas indican la ruta configurada. La disponibilidad del proveedor y los permisos del piloto se comprueban por separado.</p>
+<form method="post" action="{% url 'admin:simulator_psproute_changelist' %}">
+{% csrf_token %}{{ form.channel }}{{ form.revision }}{{ form.non_field_errors }}{{ form.revision.errors }}
+<div class="cols"><section>
+<h2>Ensayo · {{ label }}</h2>
+<p>El cambio de proveedor solo se simula. La prueba usa el tope adicional y la pausa del formulario. No comprueba saldos ni la disponibilidad externa.</p>
+{{ form.primary.as_field_group }}{{ form.reserve.as_field_group }}{{ form.scenario.as_field_group }}{{ form.amount.as_field_group }}
+<div class="buttons"><button type="submit" name="do" value="test" class="button">Simular sin guardar</button></div>
+{% if events %}<div role="status" class="events"><b>Resultado del ensayo</b><ol>{% for event in events %}<li>{{ event }}</li>{% endfor %}</ol></div>{% endif %}
+</section>
+<section><h2>Controles de operación · {{ label }}</h2>
+<p>Guardar aplica la pausa y el tope a las solicitudes nuevas. Dejar el tope vacío conserva los límites propios del canal. El historial y las confirmaciones en curso se mantienen.</p>
+{{ form.ceiling.as_field_group }}{{ form.paused.as_field_group }}{{ form.reason.as_field_group }}
+<p>Los proveedores elegidos a la izquierda se guardan únicamente para ensayos. La ruta de pago autorizada no cambia.</p>
+{{ form.agree.as_field_group }}
+<div class="buttons"><button type="submit" name="do" value="save" class="button alt">Guardar revisión</button></div>
+</section></div></form>
+<section><h2>Seguimiento</h2>
+<div class="links"><a href="{% url 'admin:simulator_pspintent_changelist' %}">Solicitudes NOWPayments</a>
+<a href="{% url 'admin:simulator_pspintent_changelist' %}?state__exact=review">Revisar respuesta</a>
+<a href="{% url 'admin:simulator_deposit_changelist' %}">Depósitos</a>
+<a href="{% url 'admin:simulator_lumapolicy_changelist' %}">Límites Luma</a>
+<a href="{% url 'admin:simulator_lumacase_changelist' %}">Incidencias Luma</a>
+<a href="{% url 'admin:simulator_payoutattempt_changelist' %}">Intentos de retiro</a>
+<a href="{% url 'admin:simulator_providercostrecord_changelist' %}">Costes</a></div>
+<p>Si falta una respuesta, confirma el resultado con el proveedor original antes de reenviar o devolver fondos. Revisa también las solicitudes que permanezcan esperando respuesta.</p></section>
+<section style="margin-top:16px"><h2>Últimas revisiones · {{ label }}</h2>
+{% for row in history %}<div class="log"><b>v{{ row.revision }} · {{ row.created|date:"d/m/Y H:i" }} · Admin #{{ row.actor }}</b>
+<a href="?channel={{ code }}&amp;restore={{ row.pk }}">Cargar como propuesta</a>
+<p>{{ row.reason }}</p>
+{% if row.paused %}En pausa{% else %}Sin pausa{% endif %} · Tope adicional {{ row.ceiling|default_if_none:"sin definir" }} · Ensayo {{ row.get_primary_display }} / {{ row.get_reserve_display|default:"sin reserva" }}
+</div>{% empty %}<p>Todavía no se ha publicado ninguna revisión para este canal.</p>{% endfor %}</section>
+</div>
+{% endblock %}

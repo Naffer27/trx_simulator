@@ -160,7 +160,7 @@ class ChallengePurchaseViewPostTests(TestCase):
             "expiration_estimate_date": None,
         }
         url = reverse("simulator:challenge_purchase", args=[self.product.pk])
-        self.client.post(url, {"crypto_currency": "btc"})
+        self.client.post(url, {"crypto_currency": "btc", "psp_form": self.client.get(url).context["psp_form"]})
 
         deposit = Deposit.objects.filter(user=self.user, challenge_product=self.product).first()
         self.assertIsNotNone(deposit)
@@ -178,7 +178,7 @@ class ChallengePurchaseViewPostTests(TestCase):
             "expiration_estimate_date": None,
         }
         url = reverse("simulator:challenge_purchase", args=[self.product.pk])
-        response = self.client.post(url, {"crypto_currency": "btc"})
+        response = self.client.post(url, {"crypto_currency": "btc", "psp_form": self.client.get(url).context["psp_form"]})
         deposit = Deposit.objects.filter(user=self.user, challenge_product=self.product).first()
         self.assertRedirects(
             response,
@@ -187,12 +187,14 @@ class ChallengePurchaseViewPostTests(TestCase):
         )
 
     @patch("simulator.nowpayments.create_payment", side_effect=Exception("NP down"))
-    def test_post_np_failure_marks_deposit_failed(self, _mock):
+    def test_post_np_unconfirmed_submission_needs_review(self, _mock):
         url = reverse("simulator:challenge_purchase", args=[self.product.pk])
-        self.client.post(url, {"crypto_currency": "btc"})
+        self.client.post(url, {"crypto_currency": "btc", "psp_form": self.client.get(url).context["psp_form"]})
         deposit = Deposit.objects.filter(user=self.user, challenge_product=self.product).first()
         self.assertIsNotNone(deposit)
-        self.assertEqual(deposit.status, "failed")
+        from simulator.psp_models import PSPIntent
+        self.assertEqual(deposit.status, "pending")
+        self.assertEqual(PSPIntent.objects.get(deposit_id=deposit.pk).state, "review")
 
 
 # ── deposit_callback: challenge bifurcation ───────────────────────────────────

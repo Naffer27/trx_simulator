@@ -15,6 +15,22 @@ class LumaError(ValueError): pass
 def enabled():
     return bool(getattr(settings,'LUMA_PAYMENTS_ENABLED',False))
 
+
+def receipts_enabled():
+    # Closing the checkout must not discard signed notices for pending quotes.
+    # Operations can still stop all receipt handling explicitly.
+    switch = getattr(settings, "LUMA_RECEIPTS_ENABLED", os.getenv("LUMA_RECEIPTS_ENABLED"))
+    configured = enabled() or len(getattr(settings, "LUMA_WEBHOOK_SECRET", "") or "") >= 32
+    return configured and (switch is None or str(switch).lower() in ("true", "1"))
+
+
+def _admit(usd):
+    from .psp import guard, PaymentBlocked
+    try:
+        guard("deposit", "luma", usd)
+    except PaymentBlocked as exc:
+        raise LumaError(str(exc)) from exc
+
 def number(value):
     try: result=Decimal(str(value))
     except (InvalidOperation,ValueError,TypeError): raise LumaError('Importe inválido.') from None
@@ -54,6 +70,7 @@ def create_quote(user,gross,network='USDT_TRC20', *, request_id=None):
     fee=(gross*fee_percent/100).quantize(Decimal('.000001'),rounding=ROUND_DOWN)
     net=gross-fee;usd=(net*rate).quantize(Decimal('.01'),rounding=ROUND_DOWN)
     if usd<=0: raise LumaError('El neto es inferior a un centavo USD.')
+    _admit(gross * rate)
     values=dict(network=network,customer_profile={'name':(user.get_username() + (' · ' + user.get_full_name().strip() if user.get_full_name().strip() else ''))[:255],'email':user.email},user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
     unique_enabled=getattr(settings,'LUMA_UNIQUE_DEPOSITS_ENABLED',os.getenv('LUMA_UNIQUE_DEPOSITS_ENABLED','0')=='1')
     if request_id is not None:
@@ -119,6 +136,7 @@ def activate_quote(quote_id,user):
         if q.network not in dict(deposit_routes(user)):
             raise LumaError('Método de depósito no disponible.')
         if q.status=='WAITING': return q
+        _admit(q.credit_usd if q.unique_amount else q.gross_usdt * q.usd_per_usdt)
         require_receiver(q.network)
         if q.status not in ('QUOTED','REQUESTING') or (q.expires_at is not None and q.expires_at<=timezone.now()): raise LumaError('Cotización vencida o no disponible.')
         q.status='REQUESTING';q.save(update_fields=['status'])
@@ -168,7 +186,7 @@ def authenticate(body,header):
     except (TypeError,ValueError):return False
 
 def settle_receipt(payload):
-    if not enabled(): raise LumaError('Integración desactivada.')
+    if not receipts_enabled(): raise LumaError('Recepción de avisos desactivada.')
     try:
         data=payload['data'];r=data['deposit_receipt'];event=payload['event_id'];token=data['token']
         if payload['event']!='payment_intent.verified' or data['status']!='VERIFIED' or r['event_id']!=event or not isinstance(event,str) or not 0<len(event)<=200: raise LumaError('Evento inválido.')

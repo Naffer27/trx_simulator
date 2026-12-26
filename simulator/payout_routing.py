@@ -13,6 +13,14 @@ def new_withdrawal_adapter(withdrawal):
     from .luma_pilot import allowed
     if not allowed(withdrawal.user):
         raise ProviderError('Esta cuenta no está habilitada para el ensayo de retiros Luma.')
+    # A saved pause must not strand a previously debited withdrawal.
+    # Admission and the final pre-debit check are in the OTP flow.
+    if not getattr(withdrawal, "pk", None):
+        from .psp import guard, PaymentBlocked
+        try:
+            guard("withdraw", "luma", getattr(withdrawal, "amount_usd", None))
+        except PaymentBlocked as exc:
+            raise ProviderError(str(exc)) from exc
     # Registration is explicit. No fallback to NOWPayments on missing adapter.
     from .payout_providers import get_adapter_for_provider
     try:

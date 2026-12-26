@@ -6,14 +6,14 @@ from django.utils import timezone
 from django.core.cache import cache
 from .luma_controls import LumaPolicy, report
 from .luma_models import LumaQuote
-from .luma_payments import enabled
+from .luma_payments import receipts_enabled
 from .luma_withdrawals import LumaManualAdapter
 from .payout_providers import ProviderError
 
 
 def recover_deposits(batch_size=20):
     policy=LumaPolicy.objects.filter(pk=1,recover=True,since__isnull=False).first()
-    if not policy or not enabled():
+    if not policy or not receipts_enabled():
         return {'enabled':False}
     now=timezone.now()
     cursor=cache.get('luma:recovery:after')

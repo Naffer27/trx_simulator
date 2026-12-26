@@ -5277,6 +5277,7 @@ class LoginPasskeyChallenge(models.Model):
 
 # Independent, disabled-by-default Lumayra payment integration.
 from .luma_models import LumaQuote  # noqa: E402,F401
+from .psp_models import PSPRoute, PSPIntent  # noqa: E402,F401
 
 
 # Prospective IB percentage schedules; no automatic activation.
