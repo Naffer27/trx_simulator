@@ -92,7 +92,8 @@ def submit_withdraw_otp(client, challenge, code: str):
     CORRECTION-01) — wrapped in PATCH_AUTO_PAYOUT_ADAPTER so it never hits
     the real NowPayments API.
     """
-    with PATCH_AUTO_PAYOUT_ADAPTER:
+    # Mock the external balance probe only in this offline test helper.
+    with PATCH_AUTO_PAYOUT_ADAPTER, patch("simulator.luma_controls.verify_coverage",return_value=""):
         return client.post("/withdraw/otp/", {"challenge_id": challenge.id, "code": code})
 
 

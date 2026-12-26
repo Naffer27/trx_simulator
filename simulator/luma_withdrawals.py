@@ -33,8 +33,9 @@ class LumaManualAdapter:
 
     def _payload(self, attempt):
         w=attempt.withdrawal_request
-        from .luma_pilot import allowed, amount_allowed
-        if not allowed(w.user) or not amount_allowed(w.amount_usd):
+        from .luma_pilot import allowed
+        from .luma_controls import permits
+        if not allowed(w.user) or not permits(w.amount_usd,'withdraw'):
             raise ProviderAuthError('Retiro fuera del ensayo habilitado; no se envió.')
         if w.net_amount is None or w.net_amount != attempt.provider_amount:
             raise ProviderAuthError('El neto no coincide con el importe reservado; no se envió.')
@@ -60,6 +61,7 @@ class LumaManualAdapter:
     def create_payout(self, attempt, *, callback_url=''):
         payload=self._payload(attempt);base,headers=self._connection()
         headers['Idempotency-Key']=payload['id']
+        headers['X-Money-Reservation']='1'
         try:
             response=requests.post(base+'/api/v1/withdrawals/',json=payload,headers=headers,
                                    timeout=15,allow_redirects=False)
@@ -81,9 +83,21 @@ class LumaManualAdapter:
                 destination=attempt.destination_address,currency='USDT',network='USDT_TRC20')
             base,headers=self._connection()
             response=requests.get(base+'/api/v1/withdrawals/'+expected['id']+'/',headers=headers,timeout=15,allow_redirects=False)
-            if response.status_code==404: return PayoutLookupResult(PayoutLookupOutcome.NOT_FOUND)
+            if response.status_code==404:
+                from .luma_controls import report
+                report(f'RET-{w.pk}','Referencia sin confirmación. No reenviar ni devolver sin comprobante.')
+                return PayoutLookupResult(PayoutLookupOutcome.NOT_FOUND)
             if response.status_code!=200: return PayoutLookupResult(PayoutLookupOutcome.UNAVAILABLE)
-            data=self._validate(response.json(),expected)
+            body=response.json()
+            if isinstance(body,dict) and body.get('status')=='NOT_RESERVED':
+                # A 404, 422 or bare negative response is NEVER proof of no reservation.
+                if (all(body.get(k)==expected[k] for k in ('id','customer_id','destination','currency','network'))
+                        and all(Decimal(str(body[k]))==Decimal(expected[k]) for k in ('gross','broker_fee','net'))
+                        and body.get('safe_refund') is True and body.get('chain_verified') is False
+                        and body.get('tx_hash')==''):
+                    return PayoutLookupResult(PayoutLookupOutcome.FOUND_FAILED,expected['id'],'','NOT_RESERVED',body)
+                return PayoutLookupResult(PayoutLookupOutcome.AMBIGUOUS)
+            data=self._validate(body,expected)
             status=data['status']; outcome=PayoutLookupOutcome.AMBIGUOUS
             if status in ('REQUESTED','UNDER_REVIEW','APPROVED','PROCESSING'):
                 outcome=PayoutLookupOutcome.FOUND_PROCESSING

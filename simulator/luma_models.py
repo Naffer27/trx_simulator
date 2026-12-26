@@ -40,3 +40,5 @@ class LumaQuote(models.Model):
     wallet_transaction = models.OneToOneField('WalletTransaction',null=True,on_delete=models.PROTECT)
     class Meta:
         constraints=[models.CheckConstraint(condition=models.Q(gross_usdt__gt=0,net_usdt__gt=0,fee_usdt__gte=0,usd_per_usdt__gt=0,credit_usd__gt=0),name='luma_quote_positive')]
+
+from .luma_controls import LumaPolicy, LumaCase  # noqa: F401, E402

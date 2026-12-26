@@ -516,7 +516,7 @@ class CaseECrashSafetyTests(TestCase):
 
 def _run_locked_retry(fn, barrier, results, index, max_retries=40):
     with connection.cursor() as cur:
-        cur.execute("PRAGMA busy_timeout = 30000;")
+        if connection.vendor=="sqlite": cur.execute("PRAGMA busy_timeout = 30000;")
     barrier.wait(timeout=5)
     attempt = 0
     try:

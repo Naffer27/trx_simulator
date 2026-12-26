@@ -257,6 +257,12 @@ def reconcile_unknown_payouts_task(self, batch_size: int = 100) -> dict:
         processing_result["checked"], processing_result["resolved"], processing_result["still_processing"],
     )
     result["processing"] = processing_result
+    # Delivery recovery cannot replace or abort the payout reconciliation above.
+    try:
+        from .luma_recovery import recover_deposits
+        recover_deposits()
+    except Exception:
+        logger.exception("Luma · revisar la recuperación de avisos")
     return result
 
 

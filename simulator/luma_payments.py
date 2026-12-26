@@ -31,12 +31,20 @@ def require_receiver(network):
     if network in ('USDT_ERC20', 'USDC_ERC20') and not getattr(settings, 'LUMA_ETHEREUM_RECEIVING_READY', False):
         raise LumaError('Ethereum está pendiente de una dirección de tesorería para el piloto. Todavía no se puede generar una instrucción de pago.')
 
-def create_quote(user,gross,network='USDT_TRC20'):
+def _same_quote(q,user,network,gross,project):
+    base=q.credit_usd if q.unique_amount else q.gross_usdt
+    if q.user_id!=user.pk or q.network!=network or base!=gross or q.project_slug!=project:
+        raise LumaError('La solicitud ya se usó con otros datos. Abre un depósito nuevo.')
+    return q
+
+
+def create_quote(user,gross,network='USDT_TRC20', *, request_id=None):
     if network not in dict(deposit_routes(user)):
         raise LumaError('Método de depósito no disponible.')
     require_receiver(network)
-    from .luma_pilot import deposit_allowed as allowed,amount_allowed
-    if not allowed(user) or not amount_allowed(gross): raise LumaError('Ensayo interno: cuenta o importe no autorizado.')
+    from .luma_pilot import deposit_allowed as allowed
+    from .luma_controls import permits
+    if not allowed(user) or not permits(gross,'deposit'): raise LumaError('Ensayo interno: cuenta o importe no autorizado.')
     if not enabled(): raise LumaError('Luma está desactivado.')
     gross=number(gross);rate=number(getattr(settings, 'LUMA_USD_PER_' + network.split('_')[0], '0'))
     fee_percent=number(getattr(settings,'LUMA_FEE_PERCENT','-1'))
@@ -48,8 +56,17 @@ def create_quote(user,gross,network='USDT_TRC20'):
     if usd<=0: raise LumaError('El neto es inferior a un centavo USD.')
     values=dict(network=network,customer_profile={'name':(user.get_username() + (' · ' + user.get_full_name().strip() if user.get_full_name().strip() else ''))[:255],'email':user.email},user=user,gross_usdt=gross,fee_usdt=fee,net_usdt=net,usd_per_usdt=rate,credit_usd=usd,project_slug=project,customer_ref=f'money-user:{user.pk}',expires_at=None)
     unique_enabled=getattr(settings,'LUMA_UNIQUE_DEPOSITS_ENABLED',os.getenv('LUMA_UNIQUE_DEPOSITS_ENABLED','0')=='1')
+    if request_id is not None:
+        # The signed form UUID is the idempotency key for both deposit modes.
+        values['id']=request_id
+        prior=LumaQuote.objects.filter(pk=request_id).first()
+        if prior:
+            return _same_quote(prior,user,network,gross,project)
     if not unique_enabled or network != 'USDT_TRC20':
-        return LumaQuote.objects.create(**values)
+        if request_id is None:
+            return LumaQuote.objects.create(**values)
+        q,_=LumaQuote.objects.get_or_create(pk=request_id,defaults=values)
+        return _same_quote(q,user,network,gross,project)
     if fee_percent!=0 or rate!=1:
         raise LumaError('La identificación automática requiere la cotización sin comisión 1:1 configurada.')
     # Reserve forever, including abandoned quotes: late transfers must not be
@@ -61,6 +78,10 @@ def create_quote(user,gross,network='USDT_TRC20'):
                 if LumaQuote.objects.filter(project_slug=project,gross_usdt=exact).exists():continue
                 return LumaQuote.objects.create(**dict(values,gross_usdt=exact,net_usdt=exact,unique_amount=exact))
         except IntegrityError:
+            if request_id is not None:
+                q=LumaQuote.objects.filter(pk=request_id).first()
+                if q:
+                    return _same_quote(q,user,network,gross,project)
             continue
     raise LumaError('No hay un importe único disponible. Contacta con soporte antes de enviar fondos.')
 
@@ -87,13 +108,14 @@ def _payment_response_data(response):
     return data
 
 def activate_quote(quote_id,user):
-    from .luma_pilot import deposit_allowed as allowed,amount_allowed
+    from .luma_pilot import deposit_allowed as allowed
+    from .luma_controls import permits
     if not allowed(user): raise LumaError('Ensayo interno: cuenta no autorizada.')
     if not enabled(): raise LumaError('Luma está desactivado.')
     # Fixed idempotency key and request body, including after network timeout.
     with transaction.atomic():
         q=LumaQuote.objects.select_for_update().get(pk=quote_id,user=user)
-        if not amount_allowed(q.gross_usdt.quantize(Decimal('.01'),rounding=ROUND_DOWN) if q.unique_amount else q.gross_usdt): raise LumaError('Importe fuera del ensayo interno.')
+        if not permits(q.credit_usd if q.unique_amount else q.gross_usdt,'deposit'): raise LumaError('Importe fuera del ensayo interno.')
         if q.network not in dict(deposit_routes(user)):
             raise LumaError('Método de depósito no disponible.')
         if q.status=='WAITING': return q
@@ -122,11 +144,13 @@ def activate_quote(quote_id,user):
         valid=(data['currency']==q.currency and data['network']==q.network and number(data['amount'])==q.gross_usdt and data['customer']['id']==q.customer_ref and data['metadata']['money_quote']==str(q.pk) and number(fq['fee'])==q.fee_usdt and number(fq['net'])==q.net_usdt and isinstance(token,str) and 0<len(token)<=100 and urlparse(pay_url).scheme=='https' and urlparse(pay_url).netloc==urlparse(base).netloc)
     except (KeyError,TypeError,LumaError): valid=False
     if not valid:
-        LumaQuote.objects.filter(pk=q.pk).update(status='REVIEW')
+        from .luma_controls import report
+        LumaQuote.objects.filter(pk=q.pk,status='REQUESTING').update(status='REVIEW')
+        report(f'DEP-{q.pk}','Respuesta de cobro incompleta o diferente')
         raise LumaError('El cobro no coincide con la cotización. Requiere revisión.')
     with transaction.atomic():
         q=LumaQuote.objects.select_for_update().get(pk=q.pk)
-        if q.status=='WAITING':
+        if q.status in ('WAITING','CREDITED'):
             if q.intent_token!=token: raise LumaError('Conflicto de cobro.')
             return q
         if q.status!='REQUESTING': raise LumaError('Estado no válido.')

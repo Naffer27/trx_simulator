@@ -23,20 +23,29 @@
 {% if quote_expired %}<p class="deposit-error">{% ui "Cotización vencida. Si ya pagaste, no repitas el envío y contacta con soporte." %}</p>{% else %}<form method="post">{% csrf_token %}<label style="display:flex;gap:10px;align-items:flex-start;line-height:1.5"><input type="checkbox" name="accept" value="yes" required> {% ui "Confirmo el importe, el tipo de cambio y el saldo que recibiré." %}</label><button class="submit-btn">{% ui "VER DIRECCIÓN Y QR" %}</button></form>{% endif %}
 {% else %}
 <form method="post" id="depositForm">
+      <input type="hidden" name="deposit_form" value="{{ deposit_form }}">
       {% csrf_token %}
 
+      {% if deposit_limit %}
+      <p class="subtitle">{% ui "Máximo por depósito" %} · {{ deposit_limit|floatformat:2 }}</p>
+      {% endif %}
+      {% if not pilot_withdraw %}
+      <p role="note" class="deposit-error">{% ui "Los retiros por Luma están limitados al piloto. Tu cuenta no está habilitada para retirar por esta vía. Consulta con soporte antes de depositar." %}</p>
+      {% else %}
+      <p role="note" class="subtitle">{% ui "Retiros del piloto por TRON sujetos a verificación de tesorería. Máximo en Money" %} · {{ withdraw_limit|floatformat:2 }} USD</p>
+      {% endif %}
       <!-- Amount -->
       <div class="form-group">
         <div class="field-label">{% if routes|length > 1 %}{% ui "Importe a depositar" %}{% else %}{% ui "Importe en USDT" %}{% endif %}</div>
         <div class="preset-grid" id="presetGrid">
-          <button type="button" class="preset-btn" data-amount="20">$20</button>
-          <button type="button" class="preset-btn" data-amount="50">$50</button>
-          <button type="button" class="preset-btn" data-amount="100">$100</button>
-          <button type="button" class="preset-btn" data-amount="250">$250</button>
-          <button type="button" class="preset-btn" data-amount="500">$500</button>
-          <button type="button" class="preset-btn" data-amount="1000">$1,000</button>
+          {% if deposit_limit >= 20 %}<button type="button" class="preset-btn" data-amount="20">$20</button>{% endif %}
+          {% if deposit_limit >= 50 %}<button type="button" class="preset-btn" data-amount="50">$50</button>{% endif %}
+          {% if deposit_limit >= 100 %}<button type="button" class="preset-btn" data-amount="100">$100</button>{% endif %}
+          {% if deposit_limit >= 250 %}<button type="button" class="preset-btn" data-amount="250">$250</button>{% endif %}
+          {% if deposit_limit >= 500 %}<button type="button" class="preset-btn" data-amount="500">$500</button>{% endif %}
+          {% if deposit_limit >= 1000 %}<button type="button" class="preset-btn" data-amount="1000">$1,000</button>{% endif %}
         </div>
-        <input type="number" name="gross_usdt" id="id_amount_usd" class="deposit-input" step="0.01" min="0.01" placeholder="25.00" required>
+        <input type="number" name="gross_usdt" id="id_amount_usd" class="deposit-input" step="0.01" min="0.01" max="{{ deposit_limit|floatformat:'2u' }}" placeholder="0.00" required>
         {% if form.amount_usd.errors %}
           <div style="color:#ef5350;font-size:.78rem;margin-top:4px;">{% ui_errors form.amount_usd.errors %}</div>
         {% endif %}
@@ -59,8 +68,6 @@
       <button type="submit" class="submit-btn">{% ui "CONTINUAR AL PAGO" %}</button>
     </form>
 {% endif %}
-{% for instruction in instructions %}<p><a style="color:var(--gold)" href="{% url 'simulator:luma_quote' instruction.pk %}">{% ui "Ver mi dirección e instrucciones de depósito" %} · {{ instruction.get_network_display }}</a></p>{% endfor %}
-{% if recent %}<hr class="divider"><div class="field-label">{% ui "Depósitos acreditados" %}</div>{% for item in recent %}<p><a style="color:var(--gold)" href="{% url 'simulator:luma_quote' item.pk %}">{{ item.gross_usdt|floatformat:2 }} {{ item.get_network_display }} · {{ item.created_at|date:"d/m H:i" }} →</a></p>{% endfor %}{% endif %}
     <div class="info-row">
       <span>&#9432;</span>
       {% ui "La dirección y el QR aparecerán aquí, dentro de Money." %}
@@ -70,12 +77,6 @@
       {% ui "El gasto de red se paga aparte desde tu wallet." %}
     </div>
 
-    <hr class="divider">
-    <div style="text-align:center;">
-      <a href="{% url 'simulator:deposit_history' %}" style="color:var(--gold);font-size:.78rem;text-decoration:none;">
-        {% ui "Ver historial de depósitos →" %}
-      </a>
-    </div>
   </div>
 </div>
 {% endblock %}

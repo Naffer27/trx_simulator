@@ -45,6 +45,12 @@ class UnifiedDepositAdminTests(TestCase):
     def request(self, params=None, user=None, method='get'):
         r = getattr(self.rf, method)('/', data=params or {})
         r.user = user or self.owner
+        from django.contrib.sessions.backends.db import SessionStore
+        from simulator.staff_access import SESSION_KEY, revision
+        r.session=SessionStore()
+        r.session['2fa_verified']=True
+        r.session[SESSION_KEY]=revision(r.user.pk)
+
         return r
 
     def render(self, params=None, user=None):
@@ -82,7 +88,7 @@ class UnifiedDepositAdminTests(TestCase):
         from simulator.models import LoginSessionLease
         from simulator.session_security import digest
         request = self.request()
-        request.session = SessionStore(session_key='admin-overview-test-session')
+        request.session.create()
         LoginSessionLease.objects.create(
             session_digest=digest(request.session.session_key), user=self.owner,
             expires_at=timezone.now()+timedelta(minutes=5),

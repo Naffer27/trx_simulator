@@ -216,6 +216,7 @@ class DuplicatePendingWithdrawalTests(TestCase):
 
 class WithdrawalAtomicRollbackTests(TestCase):
     def setUp(self):
+        self.enterContext(patch("simulator.luma_controls.verify_coverage", return_value=""))
         _PATCH_RATELIMIT.start()
         _PATCH_TOTP.start()
         self.user   = make_user(email="atomic@test.com")
@@ -479,8 +480,8 @@ class WithdrawalAdminAuditLogTests(TestCase):
             self.wallet.id, Decimal("80"), WalletTransaction.TX_WITHDRAW, note="test"
         )
         self.wr = WithdrawalRequest.objects.create(
-            user=self.user, amount_usd=Decimal("80"), crypto_currency="btc",
-            wallet_address="bc1qtest000000000000000000000000000000000",
+            user=self.user, amount_usd=Decimal("80"), crypto_currency="usdttrc20",
+            wallet_address="TTest1aaaaaaaaaaaaaaaaaaaaaaaa1234",
             status=WithdrawalRequest.STATUS_PENDING,
             debit_tx=self.debit_tx,
         )
@@ -488,17 +489,19 @@ class WithdrawalAdminAuditLogTests(TestCase):
     def _admin_request(self):
         from django.contrib.messages.storage.cookie import CookieStorage
         request = RequestFactory().post("/admin/")
+        from simulator.models import TOTPDevice
+        from simulator.staff_access import SESSION_KEY,revision
+        TOTPDevice.objects.get_or_create(user=self.admin, defaults={'secret':'synthetic','confirmed':True})
+        request.session={'2fa_verified':True,SESSION_KEY:revision(self.admin.pk)}
         request.user = self.admin
         request._messages = CookieStorage(request)
         return request
 
     @patch("simulator.tasks.send_email_async.delay")
-    @patch("simulator.nowpayments.estimate_price", return_value=Decimal("0.001"))
-    @patch("simulator.nowpayments.create_payout_with_token", return_value={
-        "id": "batch_01", "status": "CREATED",
-        "withdrawals": [{"id": "pay_01"}],
-    })
-    def test_approved_creates_audit_log(self, _payout, _price, _email):
+    @patch("simulator.luma_withdrawals.LumaManualAdapter.create_payout")
+    def test_approved_creates_audit_log(self, _payout, _email):
+        from simulator.payout_providers import PayoutSubmissionResult
+        _payout.return_value = PayoutSubmissionResult(True, "demo-01", "", Decimal("80"), "CREATED")
         from simulator.admin import approve_withdrawals
         from django.contrib.admin.sites import AdminSite
         from simulator.admin import WithdrawalRequestAdmin
@@ -544,18 +547,17 @@ class WithdrawalAdminAuditLogTests(TestCase):
 @override_settings(WALLET_WITHDRAWAL_ENABLED_ASSETS=["usdttrc20", "btc"])
 class WithdrawalEmailTests(TestCase):
     def setUp(self):
+        self.enterContext(patch("simulator.luma_controls.verify_coverage", return_value=""))
         _PATCH_RATELIMIT.start()
         _PATCH_TOTP.start()
         self.user   = make_user(email="emailtest@test.com")
         self.wallet = make_wallet(self.user, initial_balance=Decimal("2000"))
         _make_device(self.user)
         make_kyc_approved(self.user)
-        # Same literal address the original suite asserted a masked form of
-        # ("bc1qte...0000") — factory bypasses form validation, so the
-        # literal string is preserved exactly.
+        # The Luma pilot accepts USDT on TRC20. Keep a stable synthetic address for masking checks.
         self.vw = make_verified_withdrawal_wallet(
-            self.user, asset="BTC", network="BTC_MAINNET",
-            address="bc1qtest000000000000000000000000000000000",
+            self.user, asset="USDT", network="TRC20",
+            address="TTest1aaaaaaaaaaaaaaaaaaaaaaaa1234",
         )
         self.client.force_login(self.user)
 
@@ -567,7 +569,7 @@ class WithdrawalEmailTests(TestCase):
         with fixed_otp_code("123456") as code:
             r1, challenge = submit_withdraw_request(
                 self.client, self.user, verified_wallet=self.vw, amount_usd=Decimal("1500.00"),
-                crypto_currency="btc",
+                crypto_currency="usdttrc20",
             )
             if mock_delay is not None:
                 mock_delay.reset_mock()
@@ -598,7 +600,7 @@ class WithdrawalEmailTests(TestCase):
     @patch("simulator.tasks.send_email_async.delay")
     def test_wallet_address_masked_in_user_email(self, mock_delay):
         """Full wallet address must NOT appear in any outbound email body."""
-        full_addr = "bc1qtest000000000000000000000000000000000"
+        full_addr = "TTest1aaaaaaaaaaaaaaaaaaaaaaaa1234"
         self._complete_withdrawal(mock_delay)
         for c in mock_delay.call_args_list:
             body = c.kwargs.get("message", "")
@@ -607,7 +609,7 @@ class WithdrawalEmailTests(TestCase):
 
     @patch("simulator.tasks.send_email_async.delay")
     def test_wallet_address_masked_format_in_user_email(self, mock_delay):
-        """Masked address in the format 'bc1qte...0000' must appear in user email."""
+        """Masked address in the format 'TTest1...1234' must appear in user email."""
         self._complete_withdrawal(mock_delay)
         user_calls = [
             c for c in mock_delay.call_args_list
@@ -616,7 +618,7 @@ class WithdrawalEmailTests(TestCase):
         ]
         self.assertTrue(len(user_calls) >= 1)
         body = user_calls[0].kwargs.get("message", "")
-        self.assertIn("bc1qte...0000", body)
+        self.assertIn("TTest1...1234", body)
 
     @patch("simulator.tasks.send_email_async.delay")
     def test_email_failure_does_not_break_withdrawal_creation(self, mock_delay):
@@ -633,8 +635,8 @@ class WithdrawalEmailTests(TestCase):
             self.wallet.id, Decimal("80"), WalletTransaction.TX_WITHDRAW, note="test"
         )
         wr = WithdrawalRequest.objects.create(
-            user=self.user, amount_usd=Decimal("80"), crypto_currency="btc",
-            wallet_address="bc1qtest000000000000000000000000000000000",
+            user=self.user, amount_usd=Decimal("80"), crypto_currency="usdttrc20",
+            wallet_address="TTest1aaaaaaaaaaaaaaaaaaaaaaaa1234",
             status=WithdrawalRequest.STATUS_APPROVED,
             np_payout_id="np_pay_099", np_batch_id="batch_099", debit_tx=debit_tx,
         )
@@ -653,12 +655,12 @@ class WithdrawalEmailTests(TestCase):
     def test_completed_callback_wallet_address_masked(self, _sig, mock_delay):
         """Full wallet address must not appear in the COMPLETED callback email."""
         from simulator.wallet_ledger import debit_wallet
-        full_addr = "bc1qtest000000000000000000000000000000000"
+        full_addr = "TTest1aaaaaaaaaaaaaaaaaaaaaaaa1234"
         debit_tx = debit_wallet(
             self.wallet.id, Decimal("80"), WalletTransaction.TX_WITHDRAW, note="test"
         )
         wr = WithdrawalRequest.objects.create(
-            user=self.user, amount_usd=Decimal("80"), crypto_currency="btc",
+            user=self.user, amount_usd=Decimal("80"), crypto_currency="usdttrc20",
             wallet_address=full_addr,
             status=WithdrawalRequest.STATUS_APPROVED,
             np_payout_id="np_pay_100", np_batch_id="batch_100", debit_tx=debit_tx,

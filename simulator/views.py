@@ -2927,9 +2927,13 @@ def withdraw_view(request):
     if request.method == "POST":
         form = WithdrawForm(request.POST, user=request.user)
         if form.is_valid():
-            from .luma_pilot import allowed, amount_allowed
-            if not allowed(request.user) or not amount_allowed((wallet.available_balance if form.cleaned_data.get('withdraw_all') else form.cleaned_data.get('amount_usd'))):
-                messages.error(request, 'Retiro fuera del ensayo interno habilitado (máximo 25 USD).')
+            from .luma_pilot import allowed
+            from .luma_controls import limit, permits
+            if not allowed(request.user):
+                messages.error(request,'Tu cuenta no está habilitada para retiros por Luma.')
+                return redirect('simulator:withdraw')
+            if not permits(wallet.available_balance if form.cleaned_data.get('withdraw_all') else form.cleaned_data.get('amount_usd'),'withdraw'):
+                messages.error(request, f"Revisa el importe del retiro. Mínimo 20 USD y máximo {limit('withdraw'):.2f} USD.")
                 return redirect('simulator:withdraw')
             # ── Compliance gates (email → terms → 2FA → KYC) — SAME order as before ──
             if not _is_email_verified(request.user):
@@ -3051,7 +3055,9 @@ def withdraw_view(request):
         for a, n in ASSET_NETWORK_BY_CURRENCY.values()
     )
 
+    from .luma_controls import limit
     return render(request, "simulator/withdraw.html", {
+        "luma_withdraw_limit":limit('withdraw'),
         "form":                form,
         "wallet":              wallet,
         "error":               error,
@@ -3107,6 +3113,17 @@ def withdraw_otp_verify_view(request):
 
     def _finalize(verified_challenge):
         """Create WithdrawalRequest + debit_wallet() from the frozen payload."""
+        from .luma_controls import verify_coverage, permits
+        frozen=verified_challenge.amount_usd
+        if frozen is None or verified_challenge.user_id!=request.user.pk or verified_challenge.status!=WithdrawalEmailOTPChallenge.STATUS_VERIFIED:
+            return None, "Vuelve a iniciar la solicitud de retiro."
+        problem=verify_coverage(request.user, frozen, verified_challenge.pk)
+        if problem:
+            # Require fresh confirmation after any unavailable or insufficient reservation.
+            WithdrawalEmailOTPChallenge.objects.filter(pk=verified_challenge.pk,user=request.user,
+                status=WithdrawalEmailOTPChallenge.STATUS_VERIFIED).update(status=WithdrawalEmailOTPChallenge.STATUS_EXPIRED)
+            request.session.pop('withdraw_otp_challenge_id',None)
+            return None, problem
         wallet, _ = get_or_create_wallet(request.user)
         try:
             with transaction.atomic():
@@ -3154,8 +3171,13 @@ def withdraw_otp_verify_view(request):
                 if final_amount < Decimal("20"):
                     raise _BelowMinimumWithdrawal()
 
-                from .luma_pilot import allowed, amount_allowed
-                if not allowed(request.user) or not amount_allowed(final_amount):
+                from .luma_pilot import allowed
+                if final_amount!=frozen or verified_challenge.amount_usd!=frozen:
+                    verified_challenge.status = WithdrawalEmailOTPChallenge.STATUS_EXPIRED
+                    verified_challenge.save(update_fields=['status'])
+                    request.session.pop('withdraw_otp_challenge_id',None)
+                    return None, "El saldo cambió. Confirma de nuevo el importe del retiro."
+                if not allowed(request.user) or not permits(final_amount,'withdraw'):
                     raise ValueError('Retiro fuera del ensayo interno habilitado.')
                 crypto_currency = CURRENCY_BY_ASSET_NETWORK[(verified_challenge.asset, verified_challenge.network)]
                 if crypto_currency != 'usdttrc20':

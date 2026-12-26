@@ -295,10 +295,11 @@
       <div class="form-group">
         <div class="field-label">{% ui "Monto en USD" %}</div>
         <div class="preset-grid" id="presetGrid">
-          <button type="button" class="preset-btn" data-amount="1000">$1,000</button>
-          <button type="button" class="preset-btn" data-amount="2500">$2,500</button>
-          <button type="button" class="preset-btn" data-amount="5000">$5,000</button>
+          {% if luma_withdraw_limit >= 1000 %}<button type="button" class="preset-btn" data-amount="1000">$1,000</button>{% endif %}
+          {% if luma_withdraw_limit >= 2500 %}<button type="button" class="preset-btn" data-amount="2500">$2,500</button>{% endif %}
+          {% if luma_withdraw_limit >= 5000 %}<button type="button" class="preset-btn" data-amount="5000">$5,000</button>{% endif %}
         </div>
+        <div class="field-label">{% ui "Máximo por retiro en Money" %} · {{ luma_withdraw_limit|floatformat:2 }} USD</div>
         {{ form.amount_usd }}
         {% if form.amount_usd.errors %}
           <div style="color:#ef5350;font-size:.78rem;margin-top:4px;">{% ui_errors form.amount_usd.errors %}</div>
