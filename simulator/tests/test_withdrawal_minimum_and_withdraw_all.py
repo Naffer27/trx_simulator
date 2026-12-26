@@ -101,7 +101,9 @@ class WithdrawAllMinimumTests(TestCase):
         # Early advisory check in withdraw_view fires before any challenge
         # is created — no OTP step, no email, no WithdrawalRequest.
         self.assertIsNone(challenge)
-        self.assertContains(r1, "El monto mínimo de retiro es $20.00 USD.")
+        self.assertRedirects(r1, "/withdraw/", fetch_redirect_response=False)
+        from django.contrib.messages import get_messages
+        self.assertTrue(any("Mínimo 20 USD" in str(msg) for msg in get_messages(r1.wsgi_request)))
         self.assertFalse(WithdrawalRequest.objects.filter(user=self.user).exists())
         mock_email.assert_not_called()
         wallet.refresh_from_db()
@@ -174,10 +176,8 @@ class WithdrawAllTests(TestCase):
         wr = WithdrawalRequest.objects.get(user=self.user)
         self.assertEqual(wr.amount_usd, Decimal("777.00"))
 
-    def test_withdraw_all_uses_fresh_balance_not_stale_snapshot(self):
-        """A deposit lands AFTER the challenge is created but BEFORE the
-        OTP is verified — the debit must reflect the balance at verify
-        time, not whatever was in the wallet when the challenge was made."""
+    def test_withdraw_all_changed_balance_requires_new_confirmation(self):
+        """An OTP for 400 USD must not authorize 1,000 USD after a late deposit."""
         wallet = make_wallet(self.user, initial_balance=Decimal("400"))
         with PATCH_TOTP, PATCH_EMAIL, PATCH_RATELIMIT, fixed_otp_code("123456") as code:
             r1, challenge = submit_withdraw_request(self.client, self.user, verified_wallet=self.vw, withdraw_all=True)
@@ -185,11 +185,12 @@ class WithdrawAllTests(TestCase):
             # Balance moves AFTER the challenge exists.
             credit_wallet(wallet.id, Decimal("600"), WalletTransaction.TX_DEPOSIT, note="late deposit")
             r2 = submit_withdraw_otp(self.client, challenge, code)
-        self.assertRedirects(r2, "/withdraw/history/", fetch_redirect_response=False)
-        wr = WithdrawalRequest.objects.get(user=self.user)
-        self.assertEqual(wr.amount_usd, Decimal("1000.00"))  # 400 + 600, not the stale 400
+        self.assertContains(r2, "El saldo cambió")
+        self.assertFalse(WithdrawalRequest.objects.filter(user=self.user).exists())
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.status, challenge.STATUS_EXPIRED)
         wallet.refresh_from_db()
-        self.assertEqual(wallet.available_balance, Decimal("0.00"))
+        self.assertEqual(wallet.available_balance, Decimal("1000.00"))
 
     def test_withdraw_all_never_touches_trading_account_balance(self):
         from simulator.models import TradingAccount

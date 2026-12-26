@@ -1031,9 +1031,9 @@
     "es": "Retirar fondos",
     "en": "Withdraw Funds"
   },
-  "Retiro a tu wallet crypto personal · Revisión manual en 24-48h": {
-    "es": "Retiro a tu cartera de criptomonedas · Revisión manual en 24-48h",
-    "en": "Withdrawal to your personal crypto wallet · Manual review in 24–48h"
+  "Retiro a tu cartera de criptomonedas · Revisión de tesorería": {
+    "es": "Retiro a tu cartera de criptomonedas · Revisión de tesorería",
+    "en": "Withdrawal to your crypto wallet · Treasury review"
   },
   "Balance disponible:": {
     "es": "Saldo disponible:",
@@ -1159,9 +1159,9 @@
     "es": "Recibirás un código por correo antes de confirmar el retiro.",
     "en": "You will receive a verification code by email before confirming the withdrawal."
   },
-  "Tiempo de procesamiento: retiros hasta $1,000 se procesan automáticamente · Retiros mayores requieren doble aprobación.": {
-    "es": "Tiempo de procesamiento: retiros hasta $1,000 se procesan automáticamente · Retiros mayores requieren doble aprobación.",
-    "en": "Processing time: withdrawals up to $1,000 are processed automatically · Larger withdrawals require two approvals."
+  "La autorización permite tramitar el retiro. El pago queda pendiente hasta que tesorería confirme el envío. Consulta el estado en tu historial.": {
+    "es": "La autorización permite tramitar el retiro. El pago queda pendiente hasta que tesorería confirme el envío. Consulta el estado en tu historial.",
+    "en": "Authorization allows your request to be processed. Payment stays pending until treasury confirms the transfer. Check your withdrawal history for updates."
   },
   "Ver historial de retiros →": {
     "es": "Ver historial de retiros →",
@@ -1223,9 +1223,9 @@
     "es": "Pendiente — en revisión",
     "en": "Pending — under review"
   },
-  "En proceso — enviando": {
-    "es": "En proceso — enviando",
-    "en": "Processing — sending"
+  "En proceso — pago sin confirmar": {
+    "es": "En proceso — pago sin confirmar",
+    "en": "Processing — payment not yet confirmed"
   },
   "Completado — crypto enviado": {
     "es": "Completado — criptomonedas enviadas",

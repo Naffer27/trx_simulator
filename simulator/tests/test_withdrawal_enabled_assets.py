@@ -10,7 +10,7 @@ Covers:
   1.  Default config: only usdttrc20 offered in the Wallet withdraw form; BTC absent.
   2.  BTC is rejected as a Wallet withdrawal crypto_currency by default (form invalid).
   3.  Overriding WALLET_WITHDRAWAL_ENABLED_ASSETS to include "btc" makes it
-      selectable, and a real BTC withdrawal (with a verified BTC wallet) succeeds.
+      selectable. Luma still only supports USDT over TRC20.
   4.  currencies.py's WITHDRAWAL_CURRENCY_MAP / WITHDRAWAL_CHOICES are
       COMPLETELY UNCHANGED regardless of WALLET_WITHDRAWAL_ENABLED_ASSETS —
       still exposes btc/eth/usdttrc20/sol/bnbbsc.
@@ -59,11 +59,11 @@ class WalletWithdrawFormAssetTests(TestCase):
         self.assertIn("crypto_currency", form.errors)
 
     @override_settings(WALLET_WITHDRAWAL_ENABLED_ASSETS=["usdttrc20", "btc"])
-    def test_btc_enabled_via_settings_can_withdraw(self):
+    def test_enabled_btc_cannot_be_paid_by_usdt_only_luma(self):
         self.client.force_login(self.user)
         make_kyc_approved(self.user)
         TOTPDevice.objects.create(user=self.user, secret="b64:x", confirmed=True)
-        make_wallet(self.user, initial_balance=Decimal("5000"))
+        wallet = make_wallet(self.user, initial_balance=Decimal("5000"))
         vw = make_verified_withdrawal_wallet(self.user, asset="BTC", network="BTC_MAINNET")
         with PATCH_TOTP, PATCH_EMAIL, PATCH_RATELIMIT:
             r1, r2, challenge = full_withdraw_flow(
@@ -71,9 +71,10 @@ class WalletWithdrawFormAssetTests(TestCase):
                 crypto_currency="btc",
             )
         self.assertIsNotNone(challenge)
-        self.assertRedirects(r2, "/withdraw/history/", fetch_redirect_response=False)
-        wr = WithdrawalRequest.objects.get(user=self.user)
-        self.assertEqual(wr.crypto_currency, "btc")
+        self.assertEqual(r2.status_code, 200)
+        self.assertFalse(WithdrawalRequest.objects.filter(user=self.user).exists())
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.available_balance, Decimal("5000"))
 
 
 @override_settings(WALLET_WITHDRAWAL_ENABLED_ASSETS=["usdttrc20"])

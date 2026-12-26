@@ -64,21 +64,21 @@ def send_withdrawal_status_email(wr, event: str, *, confirmed_amount=None, tx_ha
             f"  Dirección:    {addr}\n"
             f"  Estado:       Pendiente\n"
             f"  Fecha:        {now_str}\n\n"
-            f"Te notificaremos cuando sea procesada (24-48h).\n\n"
+            f"Puedes consultar el estado en tu historial de retiros.\n\n"
             f"— {_BRAND}"
         )
 
     elif event == EVENT_APPROVED:
-        subject = f"Retiro #{wr_id} aprobado — en proceso — {_BRAND}"
+        subject = f"Retiro #{wr_id} autorizado — pago pendiente — {_BRAND}"
         body = (
             f"Hola {username},\n\n"
-            f"Tu retiro #{wr_id} fue aprobado y está siendo enviado.\n\n"
+            f"Tu retiro #{wr_id} fue autorizado. El pago sigue pendiente de confirmación.\n\n"
             f"  Monto:     ${amount} USD\n"
             f"  Moneda:    {currency}\n"
             f"  Dirección: {addr}\n"
-            f"  Estado:    Aprobado\n"
+            f"  Estado:    Aprobado para trámite en tesorería\n"
             f"  Fecha:     {now_str}\n\n"
-            f"El pago llegará en los próximos minutos según la red.\n\n"
+            f"Evita repetir la solicitud. Te avisaremos cuando se confirme el resultado.\n\n"
             f"— {_BRAND}"
         )
 
@@ -145,7 +145,7 @@ def send_withdrawal_status_email(wr, event: str, *, confirmed_amount=None, tx_ha
         recipient_list=[wr.user.email],
     )
     logger.info(
-        "[withdrawal_email] queued event=%s wr=%d to=%s", event, wr_id, wr.user.email
+        "[withdrawal_email] queued event=%s wr=%d", event, wr_id
     )
 
 

@@ -334,8 +334,38 @@ def submit_payout_verification(attempt_id, code, *, actor=None, request=None):
 # 2. TXN2 appliers — non-refund and refund paths
 # ─────────────────────────────────────────────
 
+def _bind_luma_lookup(wr, attempt, lookup):
+    """Recheck the validated GET against both locked records. Never issue a second POST."""
+    if lookup is None or attempt.provider != "luma_manual":
+        return True
+    ref = f"money-withdrawal-{wr.pk}"
+    body = lookup.raw_metadata
+    try:
+        amounts_match = (Decimal(str(body["gross"])) == wr.amount_usd
+                         and Decimal(str(body["net"])) == wr.net_amount)
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        amounts_match = False
+    if (not amounts_match or lookup.provider_reference != ref or body.get("id") != ref
+            or attempt.withdrawal_request_id != wr.pk
+            or attempt.provider_reference not in ("", ref) or wr.np_payout_id not in ("", ref)
+            or wr.wallet_address != attempt.destination_address
+            or wr.crypto_currency.lower() != "usdttrc20" or attempt.requested_asset.lower() != "usdttrc20"
+            or wr.net_amount is None or wr.net_amount != attempt.provider_amount
+            or wr.net_amount != attempt.requested_amount_usd
+            or body.get("customer_id") != f"money-user:{wr.user_id}"
+            or body.get("destination") != wr.wallet_address):
+        logger.warning("Luma lookup inconsistent with locked withdrawal #%s. Held for review.", wr.pk)
+        return False
+    # transition_payout_attempt saves the attempt inside this same transaction.
+    attempt.provider_reference = ref
+    WithdrawalRequest.objects.filter(pk=wr.pk).update(
+        np_payout_id=ref, np_payout_status=lookup.raw_provider_status, crypto_amount=attempt.provider_amount,
+    )
+    return True
+
+
 def _apply_result_without_refund(attempt_id, new_status, *, reason="", raw_provider_status="",
-                                  confirmed_amount=None, tx_hash="", actor=None, request=None, cost_receipt=None):
+                                  confirmed_amount=None, tx_hash="", actor=None, request=None, cost_receipt=None, lookup=None):
     """
     Lock order: WithdrawalRequest -> PayoutAttempt. No Wallet.
 
@@ -365,7 +395,11 @@ def _apply_result_without_refund(attempt_id, new_status, *, reason="", raw_provi
         wr = WithdrawalRequest.objects.select_for_update().get(pk=wr_id)
         attempt = PayoutAttempt.objects.select_for_update().get(pk=attempt_id)
         if attempt.status in PayoutAttempt.TERMINAL_STATUSES:
-            return attempt  # idempotent no-op — no audit/email below, function returns here
+            return None if lookup is not None else attempt
+        if lookup is not None and attempt.status == new_status:
+            return None  # another worker already applied this lookup
+        if not _bind_luma_lookup(wr, attempt, lookup):
+            return None
         was_unknown = attempt.status == PayoutAttempt.STATUS_UNKNOWN
         transition_payout_attempt(attempt, new_status, reason=reason, raw_provider_status=raw_provider_status)
         sync_withdrawal_request_status(wr, new_status, actor=actor)
@@ -442,7 +476,7 @@ def _apply_submission_success(attempt_id, result, *, actor=None):
 
 
 def _apply_confirmed_failure_with_refund(attempt_id, *, reason, pre_send_rejection,
-                                          raw_provider_status="", actor=None, request=None):
+                                          raw_provider_status="", actor=None, request=None, lookup=None):
     """
     Global lock order when Wallet participates: Wallet -> WithdrawalRequest
     -> PayoutAttempt (Design Lock Correction #2). What to lock is resolved
@@ -462,7 +496,9 @@ def _apply_confirmed_failure_with_refund(attempt_id, *, reason, pre_send_rejecti
         attempt = PayoutAttempt.objects.select_for_update().get(pk=attempt_id)
 
         if attempt.status in PayoutAttempt.TERMINAL_STATUSES:
-            return attempt  # idempotent — already resolved, refund never repeated
+            return None if lookup is not None else attempt
+        if not _bind_luma_lookup(wr, attempt, lookup):
+            return None
 
         was_unknown = attempt.status == PayoutAttempt.STATUS_UNKNOWN
         transition_payout_attempt(
@@ -1143,10 +1179,13 @@ def _apply_lookup_outcome(attempt_id, lookup_result, *, from_label: str, actor=N
                 from_label, attempt_id,
             )
             return False
-        _apply_result_without_refund(
+        applied = _apply_result_without_refund(
             attempt_id, PayoutAttempt.STATUS_PROCESSING,
             raw_provider_status=lookup_result.raw_provider_status, actor=actor, request=request,
+            lookup=lookup_result,
         )
+        if applied is None:
+            return False
         log_audit(
             request, EV_WITHDRAW_RECONCILIATION_RESOLVED,
             f"PayoutAttempt #{attempt_id} reconciled {from_label} -> PROCESSING",
@@ -1156,12 +1195,15 @@ def _apply_lookup_outcome(attempt_id, lookup_result, *, from_label: str, actor=N
 
     if outcome == PayoutLookupOutcome.FOUND_COMPLETED:
         confirmed_amount, tx_hash = _extract_confirmed_amount_and_hash(lookup_result.raw_metadata)
-        _apply_result_without_refund(
+        applied = _apply_result_without_refund(
             attempt_id, PayoutAttempt.STATUS_COMPLETED,
             raw_provider_status=lookup_result.raw_provider_status,
             confirmed_amount=confirmed_amount, tx_hash=tx_hash, actor=actor, request=request,
             cost_receipt=lookup_result.raw_metadata,
+            lookup=lookup_result,
         )
+        if applied is None:
+            return False
         log_audit(
             request, EV_WITHDRAW_RECONCILIATION_RESOLVED,
             f"PayoutAttempt #{attempt_id} reconciled {from_label} -> COMPLETED",
@@ -1170,11 +1212,14 @@ def _apply_lookup_outcome(attempt_id, lookup_result, *, from_label: str, actor=N
         return True
 
     if outcome == PayoutLookupOutcome.FOUND_FAILED:
-        _apply_confirmed_failure_with_refund(
+        applied = _apply_confirmed_failure_with_refund(
             attempt_id, reason="reconciliation: provider confirms FAILED",
             pre_send_rejection=False, raw_provider_status=lookup_result.raw_provider_status,
             actor=actor, request=request,
+            lookup=lookup_result,
         )
+        if applied is None:
+            return False
         log_audit(
             request, EV_WITHDRAW_RECONCILIATION_RESOLVED,
             f"PayoutAttempt #{attempt_id} reconciled {from_label} -> FAILED (refunded exactly once)",

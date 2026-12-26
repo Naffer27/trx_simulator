@@ -57,8 +57,10 @@ from .factories import make_user, make_wallet
 # ── Helpers ──────────────────────────────────────────────────────────────
 
 def _admin_request(admin_user):
-    req = RequestFactory().post("/admin/")
+    req = RequestFactory().post("/admin/", {"withdraw_reason": "review"})
     req.user = admin_user
+    from .test_luma_payout_recovery import verified_staff_request
+    verified_staff_request(req)
     req._messages = CookieStorage(req)
     return req
 
@@ -123,7 +125,10 @@ def _run_locked_retry(fn, barrier, results, index, max_retries=40):
     already used in test_atomic_guard_lock_order.py and
     test_fix02a2_submission.py. Not a new invention."""
     with connection.cursor() as cur:
-        cur.execute("PRAGMA busy_timeout = 30000;")
+        if connection.vendor == "sqlite":
+            cur.execute("PRAGMA busy_timeout = 30000;")
+        elif connection.vendor == "postgresql":
+            cur.execute("SET lock_timeout TO 30000")
     barrier.wait(timeout=5)
     attempt = 0
     try:
@@ -196,7 +201,10 @@ def _run_reject_until_resolved(ma, admin_user, wr_pk, barrier, results, index, m
                     # See docstring — folded into the same retry as
                     # reject_withdrawals() below, not a second try/except.
                     with connection.cursor() as cur:
-                        cur.execute("PRAGMA busy_timeout = 30000;")
+                        if connection.vendor == "sqlite":
+                            cur.execute("PRAGMA busy_timeout = 30000;")
+                        elif connection.vendor == "postgresql":
+                            cur.execute("SET lock_timeout TO 30000")
                     reject_withdrawals(
                         ma, _admin_request(admin_user),
                         WithdrawalRequest.objects.filter(pk=wr_pk),
@@ -279,7 +287,8 @@ class WithdrawalRequestAdminChangeFormBypassTests(TestCase):
 
     def test_post_status_completed_does_not_mutate_status(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         client.post(self._change_url(), data={
             "status": WithdrawalRequest.STATUS_COMPLETED,
             "amount_usd": "999999.00",
@@ -297,7 +306,8 @@ class WithdrawalRequestAdminChangeFormBypassTests(TestCase):
 
     def test_post_status_completed_creates_no_payout_attempt(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         client.post(self._change_url(), data={
             "status": WithdrawalRequest.STATUS_COMPLETED,
             "_continue": "Save and continue editing",
@@ -306,7 +316,8 @@ class WithdrawalRequestAdminChangeFormBypassTests(TestCase):
 
     def test_post_status_completed_does_not_move_wallet(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         balance_before = Wallet.objects.get(pk=self.wallet.pk).available_balance
         client.post(self._change_url(), data={
             "status": WithdrawalRequest.STATUS_COMPLETED,
@@ -317,20 +328,23 @@ class WithdrawalRequestAdminChangeFormBypassTests(TestCase):
 
     def test_delete_view_does_not_delete(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         delete_url = reverse("admin:simulator_withdrawalrequest_delete", args=[self.wr.pk])
         client.post(delete_url, data={"post": "yes"})
         self.assertTrue(WithdrawalRequest.objects.filter(pk=self.wr.pk).exists())
 
     def test_add_view_forbidden(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         resp = client.get(reverse("admin:simulator_withdrawalrequest_add"))
         self.assertEqual(resp.status_code, 403)
 
     def test_changelist_has_no_delete_selected(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         resp = client.get(reverse("admin:simulator_withdrawalrequest_changelist"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn(b"delete_selected", resp.content)
@@ -369,7 +383,8 @@ class PayoutAttemptAdminPermissionTests(TestCase):
     def test_superuser_can_view_changelist(self):
         superuser = make_user(username="f23a_pa_viewer_super", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, superuser)
         resp = client.get(reverse("admin:simulator_payoutattempt_changelist"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn(b"delete_selected", resp.content)
@@ -388,7 +403,8 @@ class PayoutAttemptAdminChangeFormBypassTests(TestCase):
 
     def test_get_change_view_is_viewable_read_only(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         resp = client.get(self._change_url())
         # has_change_permission=False + default has_view_permission=True
         # -> Django's native read-only detail rendering (200, no crash),
@@ -397,7 +413,8 @@ class PayoutAttemptAdminChangeFormBypassTests(TestCase):
 
     def test_post_to_change_view_is_rejected(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         resp = client.post(self._change_url(), data={
             "status": PayoutAttempt.STATUS_COMPLETED,
             "provider_reference": "forged-ref",
@@ -409,7 +426,8 @@ class PayoutAttemptAdminChangeFormBypassTests(TestCase):
 
     def test_post_to_change_view_does_not_mutate_db(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         client.post(self._change_url(), data={
             "status": PayoutAttempt.STATUS_COMPLETED,
             "provider_reference": "forged-ref",
@@ -430,7 +448,8 @@ class PayoutAttemptAdminChangeFormBypassTests(TestCase):
 
     def test_delete_view_rejected_and_does_not_delete(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         delete_url = reverse("admin:simulator_payoutattempt_delete", args=[self.attempt.pk])
         resp = client.post(delete_url, data={"post": "yes"})
         self.assertEqual(resp.status_code, 403)
@@ -438,7 +457,8 @@ class PayoutAttemptAdminChangeFormBypassTests(TestCase):
 
     def test_add_view_forbidden(self):
         client = Client()
-        client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, self.superuser)
         resp = client.get(reverse("admin:simulator_payoutattempt_add"))
         self.assertEqual(resp.status_code, 403)
 
@@ -722,7 +742,7 @@ class ApproveWithdrawalsRegressionSanityTests(TestCase):
         ma = WithdrawalRequestAdmin(WithdrawalRequest, AdminSite())
 
         from unittest.mock import patch
-        with patch("simulator.payout_providers.NowPaymentsAdapter") as AdapterCls:
+        with patch("simulator.payout_routing.new_withdrawal_adapter") as AdapterCls:
             AdapterCls.return_value = _FakeAdapter(create_result=_FakeSubmissionResult())
             with patch("simulator.tasks.send_email_async.delay"):
                 approve_withdrawals(ma, _admin_request(admin_user),

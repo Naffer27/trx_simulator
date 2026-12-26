@@ -456,13 +456,15 @@ class TestNpDiagnosticsView(TestCase):
         self.staff = _make_staff()
 
     def test_staff_gets_403(self):
-        self.client.force_login(self.staff)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(self.client, self.staff)
         response = self.client.get(reverse("simulator:np_check"))
         self.assertEqual(response.status_code, 403)
 
     @patch("simulator.nowpayments.api_status", return_value={"ok": True})
     def test_superuser_gets_200(self, _mock):
-        self.client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(self.client, self.superuser)
         response = self.client.get(reverse("simulator:np_check"))
         self.assertEqual(response.status_code, 200)
 
@@ -493,21 +495,24 @@ class TestDealingDeskSuperuserGuard(TestCase):
         )
 
     def test_staff_cannot_reset_via_dealing_desk(self):
-        self.client.force_login(self.staff)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(self.client, self.staff)
         response = self.client.post(self.desk_url, {"action": "reset"}, follow=False)
         self.assertIn(response.status_code, (302, 200))
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, self.original_balance + Decimal("2000"))
 
     def test_staff_cannot_force_close_via_dealing_desk(self):
-        self.client.force_login(self.staff)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(self.client, self.staff)
         response = self.client.post(self.desk_url, {"action": "force_close"}, follow=False)
         self.assertIn(response.status_code, (302, 200))
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, self.original_balance + Decimal("2000"))
 
     def test_superuser_can_reset_via_dealing_desk(self):
-        self.client.force_login(self.superuser)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(self.client, self.superuser)
         response = self.client.post(self.desk_url, {"action": "reset"}, follow=False)
         self.assertEqual(response.status_code, 302)
         self.account.refresh_from_db()

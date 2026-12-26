@@ -80,8 +80,10 @@ def _ipn(payout_id: str, np_status: str, batch_id: str = "batch_x") -> str:
 
 
 def _admin_request(user):
-    req = RequestFactory().post("/admin/")
+    req = RequestFactory().post("/admin/", {"withdraw_reason": "review"})
     req.user = user
+    from .test_luma_payout_recovery import verified_staff_request
+    verified_staff_request(req)
     req._messages = CookieStorage(req)
     return req
 
@@ -92,8 +94,8 @@ def _make_pending_wr(user, wallet, amount="80.00"):
         wallet.id, Decimal(amount), WalletTransaction.TX_WITHDRAW, note="test"
     )
     return WithdrawalRequest.objects.create(
-        user=user, amount_usd=Decimal(amount), crypto_currency="btc",
-        wallet_address="bc1qtest000000000000000000000000000000000",
+        user=user, amount_usd=Decimal(amount), crypto_currency="usdttrc20",
+        wallet_address="TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
         status=WithdrawalRequest.STATUS_PENDING,
         debit_tx=debit_tx,
     )
@@ -162,12 +164,11 @@ class ApprovedEmailTests(TestCase):
         self.wr     = _make_pending_wr(self.user, self.wallet)
 
     @patch("simulator.tasks.send_email_async.delay")
-    @patch("simulator.nowpayments.estimate_price", return_value=Decimal("0.001"))
-    @patch("simulator.nowpayments.create_payout_with_token", return_value={
-        "id": "bat_a", "status": "CREATED",
-        "withdrawals": [{"id": "pay_a"}],
-    })
-    def test_approved_queues_user_email(self, _payout, _price, mock_delay):
+    @patch("simulator.luma_withdrawals.LumaManualAdapter.create_payout")
+    def test_approved_queues_user_email(self, payout, mock_delay):
+        from simulator.payout_providers import PayoutSubmissionResult
+        payout.return_value = PayoutSubmissionResult(True, "money-withdrawal-" + str(self.wr.pk), "",
+                                                      Decimal("80.00"), "REQUESTED")
         from simulator.admin import approve_withdrawals, WithdrawalRequestAdmin
         ma = WithdrawalRequestAdmin(WithdrawalRequest, AdminSite())
         approve_withdrawals(ma, _admin_request(self.admin),
@@ -176,7 +177,9 @@ class ApprovedEmailTests(TestCase):
             c for c in mock_delay.call_args_list
             if self.user.email in c.kwargs.get("recipient_list", [])
         ]
-        self.assertGreaterEqual(len(user_calls), 1)
+        payout.assert_called_once()
+        self.assertEqual(len(user_calls), 1)
+        self.assertIn("pendiente de confirmación", user_calls[0].kwargs["message"])
 
 
 # ── 3. rejected ──────────────────────────────────────────────────────────────

@@ -488,7 +488,7 @@ class WithdrawalAdminAuditLogTests(TestCase):
 
     def _admin_request(self):
         from django.contrib.messages.storage.cookie import CookieStorage
-        request = RequestFactory().post("/admin/")
+        request = RequestFactory().post("/admin/", {"withdraw_reason": "review"})
         from simulator.models import TOTPDevice
         from simulator.staff_access import SESSION_KEY,revision
         TOTPDevice.objects.get_or_create(user=self.admin, defaults={'secret':'synthetic','confirmed':True})

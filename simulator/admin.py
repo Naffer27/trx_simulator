@@ -2319,6 +2319,14 @@ def retry_auto_authorized_payout(modeladmin, request, queryset):
 retry_auto_authorized_payout = superuser_required_action(retry_auto_authorized_payout)
 
 
+_WITHDRAW_REASONS = {
+    "destination": "Revisa los datos de la cartera de destino.",
+    "verification": "Se requiere completar la verificación con soporte.",
+    "customer": "Cancelación solicitada por el titular.",
+    "review": "Contacta con soporte para revisar la solicitud.",
+}
+
+
 @admin.action(description="❌ Rechazar — devolver fondos al wallet")
 def reject_withdrawals(modeladmin, request, queryset):
     """
@@ -2347,6 +2355,24 @@ def reject_withdrawals(modeladmin, request, queryset):
         modeladmin.message_user(request, "No hay retiros pendientes seleccionados.", messages.WARNING)
         return
 
+    # Freeze the selected IDs for confirmation. Never expand "all" on the second POST.
+    if request.method != "POST":
+        return
+    reason_code = request.POST.get("withdraw_reason", "")
+    reason = _WITHDRAW_REASONS.get(reason_code)
+    if request.POST.get("select_across") == "1":
+        modeladmin.message_user(request, "Selecciona los retiros que quieras revisar en esta página.", messages.WARNING)
+        return
+    if not reason:
+        from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+        selected = list(pending.values_list("pk", flat=True))
+        return render(request, "admin/simulator/withdrawal_reject.html", {
+            **modeladmin.admin_site.each_context(request),
+            "title": "Revisar el rechazo de retiros",
+            "selected": selected, "checkbox": ACTION_CHECKBOX_NAME,
+            "reasons": _WITHDRAW_REASONS.items(),
+        })
+
     count = 0
     for wr in pending:
         try:
@@ -2371,9 +2397,20 @@ def reject_withdrawals(modeladmin, request, queryset):
                     _wlog.warning("[admin] reject wr #%d skipped — status changed concurrently", wr.pk)
                     continue
 
+                debit_matches = WalletTransaction.objects.filter(
+                    pk=wr_locked.debit_tx_id, wallet_id=wallet_id, tx_type=WalletTransaction.TX_WITHDRAW,
+                    amount=-wr_locked.amount_usd,
+                ).exists()
+                if (not debit_matches or wr_locked.user_id != wr.user_id or wr_locked.user_id == request.user.pk
+                        or wr_locked.np_payout_id or wr_locked.np_batch_id
+                        or PayoutAttempt.objects.filter(withdrawal_request=wr_locked).exists()):
+                    modeladmin.message_user(request, f"Retiro #{wr.pk} excluido. Requiere revisión.", messages.WARNING)
+                    continue
+
                 # Transition before the money movement — same ordering
                 # convention _apply_confirmed_failure_with_refund uses.
                 WithdrawalRequest.objects.filter(pk=wr_locked.pk).update(
+                    admin_note  = (wr_locked.admin_note + "\n" + reason).strip(),
                     status      = WithdrawalRequest.STATUS_REJECTED,
                     reviewed_by = request.user,
                     reviewed_at = now(),
@@ -2403,11 +2440,14 @@ def reject_withdrawals(modeladmin, request, queryset):
                     "withdrawal_id": wr.id,
                     "amount_usd": str(wr.amount_usd),
                     "currency": wr.crypto_currency,
+                    "rejection_reason": reason_code,
                     "reviewed_by": request.user.username,
                 },
             )
             try:
                 from .withdrawal_emails import send_withdrawal_status_email, EVENT_REJECTED
+                # Never pass staff notes to the customer's message.
+                wr.admin_note = reason
                 send_withdrawal_status_email(wr, EVENT_REJECTED)
             except Exception as mail_exc:
                 _wlog.warning("[admin] reject email queuing failed wr=%d: %s", wr.id, mail_exc)
@@ -2562,6 +2602,30 @@ class WithdrawalRequestAdmin(admin.ModelAdmin):
     )
 
 
+class LumaReviewFilter(admin.SimpleListFilter):
+    title = "Conciliación de retiros Luma"
+    parameter_name = "luma_review"
+
+    def lookups(self, request, model_admin):
+        return (("missing", "En proceso sin referencia"),
+                ("unknown", "Resultado incierto"), ("stale", "Sin consulta reciente"))
+
+    def queryset(self, request, queryset):
+        from datetime import timedelta
+        rows = queryset.filter(provider="luma_manual")
+        if self.value() == "unknown":
+            return rows.filter(status=PayoutAttempt.STATUS_UNKNOWN)
+        processing = rows.filter(status=PayoutAttempt.STATUS_PROCESSING)
+        if self.value() == "missing":
+            return processing.filter(provider_reference="")
+        if self.value() == "stale":
+            cutoff = now() - timedelta(hours=1)
+            return processing.filter(updated_at__lte=cutoff).filter(
+                Q(reconciliation_checked_at__isnull=True) | Q(reconciliation_checked_at__lte=cutoff)
+            )
+        return queryset
+
+
 @admin.register(PayoutAttempt)
 class PayoutAttemptAdmin(admin.ModelAdmin):
     """
@@ -2606,7 +2670,7 @@ class PayoutAttemptAdmin(admin.ModelAdmin):
         "reconciliation_checked_at", "reconciled_at", "verified_at",
         "confirmed_amount", "tx_hash",
     )
-    list_filter = ("status", "provider", "created_at")
+    list_filter = ("status", "provider", LumaReviewFilter, "created_at")
     search_fields = (
         "withdrawal_request__id", "provider_reference", "provider_batch_id",
         "provider_request_id", "idempotency_key", "withdrawal_request__user__username",

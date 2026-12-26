@@ -107,7 +107,7 @@ def _set_fee_config(percent=None, enabled=True):
 
 def _admin_request(admin_user):
     from django.contrib.messages.storage.cookie import CookieStorage
-    request = RequestFactory().post("/admin/")
+    request = RequestFactory().post("/admin/", {"withdraw_reason": "review"})
     request.user = admin_user
     request._messages = CookieStorage(request)
     return request

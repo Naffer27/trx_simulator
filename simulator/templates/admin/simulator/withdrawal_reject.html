@@ -1,0 +1,21 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+  <p>Solicitudes pendientes seleccionadas ({{ selected|length }})</p>
+  <p>{% for pk in selected %}#{{ pk }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+  <p>Al confirmar, Money devolverá el saldo de los retiros que sigan pendientes y enviará este motivo a cada cliente.</p>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="reject_withdrawals">
+    {% for pk in selected %}<input type="hidden" name="{{ checkbox }}" value="{{ pk }}">{% endfor %}
+    <fieldset class="module aligned"><div class="form-row">
+      <label for="reason">Motivo para el cliente</label>
+      <select required name="withdraw_reason" id="reason">
+        <option value="">Selecciona un motivo</option>
+        {% for code, reason in reasons %}<option value="{{ code }}">{{ reason }}</option>{% endfor %}
+      </select>
+    </div></fieldset>
+    <div class="submit-row">
+      <a href="{{ request.get_full_path }}">Cancelar</a>
+      <input type="submit" value="Confirmar rechazo y devolución">
+    </div>
+  </form>
+{% endblock %}

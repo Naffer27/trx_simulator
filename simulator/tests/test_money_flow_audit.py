@@ -73,7 +73,7 @@ def _make_totp(user):
 
 
 def _admin_request(admin_user):
-    req = RequestFactory().post("/admin/")
+    req = RequestFactory().post("/admin/", {"withdraw_reason": "review"})
     req.user = admin_user
     req._messages = CookieStorage(req)
     return req

@@ -585,7 +585,8 @@ class VerifyPayoutAdminViewTests(TestCase):
             is_staff=True, is_superuser=True,
         )
         client = Client()
-        client.force_login(admin)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, admin)
         return client
 
     def test_non_staff_cannot_access(self):
@@ -598,7 +599,8 @@ class VerifyPayoutAdminViewTests(TestCase):
             username="e02c_staff", email="e02c_staff@x.com", password="p", is_staff=True, is_superuser=False,
         )
         client = Client()
-        client.force_login(staff)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(client, staff)
         resp = client.get(self.url)
         self.assertEqual(resp.status_code, 403)
 
@@ -636,7 +638,8 @@ class VerifyPayoutAdminViewTests(TestCase):
             username="e02c_csrf_admin", email="e02c_csrf_admin@x.com", password="p",
             is_staff=True, is_superuser=True,
         )
-        csrf_client.force_login(admin)
+        from .test_luma_payout_recovery import login_verified_staff
+        login_verified_staff(csrf_client, admin)
         resp = csrf_client.post(self.url, {"verification_code": "123456"})
         self.assertEqual(resp.status_code, 403)
 

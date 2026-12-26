@@ -81,6 +81,9 @@ class LumaManualAdapter:
             expected=dict(id='money-withdrawal-'+str(w.pk),customer_id='money-user:'+str(w.user_id),
                 gross=str(w.amount_usd),broker_fee=str(w.amount_usd-w.net_amount),net=str(w.net_amount),
                 destination=attempt.destination_address,currency='USDT',network='USDT_TRC20')
+            if any(ref and ref != expected['id'] for ref in
+                   (getattr(attempt,'provider_reference',''), getattr(w,'np_payout_id',''))):
+                return PayoutLookupResult(PayoutLookupOutcome.AMBIGUOUS)
             base,headers=self._connection()
             response=requests.get(base+'/api/v1/withdrawals/'+expected['id']+'/',headers=headers,timeout=15,allow_redirects=False)
             if response.status_code==404:
@@ -99,12 +102,15 @@ class LumaManualAdapter:
                 return PayoutLookupResult(PayoutLookupOutcome.AMBIGUOUS)
             data=self._validate(body,expected)
             status=data['status']; outcome=PayoutLookupOutcome.AMBIGUOUS
-            if status in ('REQUESTED','UNDER_REVIEW','APPROVED','PROCESSING'):
+            if (status in ('REQUESTED','UNDER_REVIEW','APPROVED','PROCESSING')
+                    and data.get('safe_refund') is False and data.get('chain_verified') is False
+                    and data.get('tx_hash')==''):
                 outcome=PayoutLookupOutcome.FOUND_PROCESSING
-            elif (status=='COMPLETED' and data.get('chain_verified') is True
+            elif (status=='COMPLETED' and data.get('chain_verified') is True and data.get('safe_refund') is False
                   and re.fullmatch(r'[0-9a-f]{64}',data.get('tx_hash',''))):
                 outcome=PayoutLookupOutcome.FOUND_COMPLETED
-            elif status in ('REJECTED','FAILED','CANCELED') and data.get('safe_refund') is True and not data.get('tx_hash'):
+            elif (status in ('REJECTED','FAILED','CANCELED') and data.get('safe_refund') is True
+                  and data.get('chain_verified') is False and data.get('tx_hash')==''):
                 outcome=PayoutLookupOutcome.FOUND_FAILED
             return PayoutLookupResult(outcome,expected['id'],'',status,
                 {**data,'amount':data['net'],'hash':data.get('tx_hash','')})

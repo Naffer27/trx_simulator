@@ -186,7 +186,7 @@ class RetryOperativeTests(TestCase):
         self.admin  = make_user(username="retry_admin", is_staff=True, is_superuser=True)
 
     def _retry(self, wr):
-        with patch("simulator.payout_providers.NowPaymentsAdapter") as AdapterCls, \
+        with patch("simulator.payout_routing.new_withdrawal_adapter") as AdapterCls, \
              patch("simulator.tasks.send_email_async.delay"):
             from simulator.tests.withdrawal_flow_helpers import _FakeAutoPayoutAdapter
             AdapterCls.return_value = _FakeAutoPayoutAdapter()
