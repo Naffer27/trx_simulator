@@ -5474,3 +5474,5 @@ class StaffAccessEvent(models.Model):
         ]
         verbose_name = "Cambio de acceso interno"
         verbose_name_plural = "Cambios de acceso interno"
+
+from .crypto_lab_models import CryptoRule  # noqa: E402,F401

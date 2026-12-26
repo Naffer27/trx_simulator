@@ -7193,3 +7193,4 @@ from . import investor_review_admin  # noqa: F401,E402
 
 from . import luma_admin  # noqa: F401, E402
 from . import psp_admin  # noqa: F401, E402
+from . import crypto_lab_admin  # noqa: E402,F401

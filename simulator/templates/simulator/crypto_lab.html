@@ -1,0 +1,104 @@
+{% extends 'admin/base_site.html' %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> › <a href="{% url 'admin:simulator_psproute_changelist' %}">Centro de Control PSP</a> › Laboratorio cripto</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<style>
+#crypto-lab{max-width:1120px;line-height:1.5;color:var(--body-fg);--line:var(--hairline-color,#dde4eb)}
+#crypto-lab *{box-sizing:border-box}
+#crypto-lab header{padding:24px;border-radius:14px;background:#102237;color:#d2e0ef;border-bottom:4px solid #f7ca21}
+#crypto-lab header b{color:#ffd954;font-size:12px;letter-spacing:.11em}
+#crypto-lab h1{color:white;font-size:28px;font-weight:650;margin:8px 0}
+#crypto-lab section{padding:20px;margin-top:16px;border:1px solid var(--line);border-radius:12px;background:var(--body-bg);min-width:0}
+#crypto-lab h2{font-weight:600;font-size:19px;margin:0 0 12px;padding:0;background:none;color:var(--body-fg)}
+#crypto-lab p{margin:8px 0;font-size:14px}
+#crypto-lab .cols,#crypto-lab .pair,#crypto-lab .numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+#crypto-lab .numbers{grid-template-columns:repeat(auto-fit,minmax(172px,1fr));gap:10px}
+#crypto-lab .numbers div{border-radius:8px;padding:12px;background:var(--darkened-bg)}
+#crypto-lab .numbers b{display:block;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#crypto-lab label{display:block;font-weight:600;margin:10px 0 4px;color:var(--body-fg)}
+#crypto-lab input,#crypto-lab select{height:40px;font-size:14px;padding:7px;width:100%;min-width:0;border-radius:7px}
+#crypto-lab .pick{display:flex;align-items:end;flex-wrap:wrap;gap:12px}
+#crypto-lab .pick div{flex:1 1 240px}
+#crypto-lab .button{background:#f7ca21;border:0;color:#102237;font-size:14px;padding:11px 16px;border-radius:8px;font-weight:650;margin-top:12px;cursor:pointer}
+#crypto-lab .secondary{background:#254764;color:#fff}
+#crypto-lab .note{border-left:4px solid #d3a409;background:var(--darkened-bg);padding:12px;margin:14px 0;border-radius:6px}
+#crypto-lab .good{border-left-color:#189572}
+#crypto-lab .entry{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}
+#crypto-lab .entry a{display:inline-block;margin-top:5px;text-decoration:underline}
+#crypto-lab summary{cursor:pointer;font-weight:600;margin-top:12px}
+@media (max-width:760px){#crypto-lab .cols,#crypto-lab .pair{grid-template-columns:minmax(0,1fr)}#crypto-lab header,#crypto-lab section{padding:14px}#crypto-lab h1{font-size:23px}#crypto-lab .button{width:100%}}
+</style>
+<div id="crypto-lab">
+<header><b>MONEY BROKER &nbsp; / &nbsp; TESORERÍA &nbsp; · &nbsp; SOLO SIMULACIÓN</b>
+<h1>Laboratorio cripto</h1>
+USDT por TRON (TRC20) · Datos ficticios. Guardar reglas aquí no cambia el registro, la DEMO ni los pagos de clientes.</header>
+<section>
+<form action="{{ path }}" method="get" class="pick">
+<div><label for="pick">País de residencia</label><select id="pick" name="country" required>
+<option value="">Selecciona un país para empezar</option>
+{% for value,name in countries %}<option value="{{ value }}"{% if value == code %} selected{% endif %}>{{ name }} · {{ value }}</option>{% endfor %}
+</select></div><button class="button secondary">Cargar ficha</button>
+</form>
+<p>Si falta el país o la regla, el ensayo pide revisión. La política general de KYC se administra por separado.</p>
+{% if not code %}<div class="note">Para probar un ciclo completo, carga un país, selecciona «Permitir» en ambas operaciones y pulsa «Simular sin guardar». El ejemplo usa 20 USD.</div>{% endif %}
+</section>
+{% if result %}
+<section aria-live="polite">
+<h2>Resultado del ensayo · {{ label }}</h2>
+<div class="note {% if not result.reason %}good{% endif %}">{% if result.reason %}<strong>{{ result.reason }}</strong>{% else %}<strong>Cuadre correcto en el escenario simulado.</strong>{% endif %}
+<br>{{ result.count }} ciclos solicitados · {{ result.deposits }} abonos · {{ result.withdrawals }} retiros · {{ result.duplicates }} duplicados descartados · {{ result.delayed }} avisos demorados</div>
+<div class="numbers">
+<div>Recibido en TRON<b>{{ result.gross|floatformat:6 }} USDT</b></div>
+<div>Abonado en Money<b>{{ result.credits|floatformat:2 }} USD</b></div>
+<div>Fracciones por conciliar<b>{{ result.fraction|floatformat:6 }} USDT</b></div>
+<div>Importe en revisión<b>{{ result.unallocated|floatformat:6 }} USDT</b></div>
+<div>Neto al cliente<b>{{ result.net|floatformat:2 }} USDT</b></div>
+<div>Comisión total<b>{{ result.fee|floatformat:2 }} USD</b></div>
+<div>Saldo final en Money<b>{{ result.balance|floatformat:2 }} USD</b></div>
+<div>Cobertura restante<b>{{ result.treasury|floatformat:2 }} USDT</b></div>
+<div>Falta para este retiro<b>{{ result.gap|floatformat:2 }} USDT</b></div>
+<div>Saldo sin respaldo<b>{{ result.pending|floatformat:2 }} USD</b></div>
+</div>
+<p>Se apartan los decimales de identificación. El ensayo no los cuenta como ingreso ni como cobertura. Los importes de otra red requieren revisión independiente.</p>
+{% if result.pending %}<p>Escalar a tesorería para justificar y aprobar el origen de la cobertura. No se transfieren fondos.</p>{% endif %}
+</section>
+{% endif %}
+{% if form.errors or trial.errors %}<section role="alert"><h2>Revisa el formulario</h2>{{ form.errors }}{{ trial.errors }}</section>{% endif %}
+{% if code %}
+<form method="post" action="{{ path }}">
+{% csrf_token %}{{ form.revision }}{{ form.origin }}{{ form.country.as_hidden }}
+<div class="cols">
+<section><h2>01 · {{ label }} · {{ code }}</h2>
+<p>{% if restored %}Propuesta de la versión {{ restored.revision }}.{% elif current %}Última propuesta · versión {{ current.revision }}{% else %}Sin regla guardada. Estos importes son ejemplos.{% endif %}</p>
+{{ form.network.as_field_group }}
+<div class="pair">{{ form.inbound.as_field_group }}{{ form.outbound.as_field_group }}</div>
+<div class="note">Sin una salida habilitada, el ensayo detiene los nuevos depósitos. Una salida restringida requiere revisar la devolución del saldo existente.</div>
+{{ form.daily.as_field_group }}{{ form.monthly.as_field_group }}
+<p>Por cliente y por sentido. El día y el mes se calculan en UTC. Un cambio de fecha no libera el tope mensual.</p>
+{{ form.reason.as_field_group }}
+<p>Sin datos de clientes. Cada versión conserva el responsable y la fecha.</p>
+<button type="submit" name="do" value="save" class="button secondary" formnovalidate>Guardar regla de ensayo</button>
+</section>
+<section><h2>02 · Probar operación</h2>
+{{ trial.scenario.as_field_group }}{{ trial.amount.as_field_group }}
+<p>1 USDT = 1 USD · Retiro bruto de 20 a 25 USD · Comisión del 1,50 %.</p>
+<div class="pair">{{ trial.count.as_field_group }}{{ trial.suffix.as_field_group }}</div>
+<p>En lote, cada ciclo simula un depósito y un retiro del mismo cliente, con avisos demorados y reintentos. El lote se detiene al alcanzar un límite.</p>
+<div class="pair">{{ trial.used_today.as_field_group }}{{ trial.used_month.as_field_group }}</div>
+<p>El uso anterior se aplica por separado a entradas y salidas.</p>
+<div class="pair">{{ trial.available.as_field_group }}{{ trial.backing.as_field_group }}</div>
+<p>Los dos saldos solo se usan en el escenario de ganancias. En los demás se empieza desde cero.</p>
+<button type="submit" name="do" value="simulate" class="button">Simular sin guardar</button>
+</section>
+</div>
+</form>
+<section><h2>Historial · {{ label }}</h2>
+{% for row in history %}<div class="entry"><b>v{{ row.revision }} · {{ row.created|date:"d/m/Y H:i" }} · Admin #{{ row.actor }}</b>
+<p>{{ row.get_inbound_display }} depósitos · {{ row.get_outbound_display }} retiros · Día {{ row.daily }} USD · Mes {{ row.monthly }} USD</p>
+{{ row.reason }}<br><a href="{{ path }}?country={{ code }}&amp;restore={{ row.pk }}">Cargar esta versión como propuesta</a></div>
+{% empty %}Aún no hay reglas guardadas para este país.{% endfor %}</section>
+{% else %}
+<section><h2>Últimos cambios de ensayo</h2>{% for row in recent %}<div class="entry"><a href="{{ path }}?country={{ row.country }}">{{ row.country }} · {{ row.network }}</a> · v{{ row.revision }} · {{ row.created|date:"d/m/Y H:i" }}</div>{% empty %}Ningún país está preautorizado. Elige un país para crear su primera propuesta.{% endfor %}</section>
+{% endif %}
+</div>
+{% endblock %}
