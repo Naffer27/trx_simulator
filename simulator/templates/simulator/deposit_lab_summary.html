@@ -1,0 +1,23 @@
+{% load deposit_lab_tags %}
+{% if mode != 'totals' %}{% deposit_summary as d %}{% endif %}
+{% if d %}
+<section class="mb26-summary" aria-label="Depósitos de ensayo">
+{% if d.unavailable %}<p>Resumen de depósitos de ensayo no disponible.</p>
+{% else %}
+{% if mode != 'totals' %}<h3><a href="{{ d.url }}">Centro de Control de Depósitos ↗</a></h3>
+<p>Solo ensayos de todas las entidades · Excluidos de las cifras de clientes y de los filtros del panel.</p>{% endif %}
+<p><strong>{{ d.total }} solicitudes</strong> · {{ d.waiting }} en curso · {{ d.matched }} conciliadas ·
+<a href="{{ d.url }}?scope=action#cola">{{ d.action }} por revisar</a> · {{ d.disputes }} en disputa ·
+<a href="{{ d.url }}?scope=ib#cola">{{ d.ib }} revisiones IB</a></p>
+<p>Incidencias bancarias históricas · <a href="{{ d.url }}#incidencias">{{ d.warnings }} en total</a> · {{ d.unknown }} sin identificar.
+{% if d.oldest %}La solicitud más antigua por revisar se creó hace {{ d.oldest|timesince }}.{% endif %}</p>
+{% if d.groups %}<div style="overflow-x:auto"><table>
+<thead><tr><th>Entidad</th><th>Canal</th><th>Moneda</th><th>Solicitudes</th><th>Recibido</th><th>Coste</th><th>Reversos</th><th>Neto</th><th>En revisión sin abono</th><th>Saldo</th><th>Utilizado</th><th>Déficit</th><th>Descuadre</th></tr></thead>
+<tbody>{% for g in d.groups %}<tr>
+<td>{{ g.entity }}</td><td>{% if g.method == 'card' %}Tarjeta{% else %}Banco{% endif %}</td><td>{{ g.currency }}</td><td>{{ g.n }}</td>
+<td>{{ g.gross|floatformat:2 }}</td><td>{{ g.fees|floatformat:2 }}</td><td>{{ g.returns|floatformat:2 }}</td><td>{{ g.net|floatformat:2 }}</td><td>{{ g.held|floatformat:2 }}</td><td>{{ g.balance|floatformat:2 }}</td><td>{{ g.spent|floatformat:2 }}</td><td>{{ g.shortfall|floatformat:2 }}</td><td><strong>{{ g.difference|floatformat:2 }}</strong></td>
+</tr>{% endfor %}</tbody></table></div>
+<p>El neto descuenta costes y reversos del bruto identificado. Los ingresos adicionales, sin referencia o en otra moneda se muestran aparte.</p>{% endif %}
+{% endif %}
+</section>
+{% endif %}

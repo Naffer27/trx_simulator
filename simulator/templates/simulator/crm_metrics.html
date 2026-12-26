@@ -264,6 +264,9 @@
 <strong>Datos pendientes:</strong> «—» significa que no aplica o falta una ventana completa. Las alertas consultan registros actuales; una solicitud pendiente no prueba que exista dinero recibido. Las cifras se actualizan al aplicar filtros o recargar.</p>
 </div>
 </details>
+{% url "admin:simulator_deposittrial_changelist" as deposit_lab_available %}{% if deposit_lab_available %}
+{% include "simulator/deposit_lab_summary.html" with mode="metrics" %}
+{% endif %}
 <footer>
 <span>
 <strong>MB</strong> Money Broker · Backoffice</span>

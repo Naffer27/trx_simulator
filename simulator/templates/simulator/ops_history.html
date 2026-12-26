@@ -34,3 +34,6 @@
   <p class="ops-chart-note">La cartera es del usuario. Los pagos de titulares sin cuenta real se consultan en <a href="?account_scope=unassigned#sec-history">Sin cuenta asociada</a>. Las solicitudes sin abono no suman saldo. La conciliación compara el saldo disponible con la suma de asientos. Las devoluciones identificadas son correcciones positivas marcadas como reembolso de retiro en el libro.</p>
  </div>
 </section>
+{% url "admin:simulator_deposittrial_changelist" as deposit_lab_available %}{% if deposit_lab_available %}
+{% include "simulator/deposit_lab_summary.html" with mode="ops" %}
+{% endif %}

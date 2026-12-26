@@ -5476,3 +5476,4 @@ class StaffAccessEvent(models.Model):
         verbose_name_plural = "Cambios de acceso interno"
 
 from .crypto_lab_models import CryptoRule  # noqa: E402,F401
+from .deposit_lab_models import DepositPolicy, DepositTrial, DepositEvent  # noqa: E402,F401

@@ -1,0 +1,93 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › <a href="{% url 'admin:simulator_psproute_changelist' %}">Centro PSP</a> › Depósitos de ensayo</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<style>
+.mb26{max-width:1240px;line-height:1.55;--edge:var(--hairline-color,#dfe5ea);--sun:#f4ca22}
+.mb26 *{box-sizing:border-box}.mb26 header{background:#102237;color:#e8eff7;border-radius:15px;padding:22px 26px;border-bottom:4px solid var(--sun)}
+.mb26 header h1{color:white;font-weight:650;font-size:clamp(21px,3vw,30px);margin:7px 0}
+.mb26 header strong{color:var(--sun);letter-spacing:.08em}
+.mb26 header nav{display:flex;flex-wrap:wrap;gap:16px}.mb26 header a{color:var(--sun)}
+.mb26 .box,.mb26 .mb26-summary{border-radius:14px;border:1px solid var(--edge);padding:18px;margin:14px 0;min-width:0}
+.mb26 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.mb26 .duo .box{margin:0}.mb26 h2{font-size:18px;font-weight:650;color:var(--body-fg);background:none;padding:0;margin:0 0 8px}
+.mb26 form,.mb26 .nav{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.mb26 label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;max-width:100%;color:inherit;font-weight:500}
+.mb26 input,.mb26 select,.mb26 button{font:inherit;min-height:40px;max-width:100%;padding:7px 10px;border-radius:8px}
+.mb26 select{width:100%;min-width:0}.mb26 input{width:140px}.mb26 button{border:1px solid var(--edge);cursor:pointer;color:var(--body-fg);background:var(--darkened-bg)}
+.mb26 button.main,.mb26 .selected{color:#151719;background:var(--sun);font-weight:650;border-color:transparent}
+.mb26 button:hover{box-shadow:0 0 0 2px #c09b08}.mb26 .nav a{border-radius:6px;padding:5px 9px;border:1px solid var(--edge)}
+.mb26 .wide{overflow-x:auto;margin-top:10px}.mb26 textarea{width:100%;min-height:106px;resize:vertical;white-space:pre;font-size:13px}
+.mb26 table{width:100%;font-variant-numeric:tabular-nums}.mb26 th,.mb26 td{white-space:nowrap;padding:9px;font-size:13px}
+.mb26 code{color:inherit;overflow-wrap:anywhere}.mb26 .note{padding:10px 15px;border-left:4px solid var(--sun);background:var(--darkened-bg)}
+.mb26 summary{cursor:pointer;font-weight:600}.mb26 details{margin:16px 0 0}.mb26 p{margin:8px 0 12px}
+@media(max-width:760px){.mb26 .duo{grid-template-columns:1fr}.mb26 .box,.mb26 .mb26-summary,.mb26 header{padding:13px}.mb26 label,.mb26 input,.mb26 button{width:100%}}
+</style>
+<div class="mb26">
+<header><strong>MB &nbsp; / &nbsp; TESORERÍA &nbsp; · &nbsp; SOLO ENSAYOS</strong>
+<h1>Centro de Control de Depósitos</h1>
+<p>Simula tarjetas y transferencias con titulares ficticios. Sin conexión a bancos, tarjetas, carteras ni cuentas de clientes. Nunca introduzcas datos financieros reales.</p>
+<nav><a href="#ruta">Configurar</a><a href="#cola">Solicitudes</a><a href="#extracto">Conciliar CSV</a><a href="#incidencias">Incidencias</a><a href="#cambios">Historial</a></nav>
+</header>
+{% if warn %}<div role="alert" class="note">{{ warn }} {{ policy.errors }} {{ trial.errors }}</div>{% endif %}
+{% include "simulator/deposit_lab_summary.html" with mode="totals" d=summary %}
+{% if item %}
+<section class="box" id="ficha">
+<h2>{{ item.get_method_display }} · {{ item.get_status_display }} · {{ item.amount }} {{ item.currency }}</h2>
+<p><code>SIM-{{ item.pk.hex }}</code> · {{ item.client }} · {{ item.entity }} / {{ item.country|default:"País sin confirmar" }} · Regla v{{ item.version }} · <a href="{{ path }}">Cerrar ficha</a></p>
+{% if item.reason %}<p class="note">{{ item.reason }}</p>{% endif %}
+<p>Recibido {{ item.received }} · Coste {{ item.cost }} · Saldo {{ item.balance }} · Utilizado {{ item.spent }} · Déficit {{ item.shortfall }}</p>
+{% if item.method == 'card' %}
+<p class="note">Página de pago alojada · Simulación 3DS &nbsp; / &nbsp; <code>TEST-{{ item.pk.hex|slice:":12" }}</code><br>Autentica, autoriza, captura y concilia. Volver desde la página de pago no acredita saldo.</p>
+{% elif item.status == 'waiting' %}<p><a href="#extracto">Usar el extracto ficticio de esta solicitud ↓</a></p>{% endif %}
+{% if item.requester %}<p class="note">Devolución total solicitada por #{{ item.requester }}. Debe aprobarla otro superadministrador.</p>{% endif %}
+{% if item.ib_review %}<p class="note">Revisar la comisión IB asociada al ensayo. El déficit queda separado para revisión y no se genera ningún débito ni ajuste real.</p>{% endif %}
+{% if steps %}<form method="post">{% csrf_token %}
+<input type="hidden" name="do" value="step"><input type="hidden" name="item" value="{{ item.pk.hex }}"><input type="hidden" name="token" value="{{ token }}">
+{% if item.status == 'captured' %}<label>Coste de la liquidación<input type="number" name="cost" min="0" step="0.01" value="0.00" required></label>{% endif %}
+{% for key,label in steps %}<button type="submit" {% if forloop.first and key != 'expire' %}class="main"{% endif %} name="step" value="{{ key }}">{{ label }}</button>{% endfor %}
+</form>{% endif %}
+<div class="wide"><table><thead><tr><th>Fecha</th><th>Operador</th><th>Resultado</th><th>Variación</th><th>Saldo</th><th>Evento</th></tr></thead><tbody>
+{% for e in history %}<tr><td>{{ e.created|date:"d/m/Y H:i:s" }}</td><td>#{{ e.actor }}</td><td>{{ e.outcome }}</td><td>{{ e.delta }}</td><td>{{ e.snapshot.balance }}</td><td><code>{{ e.key }}</code></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+<section class="box" id="ruta"><h2>1 · Selecciona el canal</h2>
+<form method="get">{% for f in route %}<label>{{ f.label }}{{ f }}</label>{% endfor %}<button class="main">Cargar configuración</button></form>
+<p>Canal cargado · <strong>{{ keys.entity }} / {{ country_name }} / {{ method_name }} / {{ keys.currency }}</strong>. Si cambias una opción, pulsa «Cargar configuración» antes de continuar.</p></section>
+<div class="duo">
+<section class="box"><h2>2 · Configura el ensayo {% if rule %} · v{{ rule.version }}{% endif %}</h2>
+<form method="post">{% csrf_token %}<input type="hidden" name="do" value="save">
+{% for f in route %}<input type="hidden" name="{{ f.name }}" value="{{ f.value|default_if_none:'' }}">{% endfor %}{{ policy.version }}
+{% for f in policy.visible_fields %}<label>{{ f.label }}{{ f }}</label>{% endfor %}<button>Guardar regla</button></form>
+<p>Los topes cuentan solicitudes admitidas por titular, entidad, método y moneda, en días y meses UTC. La pausa afecta a nuevas solicitudes. Sin país o regla aprobada, quedan en revisión.</p></section>
+<section class="box"><h2>3 · Crea una solicitud</h2>
+<form method="post">{% csrf_token %}<input type="hidden" name="do" value="open">
+{% for f in route %}<input type="hidden" name="{{ f.name }}" value="{{ f.value|default_if_none:'' }}">{% endfor %}{{ trial.token }}
+{% for f in trial.visible_fields %}<label>{{ f.label }}{{ f }}</label>{% endfor %}<button class="main">Simular depósito</button></form>
+<p>Elige «Permitir ensayos» y guarda la regla para recorrer el ciclo completo. El titular SIM solo existe en el laboratorio.</p></section></div>
+<section class="box" id="extracto"><h2>Conciliar transferencias · CSV ficticio</h2>
+<p>Abre una solicitud bancaria para generar un ejemplo. Pega hasta 100 filas. Usa eventos TEST distintos y punto decimal. Solo se abona una coincidencia exacta.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="do" value="csv">
+{% if example %}<input type="hidden" name="item" value="{{ item.pk.hex }}">{% endif %}
+<textarea aria-label="Extracto ficticio" name="statement" maxlength="32000" required placeholder="evento,referencia,titular,moneda,importe,coste">{{ example }}</textarea><button>Conciliar extracto de ensayo</button></form></section>
+<section class="box" id="cola"><h2>Solicitudes · {{ page.paginator.count }}</h2>
+<nav class="nav"><a href="?scope=#cola" {% if not scope %}class="selected"{% endif %}>Todas</a>
+<a href="?scope=action#cola" {% if scope == 'action' %}class="selected"{% endif %}>Por revisar</a>
+<a href="?scope=ib#cola" {% if scope == 'ib' %}class="selected"{% endif %}>Revisión IB</a>
+{% for value,name in states %}<a href="?scope={{ value }}#cola" {% if scope == value %}class="selected"{% endif %}>{{ name }}</a>{% endfor %}</nav>
+<div class="wide"><table><thead><tr><th>Referencia</th><th>Actualización</th><th>Entidad</th><th>Titular</th><th>País</th><th>Canal</th><th>Importe</th><th>Estado</th><th>Saldo</th><th>Motivo</th></tr></thead><tbody>
+{% for t in page %}<tr><td><a href="?item={{ t.pk.hex }}#ficha">SIM-{{ t.pk.hex|slice:":12" }} ↗</a></td><td>{{ t.updated|date:"d/m H:i" }}</td><td>{{ t.entity }}</td><td>{{ t.client }}</td><td>{{ t.country|default:"Pendiente" }}</td><td>{{ t.get_method_display }}</td><td>{{ t.amount }} {{ t.currency }}</td><td>{{ t.get_status_display }}</td><td>{{ t.balance }}</td><td>{{ t.reason }}</td></tr>
+{% empty %}<tr><td colspan="10">Sin solicitudes en esta selección.</td></tr>{% endfor %}</tbody></table></div>
+<p>{% if page.has_previous %}<a href="?scope={{ scope|urlencode }}&amp;page={{ page.previous_page_number }}#cola">← Anterior</a>{% endif %} {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?scope={{ scope|urlencode }}&amp;page={{ page.next_page_number }}#cola">Siguiente →</a>{% endif %}</p></section>
+<section class="box" id="incidencias"><h2>Incidencias bancarias · Historial</h2>
+<div class="wide"><table><thead><tr><th>Hora</th><th>Evento</th><th>Referencia</th><th>Motivo</th><th>Titular</th><th>Importe</th><th>Coste</th></tr></thead><tbody>
+{% for e in alerts %}<tr><td>{{ e.created|date:"d/m H:i" }}</td><td>{{ e.key }}</td><td>{% if e.trial %}<a href="?item={{ e.trial.hex }}#ficha">SIM-{{ e.trial.hex }}</a>{% else %}SIM-{{ e.snapshot.line.0 }}{% endif %}</td><td>{{ e.outcome }}</td><td>{{ e.snapshot.line.1 }}</td><td>{{ e.snapshot.line.3 }} {{ e.snapshot.line.2 }}</td><td>{{ e.snapshot.line.4 }}</td></tr>
+{% empty %}<tr><td colspan="7">Sin incidencias registradas.</td></tr>{% endfor %}</tbody></table></div>
+{% if alerts.has_previous %}<a href="?alerts={{ alerts.previous_page_number }}#incidencias">← Anterior</a>{% endif %} {% if alerts.has_next %}<a href="?alerts={{ alerts.next_page_number }}#incidencias">Siguiente →</a>{% endif %}</section>
+<section class="box" id="cambios"><h2>Reglas e historial</h2>
+<div class="wide"><table><thead><tr><th>Canal</th><th>Versión</th><th>Por operación / día / mes</th><th>Por</th></tr></thead><tbody>
+{% for r in rules %}<tr><td><a href="?entity={{ r.entity }}&amp;country={{ r.country }}&amp;method={{ r.method }}&amp;currency={{ r.currency }}#ruta">{{ r.entity }} / {{ r.country }} / {{ r.get_method_display }} / {{ r.currency }}</a></td><td>v{{ r.version }} · {{ r.get_mode_display }}</td><td>{{ r.maximum }} / {{ r.daily }} / {{ r.monthly }}</td><td>#{{ r.actor }}</td></tr>
+{% empty %}<tr><td colspan="4">Sin reglas guardadas.</td></tr>{% endfor %}</tbody></table></div>
+<details><summary>Últimos cambios de reglas</summary>{% for e in revisions %}<p>{{ e.created|date:"d/m/Y H:i" }} · #{{ e.actor }} · {{ e.outcome }} · {{ e.snapshot.maximum }} / {{ e.snapshot.daily }} / {{ e.snapshot.monthly }}</p>{% endfor %}</details>
+</section></div>
+{% endblock %}
