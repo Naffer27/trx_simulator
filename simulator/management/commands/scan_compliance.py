@@ -91,6 +91,17 @@ class Command(BaseCommand):
             created = sum(aml.flag(*item) for item in sorted(found))
             run.last_success = now
             run.save(update_fields=["last_success"])
+            transaction.on_commit(_after_compliance, robust=True)
             self.stdout.write(f"Monitor interno · alertas nuevas {created}")
         else:
             self.stdout.write(f"Simulación · señales {len(found)} · sin cambios")
+
+
+def _after_compliance():
+    # Separate transaction. No antifraud failure can undo AML alerts.
+    import logging
+    from simulator.antifraud import scan
+    try:
+        scan(persist=True)
+    except Exception:
+        logging.getLogger(__name__).error("Monitor antifraude incompleto. Revisar última ejecución.")

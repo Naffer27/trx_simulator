@@ -6792,7 +6792,7 @@ class MoneyBrokerAdminSite(admin.AdminSite):
             "auditlog",
         ]),
         ("COMPLIANCE", "compliance", [
-            "duediligence", "compliancealert", "countryrule",
+            "duediligence", "compliancealert", "fraudcase", "countryrule",
             "emailverification",
             "termsacceptance",
             "totpdevice",
@@ -7262,3 +7262,5 @@ from . import deposit_lab_admin  # noqa: E402,F401
 from . import custody_lab_admin  # noqa: E402,F401
 
 from . import close_admin  # noqa: F401
+
+from . import fraud_admin  # noqa: F401,E402

@@ -1,0 +1,18 @@
+{% load fraud_tags %}{% fraud_summary mode as fraud %}{% if fraud %}
+<section class="mb30-review" aria-label="Centro Antifraude" style="padding:18px;margin:16px 0;border:1px solid #89939d55;border-radius:12px;line-height:1.6;overflow-wrap:anywhere">
+{% if fraud.unavailable %}<p role="alert">Resumen antifraude no disponible.</p>{% else %}
+<h3><a href="{{ fraud.url }}">Centro Antifraude ↗</a></h3>
+<p>Solo avisos · Historial independiente de los filtros y saldos del panel.</p>
+{% for scope, d in fraud.rows %}
+<strong>{% if scope == 'sample' %}Ensayos ficticios{% else %}Observación autorizada{% endif %}</strong>
+{% with base=fraud.url|add:'?scope='|add:scope %}
+<p><a href="{{ base }}&amp;queue=pending">Pendientes · {{ d.pending }}</a> ·
+<a href="{{ base }}&amp;queue=high">Prioridad alta · {{ d.high }}</a> ·
+<a href="{{ base }}&amp;queue=escalated">Escalados · {{ d.escalated }}</a>
+{% if mode == "ops" and d.oldest %} · El más antiguo se abrió hace {{ d.oldest|timesince }}{% endif %}</p>
+{% if mode == "metrics" %}<p><a href="{{ base }}">Casos · {{ d.total }}</a> ·
+<a href="{{ base }}&amp;queue=clear">Descartados · {{ d.cleared }}</a> ·
+<a href="{{ base }}&amp;queue=referred">Derivados · {{ d.referred }}</a></p>{% endif %}
+{% endwith %}
+<p>Última revisión del motor · {{ d.run.checked|date:"d/m/Y H:i T"|default:"Sin ejecutar" }}</p>
+{% endfor %}{% endif %}</section>{% endif %}

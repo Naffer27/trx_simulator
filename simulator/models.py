@@ -5481,3 +5481,5 @@ from .deposit_lab_models import DepositPolicy, DepositTrial, DepositEvent  # noq
 from .custody_lab_models import CustodyTrial, CustodyPolicy, CustodyEvent  # noqa: E402,F401
 
 from .close_models import ClosingTrial, ClosingEvent
+
+from .fraud_models import FraudBrowser, FraudCase, FraudEvent, FraudPolicy, FraudRun  # noqa: E402,F401

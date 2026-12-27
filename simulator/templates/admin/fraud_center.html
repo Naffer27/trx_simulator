@@ -1,0 +1,68 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+.f30 .ruleform input{width:100%;max-width:140px;display:block;padding:8px}.f30 .ruleform label{min-width:0}.f30 .ruleform{align-items:flex-end}
+#content{min-width:0}#content-main{float:none}.f30{max-width:1080px;margin:auto;font-size:15px;line-height:1.55;overflow-wrap:anywhere}
+.f30 *{box-sizing:border-box}.f30 p,.f30 li{font-size:14px;line-height:1.55}.f30 p{margin:6px 0}
+.f30 section,.f30 header{padding:clamp(14px,2.2vw,25px);margin:14px 0;border:1px solid var(--hairline-color);border-radius:15px;background:var(--body-bg)}
+.f30 header{background:#101e2e;color:#e0e9f1;border-bottom:4px solid #ffcc24}.f30 header p{color:#d2deee}.f30 header strong{display:block;font-size:22px;color:white;margin:8px 0}.f30 small{font-size:12px;letter-spacing:.04em}.f30 header small{color:#ffcf36;font-weight:700}
+.f30 h2{font-size:19px;color:var(--body-fg);font-weight:650;margin:0 0 10px;padding:0;background:none}
+.f30 nav,.f30 form,.f30 .choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.f30 a,.f30 button,.f30 select{display:inline-block;max-width:100%;height:auto;min-height:40px;padding:10px 13px;font-size:14px;line-height:1.3;border-radius:9px}
+.f30 nav a,.f30 button{background:var(--darkened-bg);border:1px solid var(--hairline-color);font-weight:600;color:var(--body-fg);cursor:pointer}
+.f30 nav [aria-current],.f30 button.primary{color:#172232;background:#ffd036;border-color:#ffd036}
+.f30 a:hover,.f30 button:hover{text-decoration:underline}.f30 select{flex:1;min-width:0}.f30 form{margin:10px 0}.f30 .numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.f30 .numbers a{padding:15px;background:var(--darkened-bg);color:var(--body-fg);border:1px solid var(--hairline-color)}
+.f30 .numbers b{display:block;font-size:29px;margin-bottom:6px}.f30 .row{display:grid;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--hairline-color);grid-template-columns:1.1fr 2fr 1fr auto}
+.f30 .row a{background:var(--darkened-bg);text-align:center}.f30 label{font-size:14px}.f30 .tag{color:#7c5014;background:#fff1cc;padding:4px 8px;border-radius:6px;display:inline-block;font-size:13px}.f30 .p3{background:#fbe2dd;color:#9a351b}.f30 .p1{background:#e1efff;color:#155784}
+.f30 #detalle{border-top:4px solid #e6ad00}.f30 li{margin:7px 0}.f30 .history{padding:12px 0;border-top:1px solid var(--hairline-color)}
+@media(max-width:760px){.f30 .numbers,.f30 .row{grid-template-columns:repeat(2,minmax(0,1fr))}.f30 form,.f30 .choices{display:grid;grid-template-columns:minmax(0,1fr)}.f30 select{width:100%}.f30 .row span:nth-child(2){grid-column:1/-1;grid-row:2}.f30 .numbers a{padding:10px}.f30 nav a{font-size:13px}}
+</style>{% endblock %}
+{% block content %}<div class="f30">
+<header><small>MONEY BROKER &nbsp; / &nbsp; CONTROL INTERNO</small>
+<strong>Revisión de perfiles vinculados</strong>
+<p>Solo avisos. Cada decisión la toma una persona. El Centro no bloquea accesos, modifica pagos ni inmoviliza fondos.</p>
+<p>Observación de perfiles · {% if active %}Solo lista autorizada{% else %}Desactivada{% endif %}</p></header>
+<nav aria-label="Ámbito"><a href="?scope=sample" {% if scope == "sample" %}aria-current="page"{% endif %}>Ensayos ficticios</a>
+<a href="?scope=pilot" {% if scope == "pilot" %}aria-current="page"{% endif %}>Observación autorizada</a></nav>
+{% if scope == "sample" %}
+<section><h2>Probar el motor</h2><p>Elige un ejemplo con datos ficticios. Repetirlo con las mismas reglas conserva el expediente y sus decisiones.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="sample">
+<label for="example">Escenario</label><select id="example" name="example">{% for value,label in examples %}<option value="{{ value }}" {% if value == 'combined' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<button class="primary" type="submit">Ejecutar ensayo</button></form></section>
+{% else %}<p>Este historial excluye todos los ensayos. La observación requiere autorización independiente en el servidor.</p>{% endif %}
+<div class="numbers">{% with link="?scope="|add:scope|add:"&queue=" %}
+<a href="{{ link }}all"><b>{{ stats.total }}</b>Casos</a><a href="{{ link }}pending"><b>{{ stats.pending }}</b>Pendientes</a>
+<a href="{{ link }}high"><b>{{ stats.high }}</b>Prioridad alta</a><a href="{{ link }}escalated"><b>{{ stats.escalated }}</b>Escalados</a>{% endwith %}</div>
+<p>Última ejecución · {{ stats.run.checked|date:"d/m/Y H:i T"|default:"Sin ejecutar" }} · {{ stats.cleared }} descartados · {{ stats.referred }} derivados</p>
+{% if case %}<section id="detalle"><h2>Expediente {{ case.pk|stringformat:"s"|slice:":8" }} · {{ case.get_state_display }}</h2>
+<span class="tag p{{ case.priority }}">Prioridad {{ case.urgency|lower }}</span>
+<p>Perfiles · {{ case.profiles|join:" y " }} &nbsp; / &nbsp; Responsable · {{ case.reviewer|default:"Sin asignar" }}</p>
+<ul>{% for signal in signals %}<li>{{ signal }}</li>{% endfor %}</ul>
+<p>Comprueba el contexto antes de decidir. Compartir navegador o destino puede tener una explicación legítima.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="case" value="{{ case.pk }}"><input type="hidden" name="revision" value="{{ case.revision }}">
+<div class="choices">{% for k,label in decisions %}<button type="submit" name="decision" value="{{ k }}">{{ label }}</button>{% endfor %}</div></form>
+<p>Escalar y derivar dejan constancia interna. El equipo gestiona el seguimiento desde el panel.</p>
+<h2>Historial de revisión</h2>
+{% for event,label,why,signals in events %}<div class="history"><strong>{{ label }}</strong> · {{ why }}
+<p>{{ event.created|date:"d/m/Y H:i:s T" }} · {% if event.actor %}Revisor {{ event.actor }}{% else %}Monitor{% endif %} · Versión {{ event.revision }}{% if event.evidence.policy != None %} · Reglas {{ event.evidence.policy }}{% endif %}</p><small>{{ signals }}</small></div>{% endfor %}</section>{% endif %}
+<section id="cola"><h2>Bandeja de casos</h2>
+<form method="get" action="#cola"><input type="hidden" name="scope" value="{{ scope }}"><label for="queue">Mostrar</label><select name="queue" id="queue">{% for k,label in filters %}<option value="{{ k }}" {% if k == queue %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button>Filtrar</button></form>
+{% for item in page %}<div class="row"><span><b>{{ item.pk|stringformat:"s"|slice:":8" }}</b><br>{{ item.get_state_display }}</span><span>{{ item.reasons }}<br><small>{{ item.updated|date:"d/m/Y H:i T" }}</small></span>
+<span class="tag p{{ item.priority }}">{{ item.urgency }}</span><a href="?scope={{ scope }}&amp;queue={{ queue }}&amp;page={{ page.number }}&amp;case={{ item.pk }}#detalle">Revisar</a></div>
+{% empty %}<p>Sin casos en este filtro.</p>{% endfor %}
+<nav>{% if page.has_previous %}<a href="?scope={{ scope }}&amp;queue={{ queue }}&amp;page={{ page.previous_page_number }}#cola">Anterior</a>{% endif %}
+{% if page.has_next %}<a href="?scope={{ scope }}&amp;queue={{ queue }}&amp;page={{ page.next_page_number }}#cola">Siguiente</a>{% endif %}</nav></section>
+<section><details><summary>Configurar reglas · {% if scope == "sample" %}Ensayos ficticios{% else %}Observación autorizada{% endif %} · Versión {{ rules.version }}</summary>
+<p>Solo modifica la prioridad de futuros análisis en este ámbito. Las reglas de cumplimiento y las decisiones registradas se conservan. Cambiar estos valores no activa la observación.</p>
+<form method="post" class="ruleform">{% csrf_token %}<input type="hidden" name="action" value="configure"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="version" value="{{ rules.version }}">
+<label>Minutos tras depósito<input type="number" min="1" max="1440" name="minutes" value="{{ rules.minutes }}" required></label>
+<label>Movimientos en 24 h<input type="number" min="2" max="100" name="movements" value="{{ rules.movements }}" required></label>
+<label>Puntos para prioridad alta<input type="number" min="2" max="4" name="high" value="{{ rules.high }}" required></label>
+<button type="submit">Guardar reglas</button></form>
+{% for v in versions %}<p>Versión {{ v.version }} · {{ v.created|date:"d/m/Y H:i T" }} · Revisor {{ v.actor }} · {{ v.minutes }} min · {{ v.movements }} movimientos · Alta desde {{ v.high }}</p>{% endfor %}
+</details></section>
+<section><details><summary>¿Cómo se calcula la prioridad?</summary>
+<p>Se cruzan perfiles distintos con el mismo navegador o destino de retiro en la misma red durante 30 días. Navegador suma un punto y destino suma dos.</p>
+<p>Cada señal adicional suma un punto si aparece en cualquiera de los dos perfiles en las últimas 24 horas. Se consideran el retiro solicitado hasta {{ rules.minutes }} min después de depositar y {{ rules.movements }} o más movimientos de ingreso o retiro.</p>
+<p>La prioridad es baja con un punto y alta desde {{ rules.high }} puntos. Las demás coincidencias reciben prioridad media. La prioridad orienta el orden de revisión. Los descartes requieren una decisión humana.</p></details></section></div>{% endblock %}
