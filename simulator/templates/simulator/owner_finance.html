@@ -1,11 +1,11 @@
-<!doctype html>
+{% load tz %}<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Finanzas del bróker · Money Broker</title>
+<title>{% if account_scope %}{{ account_scope|upper }} · {% endif %}Finanzas del bróker · Money Broker</title>
 <style>
 :root{color-scheme:dark;--bg:#0c0f14;--panel:#13171e;--line:#292f39;--soft:#a5b0bf;--gold:#ffcb24;--green:#5ed8ae;--red:#ff828a}
 *{box-sizing:border-box}
@@ -56,28 +56,57 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 .line span:nth-child(2):before{content:"Período"}.line span:nth-child(3):before{content:"Hoy"}.line span:nth-child(4):before{content:"Mes"}
 .line.keys{display:none}.day{grid-template-columns:1fr 1fr}.day>a{grid-column:1/-1}.day span:nth-child(2):before{content:"Libro B"}.day span:nth-child(3):before{content:"Otros y ajustes"}.day span:nth-child(4):before{content:"Costes e IB"}.day b:before{content:"Resultado"}.rule{margin-left:0}
 }
+
+.switch{gap:4px;flex-wrap:nowrap}.switch a{text-align:center;min-width:98px;padding:10px 20px;letter-spacing:1px;font-size:13px}
+.demo .switch a[aria-current]{background:#76deed;color:#08222b}
+.demo .main{border-color:#24505f;background:linear-gradient(112deg,#122d36,#121d26)}
+.demo .main .label,.demo .eyebrow,.demo .status{color:#89e1ef}
+.demo .status{background:#102a33;border-color:#326170}
+.scope{display:flex;gap:18px;align-items:center;margin-bottom:20px}
+.scope p{font-size:13px}.scope strong{color:#e0e7ee}
+.events{margin-top:18px;overflow:hidden}.events .line{grid-template-columns:1.2fr 1.4fr 1fr 1fr}
+.events .line span{text-align:left}.events .keys span,.events .keys b{font-weight:500}
+.events .volume{grid-template-columns:1.2fr 1fr 1fr 1fr 1fr}.events .volume span{text-align:right}
+.events .pad p{margin-bottom:0}.pagination{border-top:1px solid var(--line);padding:14px 22px}
+.pagination a{color:#ffdb71;font-size:13px;font-weight:600;padding:6px 0}
+.demo .day{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:740px){
+.scope{align-items:stretch;flex-direction:column;gap:5px;margin-bottom:13px}.scope p{font-size:12px}
+.scope a{min-width:0}.events .line,.demo .day{grid-template-columns:1fr 1fr}
+.events .line span,.events .line b{text-align:left}.events .line span:nth-child(n):before,.events .line b:before{content:attr(data-label)}
+.demo .day span:nth-child(3):before{content:"Spreads y comisiones"}.events .line>div:first-child{font-weight:600}
+.pagination{padding:12px}.pagination small{width:100%}.demo .day b:before{content:"Resultado"}
+}
 </style>
 </head>
-<body>
-<header><div class="bar"><div class="brand"><span class="logo">MB</span>Money Broker</div><a href="{% url 'admin:brokerrevsnap_control' %}?account_scope=real">← Control Center</a></div></header>
+<body{% if demo %} class="demo"{% endif %}>
+<header><div class="bar"><div class="brand"><span class="logo">MB</span>Money Broker</div><a href="{% url 'admin:brokerrevsnap_control' %}?account_scope={{ account_scope|default:'real' }}">← Control Center</a></div></header>
 <main>
-<div class="heading flex"><div><div class="eyebrow">Dirección · USD</div><h1>Finanzas del bróker</h1>
-{% if now %}<p>Actualizado al abrir · {{ now|date:"d/m/Y H:i" }} UTC</p>{% endif %}</div>
+<div class="heading flex"><div><div class="eyebrow">Dirección Financiera{% if account_scope %} · {{ account_scope|upper }}{% endif %}</div><h1>Finanzas del bróker</h1>
+{% if now %}<p>Actualizado al abrir · {{ now|utc|date:"d/m/Y H:i" }} UTC</p>{% endif %}</div>
 {% if now %}<a class="muted" href="">↻ Actualizar</a>{% endif %}</div>
 {% if bad_range or unavailable %}
-<section class="box pad">{% if bad_range %}<h2>Revisa el período</h2><p>Elige hasta 366 días consecutivos desde el año 2000 hasta hoy, con el inicio antes o el mismo día del cierre.</p>
+<section class="box pad">{% if bad_range %}<h2>Revisa la modalidad o el período</h2><p>Elige REAL o DEMO y hasta 366 días consecutivos desde el año 2000 hasta hoy, con el inicio antes o el mismo día del cierre.</p>
 {% else %}<h2>Informe temporalmente no disponible</h2><p>No se pudo consultar el libro completo. Vuelve a intentarlo en unos minutos.</p>{% endif %}
-<p class="caption"><a href="{% url 'simulator:owner_finance' %}">Volver a hoy →</a></p></section>
+<p class="caption"><a href="{% url 'simulator:owner_finance' %}?account_scope={{ account_scope|default:'real' }}">Volver a hoy →</a></p></section>
 {% else %}
+<div class="scope">
+<nav class="switch" aria-label="Tipo de cuenta">
+<a href="?account_scope=real&amp;{{ period_query }}"{% if not demo %} aria-current="page"{% endif %}>REAL</a>
+<a href="?account_scope=demo&amp;{{ period_query }}"{% if demo %} aria-current="page"{% endif %}>DEMO</a>
+</nav>
+{% if demo %}<p><strong>USD virtuales</strong> · Los resultados de práctica quedan fuera de las finanzas reales.</p>
+{% else %}<p><strong>USD reales</strong> · Movimientos del bróker sin operaciones de práctica.</p>{% endif %}
+</div>
 <div class="tools">
-<nav aria-label="Período">{% for key,label in presets.items %}{% if key != 'custom' %}<a href="?period={{ key }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}</nav>
-<form method="get"><input type="hidden" name="period" value="custom">
+<nav aria-label="Período">{% for key,label in presets.items %}{% if key != 'custom' %}<a href="?account_scope={{ account_scope }}&amp;period={{ key }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}</nav>
+<form method="get"><input type="hidden" name="account_scope" value="{{ account_scope }}"><input type="hidden" name="period" value="custom">
 <label>Desde<input type="date" name="start" required min="2000-01-01" max="{{ today_date|date:'Y-m-d' }}" value="{{ start|date:'Y-m-d' }}"></label>
 <label>Hasta<input type="date" name="end" required min="2000-01-01" max="{{ today_date|date:'Y-m-d' }}" value="{{ end|date:'Y-m-d' }}"></label>
 <button type="submit" {% if period == 'custom' %}class="apply"{% endif %}>Aplicar fechas</button></form>
 </div>
 <section class="cards" aria-label="Resultados">
-<div class="box stat main"><div class="flex"><div class="label">Resultado registrado</div><span class="status">Parcial</span></div>
+<div class="box stat main"><div class="flex"><div class="label">{% if demo %}Resultado simulado{% else %}Resultado registrado{% endif %}</div><span class="status">{% if demo %}DEMO{% else %}Parcial{% endif %}</span></div>
 <div class="figure {{ result.tone }}">{{ result.label }}</div>
 <small>{{ title }} · {{ start|date:"d/m/Y" }}{% if start != end %} – {{ end|date:"d/m/Y" }}{% endif %}</small></div>
 <div class="box stat"><div class="label">Hoy</div><div class="figure {{ today.tone }}">{{ today.label }}</div><small>Desde las 00:00 UTC</small></div>
@@ -88,12 +117,22 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 <div class="note" role="status"><strong>Revisar cobertura</strong>{% if review %} · {{ review }} movimientos excluidos del período por falta de confirmación, divisa u origen.{% endif %}{% if missing %} · {{ missing }} cierres sin asiento de contrapartida.{% endif %}{% if undated %} · {{ undated }} movimientos IB sin fecha de liquidación en el sistema, fuera de los totales.{% endif %}{% if overview_gap %} · Hay datos incompletos en el mes en curso.{% endif %}</div>
 {% endif %}
 <div class="cols">
-<section class="box"><div class="pad"><h2>Desglose del resultado</h2><p class="sub">USD contabilizados · {{ count }} movimientos en el período</p></div>
+<section class="box"><div class="pad"><h2>Desglose del resultado</h2><p class="sub">{% if demo %}USD virtuales{% else %}USD contabilizados{% endif %} · {{ count }} movimientos en el período</p></div>
 <div class="line keys"><div>Concepto</div><span>Período</span><span>Hoy</span><span>Mes en curso</span></div>
 {% for row in rows %}<div class="line"><div><strong>{{ row.name }}</strong><small>{{ row.hint }}</small></div><span class="sel {{ row.selected.tone }}">{{ row.selected.label }}</span><span>{{ row.today.label }}</span><span>{{ row.month.label }}</span></div>{% endfor %}
-<div class="line end"><div>Resultado registrado</div><span class="{{ result.tone }}">{{ result.label }}</span><span>{{ today.label }}</span><span>{{ month.label }}</span></div>
+<div class="line end"><div>{% if demo %}Resultado simulado{% else %}Resultado registrado{% endif %}</div><span class="{{ result.tone }}">{{ result.label }}</span><span>{{ today.label }}</span><span>{{ month.label }}</span></div>
 </section>
 <aside>
+{% if demo %}
+<section class="box pad"><h2>Actividad de práctica</h2>
+<div class="row"><span>Traders activos</span><b>{{ activity.traders }}</b></div>
+<div class="row"><span>Lotes abiertos</span><b>{{ activity.in_lots|floatformat:"-6u" }}</b></div>
+<div class="row"><span>Lotes cerrados</span><b>{{ activity.out_lots|floatformat:"-6u" }}</b></div>
+<details class="source"><summary>Cómo se calcula</summary>
+<p>Sumamos la contrapartida registrada en Libro B, los spreads y las comisiones de las cuentas DEMO en USD. Cada cierre cuenta una sola vez. Las recargas de saldo virtual quedan fuera.</p>
+<p>Las fechas incluyen ambos días en UTC. La actividad se mide por ejecución y el resultado por fecha de registro.</p></details>
+</section>
+{% else %}
 <section class="box pad"><h2>Balance del período</h2>
 <div class="row"><span>Resultado directo</span><b>{{ direct.label }}</b></div>
 <div class="row"><span>Costes de pagos e IB</span><b>{{ costs.label }}</b></div>
@@ -106,12 +145,38 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 <div class="source"><h3>Gastos operativos · Sin registro</h3><p class="sub">Nómina, servidores y otros gastos generales necesitan una fuente contable. El panel no les asigna un coste de cero.</p></div>
 </section>
 <details class="box pad"><summary>Cómo se calcula</summary><p>El corte es UTC por fecha de registro. Las semanas empiezan el lunes. Los períodos incluyen ambas fechas.</p><p>El resultado directo suma contrapartida documentada de Libro B, tarifas, participación de fondeo y ajustes. Se restan los costes y pagos IB una vez y se añaden las reversiones ejecutadas en su propia fecha.</p><p>Se excluyen la DEMO, los resultados simulados de fondeo, las posiciones abiertas, los depósitos y el capital de los retiros. Las comisiones IB pendientes todavía no se descuentan.</p></details>
+{% endif %}
 </aside>
 </div>
 <section class="box"><div class="pad"><h2>Detalle diario</h2><p class="sub">Días con movimientos o incidencias. Selecciona una fecha para ver su desglose.</p></div>
-{% if daily %}<div class="daily"><div class="line day keys"><div>Día UTC</div><span>Libro B</span><span>Otros y ajustes</span><span>Costes e IB</span><span>Resultado</span></div>
-{% for item in daily %}<div class="line day"><a href="?period=custom&amp;start={{ item.date|date:'Y-m-d' }}&amp;end={{ item.date|date:'Y-m-d' }}">{{ item.date|date:"d/m/Y" }}{% if item.gap %} · Revisar{% endif %}</a><span>{{ item.book.label }}</span><span>{{ item.other.label }}</span><span>{{ item.costs.label }}</span><b class="{{ item.total.tone }}">{{ item.total.label }}<i class="rule" style="display:block;width:{{ item.width }}%"></i></b></div>{% endfor %}</div>{% else %}<p class="pad">No se encontraron movimientos para mostrar.</p>{% endif %}</section>
+{% if daily %}<div class="daily"><div class="line day keys"><div>Día UTC</div><span>Libro B</span>{% if demo %}<span>Spreads y comisiones</span>{% else %}<span>Otros y ajustes</span><span>Costes e IB</span>{% endif %}<span>Resultado</span></div>
+{% for item in daily %}<div class="line day"><a href="?account_scope={{ account_scope }}&amp;period=custom&amp;start={{ item.date|date:'Y-m-d' }}&amp;end={{ item.date|date:'Y-m-d' }}">{{ item.date|date:"d/m/Y" }}{% if item.gap %} · Revisar{% endif %}</a><span>{{ item.book.label }}</span><span>{{ item.other.label }}</span>{% if not demo %}<span>{{ item.costs.label }}</span>{% endif %}<b class="{{ item.total.tone }}">{{ item.total.label }}<i class="rule" style="display:block;width:{{ item.width }}%"></i></b></div>{% endfor %}</div>{% else %}<p class="pad">No se encontraron movimientos para mostrar.</p>{% endif %}</section>
 {% endif %}
+<section class="box events" id="movimientos">
+<div class="pad"><h2>Movimientos · {{ account_scope|upper }}</h2>
+<p class="sub">{{ count }} movimientos del período · {% if demo %}USD virtuales{% else %}USD reales{% endif %} · Los importes tienen el signo del bróker.</p></div>
+{% if movements %}
+<div class="line keys"><div>Fecha y hora UTC</div><span>Concepto</span><span>Instrumento</span><b>Importe</b></div>
+{% for item in movements %}
+<div class="line"><div>{{ item.at|utc|date:"d/m/Y H:i:s" }}</div><span data-label="Concepto">{{ item.name }}</span><span data-label="Instrumento">{{ item.symbol|default:"—" }}</span><b data-label="Importe" class="{{ item.amount.tone }}">{{ item.amount.label }}</b></div>
+{% endfor %}
+{% if pages > 1 %}<div class="flex pagination">
+<small>Página {{ page }} de {{ pages }}</small>
+{% if page > 1 %}<a href="?account_scope={{ account_scope }}&amp;{{ period_query }}&amp;page={{ page|add:'-1' }}#movimientos">← Anterior</a>{% endif %}
+{% if page < pages %}<a href="?account_scope={{ account_scope }}&amp;{{ period_query }}&amp;page={{ page|add:'1' }}#movimientos">Siguiente →</a>{% endif %}
+</div>{% endif %}
+{% else %}<p class="pad">Sin movimientos confirmados para estas fechas.</p>{% endif %}
+</section>
+<section class="box events">
+<div class="pad"><h2>Actividad por instrumento · {{ account_scope|upper }}</h2>
+<p class="sub">{{ activity.traders }} traders activos · {{ activity.opens }} aperturas y ampliaciones · {{ activity.closes }} cierres. Los lotes de entrada y salida se muestran por separado.</p></div>
+{% if activity.symbols %}
+<div class="line keys volume"><div>Instrumento</div><span>Entradas</span><span>Lotes abiertos</span><span>Cierres</span><span>Lotes cerrados</span></div>
+{% for symbol, item in activity.symbols %}
+<div class="line volume"><div>{{ symbol }}</div><span data-label="Entradas">{{ item.opens }}</span><span data-label="Lotes abiertos">{{ item.in_lots|floatformat:"-6u" }}</span><span data-label="Cierres">{{ item.closes }}</span><span data-label="Lotes cerrados">{{ item.out_lots|floatformat:"-6u" }}</span></div>
+{% endfor %}
+{% else %}<p class="pad">Sin ejecuciones registradas para estas fechas.</p>{% endif %}
+</section>
 <footer><span>Money Broker · Finanzas</span><span>Solo lectura · Acceso restringido</span></footer>
 </main>
 </body>

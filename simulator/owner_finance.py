@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone as tz
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, connection, transaction
@@ -15,7 +16,7 @@ from django.views.decorators.http import require_GET
 from .broker_ledger import BOOK_MODE_B_BOOK
 from .models import (
     BrokerLedger as Ledger, FundedPayoutRequest, IBCommissionAdjustment as Reversal,
-    IBCommissionObligation as Obligation, TOTPDevice, Trade, TradingAccount, WithdrawalRequest, ProviderCostRecord,
+    IBCommissionObligation as Obligation, LotExecutionEvent, TOTPDevice, Trade, TradingAccount, WithdrawalRequest, ProviderCostRecord,
 )
 from .permission_levels import is_owner_root
 from .two_factor import staff_require_2fa, totp_session_verified
@@ -65,19 +66,46 @@ def window(params, today):
     return key, starts[key], today
 
 
-def _classified():
+DEMO_LINES = (
+    ("book", "Libro B", "Contrapartida simulada de cierres"),
+    ("spread", "Spreads", "Margen registrado en práctica"),
+    ("commission", "Comisiones de trading", "Cargos virtuales registrados"),
+)
+SCOPES = {"real": REAL, "demo": ("DEMO",)}
+PAGE_SIZE = 20
+
+
+def _postings(scope):
+    if scope == "demo":
+        return Ledger.objects.filter(source_account__account_type="DEMO",
+                                     revenue_type__in=(Ledger.REV_COUNTERPARTY_PNL,
+                                                       Ledger.REV_SPREAD, Ledger.REV_COMMISSION))
+    if scope != "real":
+        raise ValueError("account_scope")
+    return Ledger.objects.exclude(source_account__account_type="DEMO")
+
+
+def _classified(scope):
     """Each posting belongs to at most one line, with explicit provenance for unlinked cash."""
     real = Q(source_account__account_type__in=REAL, source_account__currency="USD")
     global_usd = Q(source_account__isnull=True) | real
     funded = Q(source_account__account_type="FUNDED", source_account__currency="USD")
+    linked = Q(source_account__account_type__in=SCOPES[scope], source_account__currency="USD")
+    # A fee can predate account snapshots. If present, each link must agree.
+    linked &= (~Q(meta__has_key="account_type") | Q(meta__account_type__in=SCOPES[scope]))
+    linked &= Q(source_trade__isnull=True) | Q(source_trade__account_id=F("source_account_id"))
+    linked &= Q(source_ledger__isnull=True) | Q(source_ledger__account_id=F("source_account_id"))
+    trading = (
+        When(linked, revenue_type=Ledger.REV_COUNTERPARTY_PNL, meta__book_mode=BOOK_MODE_B_BOOK,
+             source_trade__closed_at__isnull=False, amount=-F("source_trade__profit_loss"), then=Value("book")),
+        When(linked, revenue_type=Ledger.REV_SPREAD, amount__gte=0, then=Value("spread")),
+        When(linked, revenue_type=Ledger.REV_COMMISSION, amount__gte=0, then=Value("commission")),
+    )
+    if scope == "demo":
+        return Case(*trading, default=Value("review"), output_field=CharField())
     return Case(
-        When(Q(source_account__account_type="DEMO") | Q(revenue_type=Ledger.REV_PAMM_SUCCESS_FEE),
-             then=Value("excluded")),
-        When(real, revenue_type=Ledger.REV_COUNTERPARTY_PNL, meta__book_mode=BOOK_MODE_B_BOOK,
-             source_trade__account_id=F("source_account_id"), source_trade__closed_at__isnull=False,
-             amount=-F("source_trade__profit_loss"), then=Value("book")),
-        When(real, revenue_type=Ledger.REV_SPREAD, amount__gte=0, then=Value("spread")),
-        When(real, revenue_type=Ledger.REV_COMMISSION, amount__gte=0, then=Value("commission")),
+        When(revenue_type=Ledger.REV_PAMM_SUCCESS_FEE, then=Value("excluded")),
+        *trading,
         When(global_usd, revenue_type=Ledger.REV_CHALLENGE_FEE,
              source_challenge_enrollment__isnull=False, amount__gte=0, then=Value("challenge")),
         When(funded, revenue_type=Ledger.REV_FUNDED_PROFIT_SHARE, source_funded_payout__status=FundedPayoutRequest.ST_COMPLETED,
@@ -105,9 +133,20 @@ def _bucket(qs, field, bounds):
         day=TruncDate(field, tzinfo=UTC))
 
 
-def _daily(bounds):
+def _payments(scope):
+    if scope == "demo":
+        return ()
+    return (
+        (Obligation.objects.filter(status=Obligation.ST_CREDITED), "credited_at",
+         "calculated_amount", "currency", "ib", -1),
+        (Reversal.objects.filter(status=Reversal.ST_EXECUTED, obligation__status=Obligation.ST_CREDITED),
+         "executed_at", "amount", "obligation__currency", "reversal", 1),
+    )
+
+
+def _daily(bounds, scope):
     days = defaultdict(lambda: defaultdict(lambda: ZERO))
-    grouped = (_bucket(Ledger.objects, "created_at", bounds).annotate(line=_classified())
+    grouped = (_bucket(_postings(scope), "created_at", bounds).annotate(line=_classified(scope))
                .values("day", "line").annotate(value=Sum("amount"), n=Count("pk")))
     for row in grouped:
         line = row["line"]
@@ -121,13 +160,7 @@ def _daily(bounds):
             bucket["posted"] += row["n"]
     # Settlement timestamps are the cash events. The initial obligation stays credited
     # even if a separate adjustment is executed in a later period.
-    payments = (
-        (Obligation.objects.filter(status=Obligation.ST_CREDITED), "credited_at",
-         "calculated_amount", "currency", "ib", -1),
-        (Reversal.objects.filter(status=Reversal.ST_EXECUTED, obligation__status=Obligation.ST_CREDITED),
-         "executed_at", "amount", "obligation__currency", "reversal", 1),
-    )
-    for qs, stamp, field, currency, line, sign in payments:
+    for qs, stamp, field, currency, line, sign in _payments(scope):
         groups = (_bucket(qs, stamp, bounds).values("day", currency)
                   .annotate(value=Sum(field), n=Count("pk")))
         for row in groups:
@@ -138,7 +171,7 @@ def _daily(bounds):
             else:
                 bucket["review"] += row["n"]
     # Do not impute old counterparty amounts from client profits.
-    closed = Trade.objects.filter(account__account_type__in=REAL, account__currency="USD")
+    closed = Trade.objects.filter(account__account_type__in=SCOPES[scope], account__currency="USD")
     missing = _bucket(closed, "closed_at", bounds).filter(
         ~Q(broker_ledger__revenue_type=Ledger.REV_COUNTERPARTY_PNL))
     for row in missing.values("day").annotate(n=Count("pk")):
@@ -166,19 +199,20 @@ def display(value):
     return {"label": money(value), "tone": "down" if value < 0 else "up" if value else "flat"}
 
 
-def report(period, start, end, now):
+def report(period, start, end, now, account_scope="real"):
+    demo = account_scope == "demo"
     today = now.astimezone(UTC).date()
     month = today.replace(day=1)
     bounds = tuple(datetime.combine(d, time.min, UTC) for d in
                    (start, end + timedelta(days=1), month, today + timedelta(days=1)))
-    days = _daily(bounds)
-    undated = (Obligation.objects.filter(status=Obligation.ST_CREDITED, credited_at=None).count()
+    days = _daily(bounds, account_scope)
+    undated = 0 if demo else (Obligation.objects.filter(status=Obligation.ST_CREDITED, credited_at=None).count()
                + Reversal.objects.filter(status=Reversal.ST_EXECUTED, executed_at=None).count())
     current = _summarize(days, start, end)
     day = _summarize(days, today, today)
     mtd = _summarize(days, month, today)
     rows = [{"name": label, "hint": hint, "selected": display(current[k]),
-             "today": display(day[k]), "month": display(mtd[k])} for k, label, hint in LINES]
+             "today": display(day[k]), "month": display(mtd[k])} for k, label, hint in (DEMO_LINES if demo else LINES)]
     entries = []
     for stamp in sorted(days, reverse=True):
         if start <= stamp <= end:
@@ -190,13 +224,54 @@ def report(period, start, end, now):
     peak = max((abs(item["value"]) for item in entries), default=ZERO) or Decimal(1)
     for item in entries:
         item["width"] = round(abs(item["value"]) * 100 / peak)
-    return {"undated": undated, "now": now, "period": period, "title": PERIODS[period], "presets": PERIODS,
+    query = {"period": period}
+    if period == "custom":
+        query.update(start=start.isoformat(), end=end.isoformat())
+    return {"account_scope": account_scope, "demo": demo, "period_query": urlencode(query),
+            "undated": undated, "now": now, "period": period, "title": PERIODS[period], "presets": PERIODS,
             "today_date": today, "start": start, "end": end, "rows": rows, "daily": entries,
             "result": display(current["result"]), "raw": f'{current["result"]:.2f}',
             "today": display(day["result"]), "month": display(mtd["result"]),
             "costs": display(current["costs"]), "direct": display(current["direct"]),
             "count": int(current["posted"]), "review": int(current["review"]),
             "missing": int(current["missing"]), "overview_gap": bool(mtd["review"] or mtd["missing"])}
+
+
+def activity(first, stop, scope):
+    """Opening fills include increments to an existing position. Never add both legs."""
+    accounts = Q(account__account_type__in=SCOPES[scope], account__currency="USD")
+    opened = LotExecutionEvent.objects.filter(accounts, created_at__gte=first, created_at__lt=stop).order_by()
+    closed = Trade.objects.filter(accounts, closed_at__gte=first, closed_at__lt=stop).order_by()
+    traders = opened.values("account__user_id").union(closed.values("account__user_id")).count()
+    symbols = defaultdict(lambda: {"opens": 0, "closes": 0, "in_lots": ZERO, "out_lots": ZERO})
+    for r in opened.values("symbol").annotate(n=Count("pk"), lots=Sum("qty")):
+        symbols[r["symbol"]].update(opens=r["n"], in_lots=r["lots"])
+    for r in closed.values("symbol").annotate(n=Count("pk"), lots=Sum("lot_size")):
+        symbols[r["symbol"]].update(closes=r["n"], out_lots=r["lots"])
+    totals = {k: sum(r[k] for r in symbols.values()) for k in ("opens", "closes", "in_lots", "out_lots")}
+    ordered = sorted(symbols, key=lambda sym: (-(symbols[sym]["opens"] + symbols[sym]["closes"]), sym))
+    return {"traders": traders, "symbols": [(sym, symbols[sym]) for sym in ordered], **totals}
+
+
+def movements(first, stop, scope, page):
+    """Same eligibility, posting dates and signs as the totals, without client identifiers."""
+    labels = {k: label for k, label, _ in (DEMO_LINES if scope == "demo" else LINES)}
+    fields = ("stamp", "concept", "instrument", "signed_value", "record_key")
+    items = (_postings(scope).filter(created_at__gte=first, created_at__lt=stop).order_by()
+             .annotate(stamp=F("created_at"), concept=_classified(scope), instrument=F("symbol"),
+                       signed_value=F("amount"), record_key=F("pk"))
+             .filter(concept__in=tuple(labels)).values_list(*fields))
+    for qs, stamp, field, currency, line, sign in _payments(scope):
+        extra = (qs.filter(**{currency: "USD", stamp + "__gte": first, stamp + "__lt": stop}).order_by()
+                 .annotate(stamp=F(stamp), concept=Value(line), instrument=Value(""),
+                           signed_value=F(field) if sign > 0 else -F(field), record_key=F("pk"))
+                 .values_list(*fields))
+        items = items.union(extra, all=True)
+    offset = (page - 1) * PAGE_SIZE
+    data = items.order_by("-stamp", "concept", "-record_key")[offset:offset + PAGE_SIZE]
+    return [{"at": at.astimezone(UTC), "name": labels[line],
+             "symbol": symbol if line in ("book", "spread", "commission") else "",
+             "amount": display(value)} for at, line, symbol, value, _ in data]
 
 
 @never_cache
@@ -207,10 +282,20 @@ def dashboard(request):
         raise PermissionDenied
     now = timezone.now().astimezone(UTC)
     template = "simulator/owner_finance.html"
+    params = request.GET
+    scope = params.get("account_scope", "real")
     try:
-        args = window(request.GET, now.date())
+        if any(len(params.getlist(key)) > 1 for key in ("account_scope", "period", "start", "end", "page")):
+            raise ValueError
+        raw_page = params.get("page", "1")
+        if (scope not in SCOPES or not 1 <= len(raw_page) <= 8 or not raw_page.isascii()
+                or not raw_page.isdecimal() or raw_page.startswith("0")):
+            raise ValueError
+        page = int(raw_page)
+        args = window(params, now.date())
     except ValueError:
-        return render(request, template, {"bad_range": True}, status=400)
+        safe_scope = scope if scope in SCOPES and len(params.getlist("account_scope")) <= 1 else None
+        return render(request, template, {"bad_range": True, "account_scope": safe_scope}, status=400)
     try:
         nested = connection.in_atomic_block
         with transaction.atomic():
@@ -218,7 +303,13 @@ def dashboard(request):
                 with connection.cursor() as cursor:
                     cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     cursor.execute("SET LOCAL statement_timeout = '5s'")
-            context = report(*args, now)
+            context = report(*args, now, account_scope=scope)
+            first = datetime.combine(args[1], time.min, UTC)
+            stop = datetime.combine(args[2] + timedelta(days=1), time.min, UTC)
+            pages = max(1, (context["count"] + PAGE_SIZE - 1) // PAGE_SIZE)
+            page = min(page, pages)
+            context.update(activity=activity(first, stop, scope), page=page, pages=pages,
+                           movements=movements(first, stop, scope, page) if context["count"] else [])
     except DatabaseError:
-        return render(request, template, {"unavailable": True}, status=503)
+        return render(request, template, {"unavailable": True, "account_scope": scope}, status=503)
     return render(request, template, context)
