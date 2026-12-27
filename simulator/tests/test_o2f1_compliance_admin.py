@@ -63,7 +63,8 @@ class EmailVerificationAdminPermissionTests(TestCase):
         make_user(username="o2f1_ev_user")
         staff = make_user(username="o2f1_ev_staff", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_emailverification_changelist"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn(b"delete_selected", resp.content)
@@ -71,7 +72,8 @@ class EmailVerificationAdminPermissionTests(TestCase):
     def test_add_view_rejected(self):
         staff = make_user(username="o2f1_ev_staff2", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_emailverification_add"))
         self.assertEqual(resp.status_code, 403)
 
@@ -79,7 +81,8 @@ class EmailVerificationAdminPermissionTests(TestCase):
         user = make_user(username="o2f1_ev_user2")
         staff = make_user(username="o2f1_ev_staff3", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(
             reverse("admin:simulator_emailverification_delete", args=[user.email_verification.pk])
         )
@@ -111,7 +114,8 @@ class TermsAcceptanceAdminPermissionTests(TestCase):
         make_user(username="o2f1_ta_user")
         staff = make_user(username="o2f1_ta_staff", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_termsacceptance_changelist"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn(b"delete_selected", resp.content)
@@ -119,7 +123,8 @@ class TermsAcceptanceAdminPermissionTests(TestCase):
     def test_add_view_rejected(self):
         staff = make_user(username="o2f1_ta_staff2", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_termsacceptance_add"))
         self.assertEqual(resp.status_code, 403)
 
@@ -128,7 +133,8 @@ class TermsAcceptanceAdminPermissionTests(TestCase):
         ta = TermsAcceptance.objects.filter(user=user).first()
         staff = make_user(username="o2f1_ta_staff3", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_termsacceptance_delete", args=[ta.pk]))
         self.assertEqual(resp.status_code, 403)
 
@@ -165,7 +171,8 @@ class TOTPDeviceAdminPermissionTests(TestCase):
         self._make_device()
         staff = make_user(username="o2f1_totp_staff", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_totpdevice_changelist"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn(b"delete_selected", resp.content)
@@ -173,7 +180,8 @@ class TOTPDeviceAdminPermissionTests(TestCase):
     def test_add_view_rejected(self):
         staff = make_user(username="o2f1_totp_staff2", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_totpdevice_add"))
         self.assertEqual(resp.status_code, 403)
 
@@ -195,7 +203,8 @@ class TOTPDeviceAdminPermissionTests(TestCase):
         self._make_device()
         staff = make_user(username="o2f1_totp_staff3", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_totpdevice_changelist"))
         self.assertNotIn(b"super-secret-value", resp.content)
         self.assertNotIn(b"fernet:", resp.content)
@@ -204,7 +213,8 @@ class TOTPDeviceAdminPermissionTests(TestCase):
         device = self._make_device()
         staff = make_user(username="o2f1_totp_staff4", is_staff=True, is_superuser=True)
         client = Client()
-        client.force_login(staff)
+        from .test_identity import signed_login
+        signed_login(client, staff)
         resp = client.get(reverse("admin:simulator_totpdevice_change", args=[device.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn(b"super-secret-value", resp.content)
@@ -216,17 +226,18 @@ class TOTPDeviceAdminPermissionTests(TestCase):
         self.assertEqual(set(ma.fields), {"user", "confirmed", "created_at", "confirmed_at"})
 
 
-class KYCProfileUntouchedTests(TestCase):
-    """This block must not have modified KYCProfile or its actions."""
+class KYCProfilePermissionTests(TestCase):
+    """Identity decisions remain available without manual account creation."""
 
     def test_still_registered(self):
         self.assertIn(KYCProfile, admin_site._registry)
 
-    def test_still_fully_editable_by_default_permissions(self):
+    def test_review_without_manual_add_or_delete(self):
         ma = KYCProfileAdmin(KYCProfile, admin_site)
         request = RequestFactory().get("/")
         request.user = make_user(username="o2f1_kyc_perm_staff", is_staff=True, is_superuser=True)
-        self.assertTrue(ma.has_add_permission(request))
+        self.assertFalse(ma.has_add_permission(request))
+        self.assertFalse(ma.has_delete_permission(request))
         self.assertTrue(ma.has_change_permission(request))
 
     def test_approve_and_reject_actions_still_present(self):

@@ -34,6 +34,7 @@ _PATCH_EMAIL = patch("simulator.tasks.send_email_async.delay")
 def _make_pending_kyc(user, rejection_reason="") -> KYCProfile:
     kyc, _ = KYCProfile.objects.get_or_create(user=user)
     kyc.status           = KYCProfile.STATUS_PENDING
+    kyc.document_front = "kyc/documents/fixture.jpg"
     kyc.legal_name       = "Test User"
     kyc.country          = "Venezuela"
     kyc.document_type    = "national_id"
@@ -59,11 +60,8 @@ class KYCApproveEmailTests(TestCase):
         self.kyc   = _make_pending_kyc(self.user)
 
     def _run_approve(self):
-        from simulator.admin import KYCProfileAdmin
-        ma = KYCProfileAdmin(KYCProfile, AdminSite())
-        req = _admin_request(self.admin)
-        qs = KYCProfile.objects.filter(pk=self.kyc.pk)
-        ma.approve_kyc(req, qs)
+        from .test_identity import confirm
+        confirm(KYCProfile.objects.filter(pk=self.kyc.pk), self.admin, "approved")
 
     @_PATCH_EMAIL
     def test_approve_queues_email(self, mock_delay):
@@ -117,12 +115,9 @@ class KYCRejectEmailTests(TestCase):
     def _make_kyc(self, rejection_reason=""):
         return _make_pending_kyc(self.user, rejection_reason=rejection_reason)
 
-    def _run_reject(self, kyc):
-        from simulator.admin import KYCProfileAdmin
-        ma = KYCProfileAdmin(KYCProfile, AdminSite())
-        req = _admin_request(self.admin)
-        qs = KYCProfile.objects.filter(pk=kyc.pk)
-        ma.reject_kyc(req, qs)
+    def _run_reject(self, kyc, reason=None):
+        from .test_identity import confirm
+        confirm(KYCProfile.objects.filter(pk=kyc.pk), self.admin, "rejected", reason)
 
     @_PATCH_EMAIL
     def test_reject_queues_email(self, mock_delay):
@@ -156,11 +151,12 @@ class KYCRejectEmailTests(TestCase):
         self.assertIn("Documento ilegible", body)
 
     @_PATCH_EMAIL
-    def test_reject_email_omits_reason_line_when_blank(self, mock_delay):
-        kyc = self._make_kyc(rejection_reason="")
-        self._run_reject(kyc)
-        body = mock_delay.call_args.kwargs["message"]
-        self.assertNotIn("Motivo:", body)
+    def test_reject_with_blank_reason_does_not_send(self, mock_delay):
+        kyc = self._make_kyc()
+        self._run_reject(kyc, " ")
+        mock_delay.assert_not_called()
+        kyc.refresh_from_db()
+        self.assertEqual(kyc.status, "pending")
 
     @_PATCH_EMAIL
     def test_reject_email_body_has_no_document_paths(self, mock_delay):

@@ -47,6 +47,7 @@ _PATCH_EMAIL = patch("simulator.tasks.send_email_async.delay")
 def _make_pending_kyc(user, rejection_reason="") -> KYCProfile:
     kyc, _ = KYCProfile.objects.get_or_create(user=user)
     kyc.status           = KYCProfile.STATUS_PENDING
+    kyc.document_front = "kyc/documents/fixture.jpg"
     kyc.legal_name       = "Test User"
     kyc.country          = "Venezuela"
     kyc.document_type    = "national_id"
@@ -57,26 +58,15 @@ def _make_pending_kyc(user, rejection_reason="") -> KYCProfile:
     return kyc
 
 
-def _admin_request(admin_user):
-    req           = RequestFactory().post("/admin/")
-    req.user      = admin_user
-    req._messages = CookieStorage(req)
-    return req
-
-
 def _run_approve(kyc_qs, admin_user):
-    ma = KYCProfileAdmin(KYCProfile, AdminSite())
-    ma.approve_kyc(_admin_request(admin_user), kyc_qs)
+    from .test_identity import confirm
+    confirm(kyc_qs, admin_user, "approved")
 
 
-def _run_reject(kyc_qs, admin_user):
-    ma = KYCProfileAdmin(KYCProfile, AdminSite())
-    ma.reject_kyc(_admin_request(admin_user), kyc_qs)
+def _run_reject(kyc_qs, admin_user, reason=None):
+    from .test_identity import confirm
+    confirm(kyc_qs, admin_user, "rejected", reason)
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Event shape — approval
-# ─────────────────────────────────────────────────────────────────────────────
 
 class KYCApprovalAuditTests(TestCase):
     def setUp(self):
@@ -144,20 +134,25 @@ class KYCRejectionAuditTests(TestCase):
         self.assertEqual(event.metadata["status_after"], "rejected")
 
     @_PATCH_EMAIL
-    def test_rejection_reason_truncated_to_500(self, _mock_delay):
-        long_reason = "x" * 900
-        kyc = _make_pending_kyc(self.user, rejection_reason=long_reason)
-        _run_reject(KYCProfile.objects.filter(pk=kyc.pk), self.admin)
+    def test_rejection_reason_maximum_500(self, _mock_delay):
+        kyc = _make_pending_kyc(self.user)
+        qs = KYCProfile.objects.filter(pk=kyc.pk)
+        _run_reject(qs, self.admin, "x" * 501)
+        self.assertFalse(BrokerAuditEvent.objects.filter(event_type=EV_KYC_REJECTED).exists())
+        _mock_delay.assert_not_called()
+        _run_reject(qs, self.admin, "x" * 500)
         event = BrokerAuditEvent.objects.get(event_type=EV_KYC_REJECTED, user=self.user)
         self.assertEqual(len(event.metadata["rejection_reason"]), KYC_REJECTION_REASON_MAX_LENGTH)
         self.assertEqual(KYC_REJECTION_REASON_MAX_LENGTH, 500)
 
     @_PATCH_EMAIL
-    def test_blank_rejection_reason_is_empty_string_not_missing(self, _mock_delay):
-        kyc = _make_pending_kyc(self.user, rejection_reason="")
-        _run_reject(KYCProfile.objects.filter(pk=kyc.pk), self.admin)
-        event = BrokerAuditEvent.objects.get(event_type=EV_KYC_REJECTED, user=self.user)
-        self.assertEqual(event.metadata["rejection_reason"], "")
+    def test_blank_rejection_reason_keeps_case_pending(self, _mock_delay):
+        kyc = _make_pending_kyc(self.user)
+        _run_reject(KYCProfile.objects.filter(pk=kyc.pk), self.admin, "  ")
+        kyc.refresh_from_db()
+        self.assertEqual(kyc.status, "pending")
+        self.assertFalse(BrokerAuditEvent.objects.filter(event_type=EV_KYC_REJECTED).exists())
+        _mock_delay.assert_not_called()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -168,8 +163,8 @@ KYC_URL = "/kyc/"
 
 
 def _fake_image():
-    from django.core.files.uploadedfile import SimpleUploadedFile
-    return SimpleUploadedFile("front.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20, content_type="image/jpeg")
+    from .test_residence import document
+    return document()
 
 
 def _valid_post():
@@ -594,6 +589,8 @@ class PostgresRealConcurrencyTests(TransactionTestCase):
 
         kyc = _make_pending_kyc(self.user)
         qs = KYCProfile.objects.filter(pk=kyc.pk)
+        from .test_staff_2fa_enforcement import _make_totp_device
+        _make_totp_device(self.admin)
         barrier = threading.Barrier(2)
         errors = []
 

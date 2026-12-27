@@ -5483,3 +5483,38 @@ from .custody_lab_models import CustodyTrial, CustodyPolicy, CustodyEvent  # noq
 from .close_models import ClosingTrial, ClosingEvent
 
 from .fraud_models import FraudBrowser, FraudCase, FraudEvent, FraudPolicy, FraudRun  # noqa: E402,F401
+
+
+class KYCRequirement(models.Model):
+    """Optional additions to the baseline for future submissions only."""
+    document_type = models.CharField("Documento", max_length=30, unique=True,
+                                     choices=KYCProfile.DOCUMENT_TYPE_CHOICES)
+    number = models.BooleanField("Exigir número", default=False)
+    back = models.BooleanField("Exigir reverso", default=False)
+    selfie = models.BooleanField("Exigir selfie", default=False)
+    updated_at = models.DateTimeField("Actualización", auto_now=True)
+
+    class Meta:
+        verbose_name = "requisito de identidad"
+        verbose_name_plural = "requisitos de identidad por documento"
+
+    def __str__(self):
+        return self.get_document_type_display()
+
+
+class KYCReview(models.Model):
+    """One snapshot per submission. No document contents, names or numbers."""
+    profile_id = models.PositiveBigIntegerField()
+    submitted_at = models.DateTimeField()
+    document_type = models.CharField(max_length=30)
+    required = models.JSONField(default=list)
+    checks = models.JSONField(default=list)
+    decision = models.CharField(max_length=12, blank=True)
+    reviewer_id = models.PositiveBigIntegerField(null=True)
+    decided_at = models.DateTimeField(null=True)
+    reason = models.CharField(max_length=500, blank=True)
+    notice = models.CharField(max_length=12, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("profile_id", "submitted_at"),
+                                               name="identity_one_review_per_attempt")]

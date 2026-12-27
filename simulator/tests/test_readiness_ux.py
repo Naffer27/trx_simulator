@@ -218,7 +218,8 @@ class HomeDashboardChecklistTest(TestCase):
         user = make_user(email_verified=False, terms_accepted=True)
         make_wallet(user)
         r = self._get_home(user)
-        self.assertContains(r, "Verificar email")
+        self.assertContains(r, "Verificar correo")
+        self.assertContains(r, 'method="post" action="/resend-verification/"')
 
     def test_checklist_shows_kyc_cta(self):
         user = make_user(email_verified=True, terms_accepted=True)

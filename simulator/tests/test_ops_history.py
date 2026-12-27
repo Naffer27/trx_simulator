@@ -57,11 +57,17 @@ class OpsHistoryTests(TestCase):
         self.assertEqual(self.ops("other").context["scoped_accounts_total"], 0)
 
     def test_admin_approval_moves_between_filters(self):
+        from .test_identity import answer, signed_login
+        signed_login(self.client, self.admin)
         k = _make_kyc(self.real)
+        k.legal_name, k.country, k.document_type = "Prueba", "Colombia", "national_id"
+        k.document_front = "kyc/documents/fixture.jpg"
+        k.save()
         links = self.ops().context["history_links"]["kyc"]
         self.assertEqual(self.client.get(links["pending"]).context["page"].paginator.count, 1)
         with patch("simulator.kyc_emails.send_kyc_approved_email"):
             r = self.client.post(reverse("admin:simulator_kycprofile_changelist"), {
+                **answer(k, self.admin), "confirm_kyc": "1",
                 "action": "approve_kyc", "_selected_action": [k.pk], "index": "0",
             })
         self.assertEqual(r.status_code, 302)

@@ -5237,6 +5237,8 @@ def kyc_view(request):
                     kyc.reviewed_by  = None
                     kyc.rejection_reason = ""
                     kyc.save()
+                    from .identity import snapshot
+                    snapshot(kyc, form.requested)
                     # AUDIT-03 — only on the REJECTED -> PENDING transition;
                     # the first-ever submission (NOT_STARTED -> PENDING) has
                     # nothing to preserve, no event needed. Written AFTER

@@ -233,7 +233,10 @@
         <li style="font-size:.8rem;">
           <i class="fa-solid fa-circle-xmark" style="color:#ef5350;margin-right:4px;"></i>
           {% ui "Email no verificado —" %}
-          <a href="{% url 'simulator:resend_verification' %}">{% ui "Reenviar verificación →" %}</a>
+          <form method="post" action="{% url 'simulator:resend_verification' %}" style="display:inline;margin:0">
+            {% csrf_token %}
+            <button type="submit" style="border:0;background:none;color:var(--gold);font:inherit;font-weight:600;padding:0;cursor:pointer">{% ui "Reenviar verificación →" %}</button>
+          </form>
         </li>
         {% endif %}
         {% if not readiness.terms_accepted %}

@@ -166,11 +166,12 @@
         <h1 class="kyc-title">{% ui "Verificación de Identidad" %}</h1>
         <p class="kyc-sub">
           {% ui "Para retirar fondos necesitas tener la identidad verificada." %}<br>
-          {% ui "Adjunta un documento de identidad válido. La selfie es opcional." %}
+          {% ui_language as lang %}{% if lang == "en" %}Choose your document type to see the required files.{% else %}Elige el tipo de documento para ver los requisitos.{% endif %}
         </p>
       {% endif %}
 
-      {# ── Form ── #}
+      {% ui_language as lang %}
+      {% if kyc.status == "rejected" %}<p class="kyc-sub">{% if lang == "en" %}Attach all required files again.{% else %}Vuelve a adjuntar todos los archivos requeridos.{% endif %}</p>{% endif %}
       {% if form.errors %}
         <div class="form-alert">{% ui "Por favor corrige los errores indicados abajo." %}</div>
       {% endif %}
@@ -213,7 +214,7 @@
         </div>
 
         <div class="field">
-          <label for="{{ form.document_number.id_for_label }}">{% ui "Número de documento" %} <span style="color:var(--muted);font-weight:400;">{% ui "(opcional)" %}</span></label>
+          <label for="{{ form.document_number.id_for_label }}">{% ui "Número de documento" %} <span data-rule="document_number" style="color:var(--muted);font-weight:400;">{% if "document_number" in form.requested %}*{% else %}{% ui "(opcional)" %}{% endif %}</span></label>
           <input type="text"
                  id="{{ form.document_number.id_for_label }}"
                  name="document_number"
@@ -225,27 +226,45 @@
         <div class="field">
           <label for="{{ form.document_front.id_for_label }}">{% ui "Frente del documento" %}</label>
           <input type="file" id="{{ form.document_front.id_for_label }}"
-                 name="document_front" accept="image/*,.pdf" required>
+                 name="document_front" accept="image/jpeg,image/png,application/pdf" required>
           <p class="field-hint">{% ui "JPG, PNG o PDF — máx. 5 MB" %}</p>
           {% for err in form.document_front.errors %}<p class="field-error">{{ err }}</p>{% endfor %}
         </div>
 
         <div class="field">
-          <label for="{{ form.document_back.id_for_label }}">{% ui "Reverso del documento" %} <span style="color:var(--muted);font-weight:400;">{% ui "(opcional)" %}</span></label>
+          <label for="{{ form.document_back.id_for_label }}">{% ui "Reverso del documento" %} <span data-rule="document_back" style="color:var(--muted);font-weight:400;">{% if "document_back" in form.requested %}*{% else %}{% ui "(opcional)" %}{% endif %}</span></label>
           <input type="file" id="{{ form.document_back.id_for_label }}"
-                 name="document_back" accept="image/*,.pdf">
+                 name="document_back" accept="image/jpeg,image/png,application/pdf">
           {% for err in form.document_back.errors %}<p class="field-error">{{ err }}</p>{% endfor %}
         </div>
 
         <div class="field">
-          <label for="{{ form.selfie.id_for_label }}">{% ui "Selfie sosteniendo el documento" %} <span style="color:var(--muted);font-weight:400;">{% ui "(opcional)" %}</span></label>
+          <label for="{{ form.selfie.id_for_label }}">{% ui "Selfie sosteniendo el documento" %} <span data-rule="selfie" style="color:var(--muted);font-weight:400;">{% if "selfie" in form.requested %}*{% else %}{% ui "(opcional)" %}{% endif %}</span></label>
           <input type="file" id="{{ form.selfie.id_for_label }}"
-                 name="selfie" accept="image/*">
+                 name="selfie" accept="image/jpeg,image/png">
           {% for err in form.selfie.errors %}<p class="field-error">{{ err }}</p>{% endfor %}
         </div>
 
         <button type="submit" class="btn-kyc">{% ui "Enviar verificación →" %}</button>
       </form>
+      {{ form.rules|json_script:"kyc-rules" }}
+      <script>
+      (() => {
+        const rules = JSON.parse(document.getElementById("kyc-rules").textContent);
+        const selector = document.getElementById("{{ form.document_type.id_for_label }}");
+        function update() {
+          const required = rules[selector.value] || [];
+          for (const marker of selector.form.querySelectorAll("[data-rule]")) {
+            const key = marker.dataset.rule;
+            const field = selector.form.elements.namedItem(key);
+            field.required = required.includes(key);
+            marker.textContent = field.required ? "{% if lang == 'en' %}(required){% else %}(obligatorio){% endif %}" : "{% if lang == 'en' %}(optional){% else %}(opcional){% endif %}";
+          }
+        }
+        selector.addEventListener("change", update);
+        update();
+      })();
+      </script>
     {% endif %}
   </div>
   {% if show_aml %}{% include "simulator/aml_profile.html" %}{% endif %}

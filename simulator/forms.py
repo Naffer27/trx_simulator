@@ -463,6 +463,28 @@ class KYCProfileForm(forms.ModelForm):
         self.fields["document_number"].required = False
         self.fields["document_back"].required   = False
         self.fields["selfie"].required          = False
+        from .identity import requirements
+        self.rules = requirements()
+        self.requested = self.rules.get(self["document_type"].value(), [])
+        for key in self.requested:
+            self.fields[key].required = True
+        # After a rejection the previous attachments must never count as new evidence.
+        for key in ("document_front", "document_back", "selfie"):
+            self.initial[key] = None
+
+    def clean(self):
+        from .identity import validate_upload
+        data = super().clean()
+        for key in ("document_front", "document_back", "selfie"):
+            upload = self.files.get(self.add_prefix(key))
+            if upload:
+                try:
+                    validate_upload(upload, selfie=key == "selfie")
+                except forms.ValidationError as exc:
+                    self.add_error(key, exc)
+            elif key not in self.errors:
+                data[key] = False
+        return data
 
 
 # ─────────────────────────────────────────────

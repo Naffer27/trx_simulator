@@ -32,8 +32,9 @@ User = get_user_model()
 KYC_URL = "/kyc/"
 
 
-def _fake_image(name="front.jpg") -> SimpleUploadedFile:
-    return SimpleUploadedFile(name, b"\xff\xd8\xff\xe0" + b"\x00" * 20, content_type="image/jpeg")
+def _fake_image():
+    from .test_residence import document
+    return document()
 
 
 def _valid_post(front_file=None):

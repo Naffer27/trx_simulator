@@ -36,6 +36,9 @@ from simulator.models import BrokerDocument, KYCProfile, TreasuryOperationReques
 from .factories import make_user, make_wallet
 
 
+from .test_identity import signed_login
+
+
 def _grant(user, codename):
     user.user_permissions.add(Permission.objects.get(codename=codename))
     user.refresh_from_db()
@@ -139,14 +142,14 @@ class SecureKYCMediaViewTests(_MediaIsolatedTestCase):
         self.assertEqual(resp.status_code, 404)
 
     def test_staff_with_view_kycprofile_can_access_other_users_kyc(self):
-        self.client.force_login(self.staff_viewer)
+        signed_login(self.client, self.staff_viewer)
         resp = self.client.get(self._url("document_front"))
         self.assertEqual(resp.status_code, 200)
 
     def test_staff_with_change_kycprofile_can_also_access(self):
         staff = make_user(username="kyc_staff_change", is_staff=True)
         _grant(staff, "change_kycprofile")
-        self.client.force_login(staff)
+        signed_login(self.client, staff)
         resp = self.client.get(self._url("document_front"))
         self.assertEqual(resp.status_code, 200)
 
@@ -225,33 +228,33 @@ class SecureTreasuryEvidenceViewTests(_MediaIsolatedTestCase):
     def test_submit_permission_holder_can_access(self):
         user = make_user(username="treasury_submit", is_staff=True)
         _grant(user, "can_submit_treasury_request")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url())
         self.assertEqual(resp.status_code, 200)
 
     def test_review_permission_holder_can_access(self):
         user = make_user(username="treasury_review", is_staff=True)
         _grant(user, "can_review_treasury_request")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url())
         self.assertEqual(resp.status_code, 200)
 
     def test_execute_permission_holder_can_access(self):
         user = make_user(username="treasury_execute", is_staff=True)
         _grant(user, "can_execute_treasury_request")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url())
         self.assertEqual(resp.status_code, 200)
 
     def test_staff_without_any_treasury_permission_gets_404(self):
         user = make_user(username="treasury_no_perm", is_staff=True)
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url())
         self.assertEqual(resp.status_code, 404)
 
     def test_non_staff_authenticated_user_gets_404(self):
         user = make_user(username="treasury_regular")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url())
         self.assertEqual(resp.status_code, 404)
 
@@ -264,14 +267,14 @@ class SecureTreasuryEvidenceViewTests(_MediaIsolatedTestCase):
         req = _make_treasury_request()  # no evidence attached
         user = make_user(username="treasury_submit2", is_staff=True)
         _grant(user, "can_submit_treasury_request")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url(pk=req.pk))
         self.assertEqual(resp.status_code, 404)
 
     def test_nonexistent_request_id_returns_404(self):
         user = make_user(username="treasury_submit3", is_staff=True)
         _grant(user, "can_submit_treasury_request")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         resp = self.client.get(self._url(pk=999999))
         self.assertEqual(resp.status_code, 404)
 
@@ -281,8 +284,12 @@ class SecureTreasuryEvidenceViewTests(_MediaIsolatedTestCase):
         _grant(user, "can_submit_treasury_request")
         self.client.force_login(user)
         resp = self.client.get(self._url())
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn(reverse("simulator:totp_setup"), resp.url)
+        from simulator.staff_access import enforced
+        if enforced():
+            self.assertEqual(resp.status_code, 403)
+        else:
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn(reverse("simulator:totp_setup"), resp.url)
 
     @override_settings(TOTP_ADMIN_TREASURY_REQUIRED=True)
     def test_totp_required_redirects_to_verify_with_unverified_confirmed_device(self):
@@ -299,14 +306,18 @@ class SecureTreasuryEvidenceViewTests(_MediaIsolatedTestCase):
         )
         self.client.force_login(user)
         resp = self.client.get(self._url())
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn(reverse("simulator:totp_verify"), resp.url)
+        from simulator.staff_access import enforced
+        if enforced():
+            self.assertEqual(resp.status_code, 403)
+        else:
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn(reverse("simulator:totp_verify"), resp.url)
 
     @override_settings(TOTP_ADMIN_TREASURY_REQUIRED=True)
     def test_totp_verified_session_allows_access(self):
         user = make_user(username="treasury_totp_ok", is_staff=True)
         _grant(user, "can_submit_treasury_request")
-        self.client.force_login(user)
+        signed_login(self.client, user)
         session = self.client.session
         session["2fa_verified"] = True
         session.save()
@@ -319,7 +330,8 @@ class SecureTreasuryEvidenceViewTests(_MediaIsolatedTestCase):
         _grant(user, "can_submit_treasury_request")
         self.client.force_login(user)
         resp = self.client.get(self._url())
-        self.assertEqual(resp.status_code, 200)
+        from simulator.staff_access import enforced
+        self.assertEqual(resp.status_code, 403 if enforced() else 200)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -358,7 +370,7 @@ class SecureBrokerDocumentViewTests(_MediaIsolatedTestCase):
         doc = _make_broker_document(public=False)
         staff = make_user(username="doc_staff", is_staff=True)
         _grant(staff, "view_brokerdocument")
-        self.client.force_login(staff)
+        signed_login(self.client, staff)
         resp = self.client.get(self._url(doc.pk))
         self.assertEqual(resp.status_code, 200)
 
@@ -459,8 +471,12 @@ class SecureMediaSecurityTests(_MediaIsolatedTestCase):
         from django.urls.exceptions import Resolver404
 
         self.assertFalse(settings.DEBUG)
+        # Build a fresh URLconf under DEBUG=False. Other suites can import the
+        # development URLconf before Django installs the test settings.
+        import runpy
+        routes = tuple(runpy.run_module(settings.ROOT_URLCONF)["urlpatterns"])
         with self.assertRaises(Resolver404):
-            resolve("/media/kyc/documents/anything.jpg")
+            resolve("/media/kyc/documents/anything.jpg", urlconf=routes)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -472,7 +488,7 @@ class SecureMediaAdminRegressionTests(_MediaIsolatedTestCase):
     def setUp(self):
         self.superuser = make_user(username="o5e1_admin", is_staff=True, is_superuser=True)
         self.client = Client()
-        self.client.force_login(self.superuser)
+        signed_login(self.client, self.superuser)
 
     def test_kyc_admin_change_page_links_to_secure_view_not_media_url(self):
         owner = make_user(username="admin_regress_kyc")

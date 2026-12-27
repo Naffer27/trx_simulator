@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#identity-review{max-width:970px}#identity-review .module{margin-top:1.2rem;border:1px solid var(--hairline-color);border-radius:8px;overflow:hidden}
+#identity-review .body{padding:1rem;overflow-wrap:anywhere}#identity-review .docs{display:flex;gap:10px;flex-wrap:wrap}
+#identity-review .docs a{padding:.55rem .85rem;border:1px solid var(--hairline-color);border-radius:6px}
+#identity-review textarea,#identity-review select{max-width:100%;box-sizing:border-box}
+#identity-review summary{cursor:pointer;color:var(--link-fg)}#identity-review label{display:block;line-height:1.6}
+#identity-review .actions{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+</style>{% endblock %}
+{% block content %}
+<form id="identity-review" method="post" autocomplete="off">
+{% csrf_token %}
+<a href="{% url 'admin:simulator_kycprofile_changelist' %}">← Expedientes de identidad</a>
+{% if rules %} · <a href="{{ rules }}">Requisitos por documento</a>{% endif %}
+{% if allow %}<p>Abre los archivos y comprueba cada expediente. La revisión es manual y la decisión se comunica al cliente.</p>{% endif %}
+{% if action %}<input type="hidden" name="action" value="{{ action }}">{% endif %}
+{% for error in errors %}<p class="errornote">{{ error }}</p>{% endfor %}
+{% for profile, form, docs, history, required in cards %}
+<section class="module">
+<h2>Expediente {{ profile.pk }} · {{ profile.get_status_display }}</h2>
+<div class="body">
+{% if action %}<input type="hidden" name="_selected_action" value="{{ profile.pk }}">{% endif %}
+<strong>{{ profile.legal_name|default:"Sin nombre" }}</strong> · {{ profile.country }} · {{ profile.user.username }}
+<p>{{ profile.get_document_type_display }} · {{ profile.document_number|default:"Sin número declarado" }} · {{ profile.submitted_at|default:"Sin envío" }}</p>
+<p>Obligatorio al enviar · Frente{% if required %}, {{ required|join:", " }}{% endif %}</p>
+<div class="docs">{% for key,label in docs %}<a href="{% url 'simulator:secure_kyc_media' profile.pk key %}" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a>{% empty %}Sin archivos{% endfor %}</div>
+{% if profile.reviewed_at %}<p>{{ profile.reviewed_at }} · {{ profile.reviewed_by }} · {{ profile.rejection_reason }}</p>{% endif %}
+{% if form %}
+{{ form.non_field_errors }}{{ form.ticket }}{{ form.ticket.errors }}
+<h3>Comprobaciones para aprobar</h3>
+{% for field in form.visible_fields %}{% if field.field.widget.input_type == "checkbox" %}{{ field.errors }}<label>{{ field }} {{ field.label }}</label>{% endif %}{% endfor %}
+<p>{{ form.outcome.errors }}{{ form.outcome.label_tag }} {{ form.outcome }}</p>
+{{ form.reason.errors }}{{ form.reason.label_tag }}{{ form.reason }}
+<p class="help">Obligatorio al rechazar. Explica cómo corregir el envío sin incluir números de documento ni otros datos privados.</p>
+{% elif profile.is_pending %}<p>Solo consulta. Para decidir se requieren permisos de revisión, doble factor y un expediente ajeno.</p>{% endif %}
+{% if history %}<details><summary>Historial de envíos y avisos</summary>
+{% for entry in history %}<p>{{ entry.submitted_at }} · {{ entry.document_type }} ·
+{% if entry.decided_at %}{% if entry.decision == "approved" %}Aprobado{% else %}Rechazado{% endif %} por revisor #{{ entry.reviewer_id }} · {{ entry.decided_at }} · {{ entry.reason }}
+{% if entry.checks %}Datos, integridad y vigencia revisados{% if "photo" in entry.checks %}, selfie contrastada{% endif %}. {% endif %}
+{% if entry.notice == "queued" %}Aviso en cola{% elif entry.notice == "failed" %}<strong>Aviso sin enviar. Revisar el servicio de correo.</strong>{% else %}Aviso pendiente{% endif %}{% else %}En revisión{% endif %}</p>{% endfor %}</details>{% endif %}
+</div></section>
+{% endfor %}
+{% if allow %}<div class="actions"><button type="submit" class="button default" name="confirm_kyc" value="1">Confirmar decisiones</button>
+<a href="{% url 'admin:simulator_kycprofile_changelist' %}">Cancelar</a></div>{% endif %}
+</form>
+{% endblock %}

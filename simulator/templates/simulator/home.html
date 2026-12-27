@@ -1019,7 +1019,10 @@
           <span style="color:var(--muted-2);">{% ui "Email verificado" %}</span>
           {% else %}
           <i class="fa-solid fa-circle-xmark" style="color:var(--bear);flex-shrink:0;"></i>
-          <a href="{% url 'simulator:resend_verification' %}" style="color:var(--gold);font-weight:600;text-decoration:none;">{% ui "Verificar email →" %}</a>
+          <form method="post" action="{% url 'simulator:resend_verification' %}" style="display:inline;margin:0">
+            {% csrf_token %}
+            <button type="submit" style="border:0;background:none;color:var(--gold);font:inherit;font-weight:600;padding:0;cursor:pointer">{% ui "Verificar email →" %}</button>
+          </form>
           {% endif %}
         </li>
 

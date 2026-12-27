@@ -38,7 +38,7 @@ from .models import (
     BrokerEconomicAdjustment,
 )
 from . import challenge_engine
-from .secure_media import broker_document_secure_widget, kyc_secure_widget
+from .secure_media import broker_document_secure_widget
 from .funded_payouts import (
     FundedPayoutAlreadyProcessed,
     InsufficientFundedBalance,
@@ -5896,141 +5896,7 @@ from . import aml_admin  # noqa: F401
 from . import residence_admin  # noqa: F401  Register the separate residence review.
 
 
-@admin.register(KYCProfile)
-class KYCProfileAdmin(admin.ModelAdmin):
-    list_display   = ("user", "status", "legal_name", "country",
-                      "document_type", "submitted_at", "reviewed_at", "reviewed_by")
-    list_filter    = ("status", "country", "document_type")
-    search_fields  = ("user__username", "user__email", "legal_name")
-    readonly_fields = ("user", "created_at", "updated_at", "submitted_at",
-                       "reviewed_at", "reviewed_by")
-    ordering       = ("-submitted_at", "-created_at")
-
-    def has_change_permission(self, request, obj=None):
-        return (super().has_change_permission(request, obj)
-                and (obj is None or obj.user_id != request.user.pk))
-
-    def formfield_for_dbfield(self, db_field, request, **kwargs):
-        # O.5e-1 — the stock ClearableFileInput widget links straight to
-        # `.url` (raw MEDIA_URL); this swaps in a widget that links to
-        # secure_kyc_media_view instead, which re-checks owner/staff
-        # permissions on every request regardless of this link.
-        if db_field.name in ("document_front", "document_back", "selfie"):
-            kwargs["widget"] = kyc_secure_widget(db_field.name)
-        return super().formfield_for_dbfield(db_field, request, **kwargs)
-
-    fieldsets = (
-        ("Identity", {
-            "fields": ("user", "status", "legal_name", "country"),
-        }),
-        ("Document", {
-            "fields": ("document_type", "document_number",
-                       "document_front", "document_back", "selfie"),
-        }),
-        ("Review", {
-            "fields": ("reviewed_by", "reviewed_at", "rejection_reason"),
-        }),
-        ("Timestamps", {
-            "fields": ("submitted_at", "created_at", "updated_at"),
-            "classes": ("collapse",),
-        }),
-    )
-
-    @admin.action(permissions=["change"], description="Approve selected KYC profiles")
-    def approve_kyc(self, request, queryset):
-        """
-        AUDIT-03 — one transaction.atomic()+select_for_update() per row,
-        never one lock held across the whole batch (avoids a deadlock risk
-        if two bulk actions run with overlapping-but-differently-ordered
-        selections). The status recheck happens AFTER acquiring the lock,
-        reading a fresh row — not the possibly-stale object read before the
-        loop. Only the transaction that actually wins the race reaches the
-        mutation, the audit event, and the email; the loser's recheck
-        makes it `continue` before any of those. Emails are queued after
-        every lock in this action has been released, over the list of
-        profiles that actually transitioned — never over the original
-        admin selection, which may include rows a race discarded.
-        """
-        from django.utils import timezone
-        from . import broker_audit as _audit
-
-        ids = list(queryset.exclude(user=request.user).values_list("pk", flat=True))
-        approved = []
-        _now = timezone.now()
-        for kyc_id in ids:
-            with transaction.atomic():
-                kyc = KYCProfile.objects.select_for_update().get(pk=kyc_id)
-                if kyc.status != KYCProfile.STATUS_PENDING:
-                    continue  # lost the race, or wasn't pending — same silent skip as before
-                kyc.status           = KYCProfile.STATUS_APPROVED
-                kyc.reviewed_at      = _now
-                kyc.reviewed_by      = request.user
-                kyc.rejection_reason = ""
-                kyc.save(update_fields=["status", "reviewed_at", "reviewed_by", "rejection_reason"])
-                _audit.record_compliance_event(
-                    event_type=_audit.EV_KYC_APPROVED, severity=_audit.Severity.INFO,
-                    actor_id=request.user.pk, user=kyc.user,
-                    source_module="simulator.admin",
-                    description=f"KYC profile #{kyc.pk} approved",
-                    metadata={
-                        "kyc_profile_id": kyc.pk,
-                        "status_before": "pending",
-                        "status_after": "approved",
-                    },
-                )
-            approved.append(kyc)
-
-        for kyc in approved:
-            try:
-                from .kyc_emails import send_kyc_approved_email
-                send_kyc_approved_email(kyc)
-            except Exception as mail_exc:
-                _wlog.warning("[admin] kyc approved email failed kyc=%d: %s", kyc.pk, mail_exc)
-        self.message_user(request, f"{len(approved)} KYC profile(s) approved.")
-
-    @admin.action(permissions=["change"], description="Reject selected KYC profiles")
-    def reject_kyc(self, request, queryset):
-        """AUDIT-03 — same per-row locking discipline as approve_kyc() above."""
-        from django.utils import timezone
-        from . import broker_audit as _audit
-
-        ids = list(queryset.exclude(user=request.user).values_list("pk", flat=True))
-        rejected = []
-        _now = timezone.now()
-        for kyc_id in ids:
-            with transaction.atomic():
-                kyc = KYCProfile.objects.select_for_update().get(pk=kyc_id)
-                if kyc.status != KYCProfile.STATUS_PENDING:
-                    continue
-                kyc.status      = KYCProfile.STATUS_REJECTED
-                kyc.reviewed_at = _now
-                kyc.reviewed_by = request.user
-                kyc.save(update_fields=["status", "reviewed_at", "reviewed_by"])
-                _audit.record_compliance_event(
-                    event_type=_audit.EV_KYC_REJECTED, severity=_audit.Severity.WARNING,
-                    actor_id=request.user.pk, user=kyc.user,
-                    source_module="simulator.admin",
-                    description=f"KYC profile #{kyc.pk} rejected",
-                    metadata={
-                        "kyc_profile_id": kyc.pk,
-                        "status_before": "pending",
-                        "status_after": "rejected",
-                        "rejection_reason": (kyc.rejection_reason or "")[
-                            :_audit.KYC_REJECTION_REASON_MAX_LENGTH
-                        ],
-                    },
-                )
-            rejected.append(kyc)
-
-        for kyc in rejected:
-            try:
-                from .kyc_emails import send_kyc_rejected_email
-                send_kyc_rejected_email(kyc)
-            except Exception as mail_exc:
-                _wlog.warning("[admin] kyc rejected email failed kyc=%d: %s", kyc.pk, mail_exc)
-        self.message_user(request, f"{len(rejected)} KYC profile(s) rejected.")
-
-    actions = ["approve_kyc", "reject_kyc"]
+from .identity_admin import KYCProfileAdmin  # noqa: E402,F401
 
 
 # ─────────────────────────────────────────────
