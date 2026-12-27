@@ -5518,3 +5518,17 @@ class KYCReview(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=("profile_id", "submitted_at"),
                                                name="identity_one_review_per_attempt")]
+
+
+class ResidenceFollowUp(models.Model):
+    """Created only on new submissions or reviews. No change to the sealed archive."""
+    proof = models.OneToOneField(ResidenceProof, on_delete=models.CASCADE, primary_key=True,
+                                 related_name="followup", db_constraint=False)
+    country = models.CharField(max_length=100)
+    audience = models.CharField(max_length=64, blank=True)
+    event = models.CharField(max_length=12, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    due_at = models.DateTimeField(null=True, db_index=True)
+
+    class Meta:
+        default_permissions = ()

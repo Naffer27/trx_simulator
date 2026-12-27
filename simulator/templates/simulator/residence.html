@@ -2,13 +2,19 @@
 <section class="kyc-card" aria-labelledby="residence-title">
   <h2 class="kyc-title" id="residence-title">{% ui "Verificación de domicilio" %}</h2>
   <p class="kyc-sub">{% ui "Este paso es opcional. Adjunta un comprobante a tu nombre que muestre tu dirección y la fecha de emisión." %}</p>
+  {% if residence_active %}
+    <span class="kyc-status-badge badge-approved">{% ui "Domicilio verificado" %}</span>
+    <p>{% ui "Válido hasta" %} {{ residence_active.valid_until|date:"d/m/Y" }}</p>
+    {% if residence_renew and residence_form %}
+      <p class="kyc-sub">{% ui "Puedes renovar ahora con un comprobante más reciente. El anterior sigue vigente hasta su vencimiento o hasta que aprobemos el nuevo." %}</p>
+    {% endif %}
+  {% endif %}
   {% if expired %}
     <p class="kyc-reason">{% ui "El comprobante venció. Envía uno nuevo." %}</p>
+  {% elif residence_changed %}
+    <p class="kyc-reason">{% ui "El comprobante no acredita tu país actual. Puedes enviar uno nuevo." %}</p>
   {% elif latest.state == "rejected" %}
     <p class="kyc-reason">{% ui residence_reason %}</p>
-  {% elif latest.state == "approved" %}
-    <span class="kyc-status-badge badge-approved">{% ui "Domicilio verificado" %}</span>
-    <p>{% ui "Válido hasta" %} {{ latest.valid_until|date:"d/m/Y" }}</p>
   {% elif latest.state == "pending" %}
     <span class="kyc-status-badge badge-pending">{% ui "En revisión" %}</span>
     <p>{% ui "Recibimos tu comprobante de domicilio." %}</p>

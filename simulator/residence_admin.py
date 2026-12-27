@@ -11,18 +11,74 @@ from django.views.decorators.debug import sensitive_variables
 from .models import KYCProfile, ResidenceProof, TOTPDevice
 from .residence import REASONS, enabled, expired, read_proof
 from .two_factor import totp_session_verified
+from .residence_notices import schedule_decision
+from .residence_status import LABELS, annotate_status
+from .reporting_scope import ACCOUNT_SCOPES
+
+
+class ValidityFilter(admin.SimpleListFilter):
+    title = "Vigencia"
+    parameter_name = "vigencia"
+
+    def lookups(self, request, model_admin):
+        return LABELS.items()
+
+    def queryset(self, request, queryset):
+        if self.value() is not None:
+            return queryset.filter(validity_code=self.value())
+        return queryset
+
+
+class HolderFilter(admin.SimpleListFilter):
+    title = "Titular"
+    parameter_name = "ambito"
+
+    def lookups(self, request, model_admin):
+        return ACCOUNT_SCOPES.items()
+
+    def queryset(self, request, queryset):
+        from .ops_history import by_holder
+        if self.value() is not None:
+            return by_holder(queryset, "profile__user_id", self.value())
+        return queryset
+
+
+class LatestFilter(admin.SimpleListFilter):
+    title = "Envío"
+    parameter_name = "ultimo"
+
+    def lookups(self, request, model_admin):
+        return (("1", "Último"), ("0", "Anterior"))
+
+    def queryset(self, request, queryset):
+        if self.value() in ("1", "0"):
+            return queryset.filter(latest_attempt=self.value() == "1")
+        return queryset
 
 
 @admin.register(ResidenceProof)
 class ResidenceAdmin(admin.ModelAdmin):
-    list_display = ("id", "profile_id", "state", "submitted_at", "valid_until", "reviewed_at")
-    list_filter = ("state",)
+    list_display = ("id", "profile_id", "decision", "validity", "latest", "submitted_at", "valid_until", "reviewed_at")
+    list_filter = (ValidityFilter, LatestFilter, HolderFilter, "state")
+
+    @admin.display(description="Decisión", ordering="state")
+    def decision(self, obj):
+        return obj.get_state_display()
+
+    @admin.display(description="Vigencia")
+    def validity(self, obj):
+        return LABELS[obj.validity_code]
+
+    @admin.display(description="Último envío", boolean=True)
+    def latest(self, obj):
+        return obj.latest_attempt
+
     actions = None
     readonly_fields = ("profile", "issued", "valid_until", "state", "submitted_at",
                        "reviewer", "reviewed_at", "reason")
 
     def get_queryset(self, request):
-        return super().get_queryset(request).defer("evidence").exclude(profile__user=request.user)
+        return annotate_status(super().get_queryset(request).defer("evidence").exclude(profile__user=request.user))
 
     def has_view_permission(self, request, obj=None):
         return (enabled() and request.user.is_staff and request.user.is_active
@@ -76,7 +132,19 @@ class ResidenceAdmin(admin.ModelAdmin):
         if request.method == "POST":
             return self.decide(request, obj)
         country, address, _ = read_proof(obj)
+        status = self.get_queryset(request).get(pk=obj.pk)
+        code = status.validity_code
+        if code == "legacy":
+            from datetime import timedelta
+            from .residence_status import RENEW_DAYS
+            if country != obj.profile.country or not country.strip():
+                code = "changed"
+            elif obj.state == "pending":
+                code = "pending"
+            else:
+                code = "soon" if obj.valid_until <= timezone.localdate() + timedelta(days=RENEW_DAYS) else "current"
         return render(request, "admin/residence_review.html", {
+            "validity_label": LABELS[code], "latest_attempt": status.latest_attempt,
             **self.admin_site.each_context(request), "title": str(obj), "proof": obj,
             "address": address, "country": country, "reasons": REASONS,
             "reviewable": (self.has_change_permission(request, obj) and not expired(obj)
@@ -110,4 +178,5 @@ class ResidenceAdmin(admin.ModelAdmin):
         if changed != 1:
             return HttpResponse("Ya se revisó el comprobante.", status=409)
         self.log_change(request, current, f"Domicilio {decision} {reason}".strip())
+        schedule_decision(current, decision, profile, country)
         return redirect("admin:simulator_residenceproof_changelist")

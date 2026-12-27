@@ -18,7 +18,8 @@ from django.views.decorators.http import require_POST
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from PIL import Image, ImageOps
 
-from .models import KYCProfile, ResidenceProof
+from .models import KYCProfile, ResidenceProof, ResidenceFollowUp
+from .residence_status import RENEW_DAYS
 
 KEY_FILE = Path("/etc/money-kyc/residence.key")
 DAYS = 90
@@ -61,8 +62,23 @@ def expired(proof):
     return proof.valid_until < timezone.localdate()
 
 
-def can_submit(last):
-    return not last or last.state == ResidenceProof.State.REJECTED or expired(last)
+def country_matches(proof, profile):
+    if not profile.country.strip():
+        return False
+    followup = getattr(proof, "followup", None)
+    if followup:
+        return followup.country == profile.country
+    # Old proofs have no index. Only open one owner's evidence in their own KYC view.
+    try:
+        return read_proof(proof)[0] == profile.country
+    except Http404:
+        return False
+
+
+def can_submit(last, changed=False):
+    return (not last or changed or last.state == ResidenceProof.State.REJECTED or expired(last)
+            or (last.state == ResidenceProof.State.APPROVED
+                and last.valid_until <= timezone.localdate() + timedelta(days=RENEW_DAYS)))
 
 
 class ProofForm(forms.Form):
@@ -128,12 +144,19 @@ def read_proof(proof):
 def residence_context(profile):
     if not enabled() or not profile.is_approved:
         return {}
-    last = profile.residence_proofs.defer("evidence").first()
+    proofs = profile.residence_proofs.select_related("followup").defer("evidence")
+    last = proofs.first()
+    changed = bool(last and not expired(last) and not country_matches(last, profile))
+    active = last if last and last.state == ResidenceProof.State.APPROVED else (
+        proofs.filter(state=ResidenceProof.State.APPROVED).first() if last else None)
+    if active and (expired(active) or (changed if active == last else not country_matches(active, profile))):
+        active = None
     return {"residence": True, "latest": last, "expired": last and expired(last),
-            "residence_days": DAYS,
+            "residence_days": DAYS, "residence_active": active, "residence_changed": changed,
+            "residence_renew": bool(active and can_submit(active)),
             "residence_reason": REASONS.get(last.reason) if last else None,
             "residence_form": ProofForm(initial={"previous": last.pk if last else 0})
-                              if can_submit(last) else None}
+                              if can_submit(last, changed) else None}
 
 
 @sensitive_variables()
@@ -160,9 +183,16 @@ def submit_proof(request):
             data = form.cleaned_data
             if data["previous"] != context["residence_form"].initial["previous"]:
                 return redirect("simulator:kyc")
-            profile.residence_proofs.create(
+            active = context["residence_active"]
+            if active and data["issued"] <= active.issued:
+                form.add_error("issued", "Usa un comprobante más reciente.")
+        if valid and not form.errors:
+            saved = profile.residence_proofs.create(
                 issued=data["issued"], valid_until=validity(data["issued"]),
                 evidence=seal(profile, data["issued"], data["address"], data["image"]))
+            ResidenceFollowUp.objects.create(proof=saved, country=profile.country)
             return redirect("simulator:kyc")
+    from .aml import customer_context
+    context.update(customer_context(request, profile))
     context.update(kyc=profile, active_section="kyc", residence_form=form)
     return render(request, "simulator/kyc.html", context, status=400)

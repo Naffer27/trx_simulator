@@ -4,7 +4,9 @@
   <h2>{{ proof.profile.legal_name }} · {{ country }}</h2>
   <p>{{ address }}</p>
   <p>Emisión {{ proof.issued|date:"d/m/Y" }} · Válido hasta {{ proof.valid_until|date:"d/m/Y" }}</p>
-  <p>{{ proof.get_state_display }}{% if expired %} · Documento vencido{% endif %}</p>
+  <p>Decisión · {{ proof.get_state_display }}{% if expired %} · Documento vencido{% endif %}</p>
+  <p>Vigencia · {{ validity_label }} · {% if latest_attempt %}Último envío{% else %}Envío anterior{% endif %}</p>
+  {% if discrepancy and not reviewable %}<p>El país del expediente cambió. Este comprobante ya no acredita el domicilio actual.</p>{% endif %}
   <img src="{% url 'admin:simulator_residenceproof_image' proof.pk %}" alt="Comprobante de domicilio"
        style="width:100%;max-width:720px;height:auto">
   {% if reviewable %}

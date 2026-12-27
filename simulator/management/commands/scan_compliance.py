@@ -105,3 +105,8 @@ def _after_compliance():
         scan(persist=True)
     except Exception:
         logging.getLogger(__name__).error("Monitor antifraude incompleto. Revisar última ejecución.")
+    try:
+        from simulator.residence_notices import dispatch_due
+        dispatch_due()
+    except Exception:
+        logging.getLogger(__name__).error("Revisar la cola de avisos de domicilio.")

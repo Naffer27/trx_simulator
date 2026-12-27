@@ -4438,5 +4438,17 @@
   "Adjunta un documento de identidad válido. La selfie es opcional.": {
     "es": "Adjunta un documento de identidad válido. La selfie es opcional.",
     "en": "Attach a valid identity document. A selfie is optional."
+  },
+  "Puedes renovar ahora con un comprobante más reciente. El anterior sigue vigente hasta su vencimiento o hasta que aprobemos el nuevo.": {
+    "es": "Puedes renovar ahora con un comprobante más reciente. El anterior sigue vigente hasta su vencimiento o hasta que aprobemos el nuevo.",
+    "en": "You may renew now with a more recent document. The previous proof remains valid until it expires or we approve its replacement."
+  },
+  "El comprobante no acredita tu país actual. Puedes enviar uno nuevo.": {
+    "es": "El comprobante no acredita tu país actual. Puedes enviar uno nuevo.",
+    "en": "This document does not verify your current country. You can submit a new one."
+  },
+  "Usa un comprobante más reciente.": {
+    "es": "Usa un comprobante más reciente.",
+    "en": "Please use a more recent document."
   }
 }
