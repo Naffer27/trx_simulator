@@ -120,6 +120,9 @@ body,#content{background:var(--bg)!important;}
   <span class="cc-title">⬡ Broker Control Center</span>
   <span class="cc-badge stale" id="cc-status">Cargando</span>
   <span class="cc-error" id="cc-error" role="alert">Últimos datos recibidos · reintentando</span>
+  {% load owner_finance_nav %}
+  {% can_open_finance as finance_allowed %}
+  {% if finance_allowed %}<a href="{% url 'simulator:owner_finance' %}" class="cc-link">Finanzas del bróker →</a>{% endif %}
   <a href="{{ analytics_url }}"  class="cc-link">Analytics →</a>
   <a href="{{ revenue_url }}"    class="cc-link">Revenue →</a>
   {% include "admin/risk_links.html" with link_class="cc-link" %}
