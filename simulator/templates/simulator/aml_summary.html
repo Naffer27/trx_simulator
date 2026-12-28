@@ -1,0 +1,15 @@
+{% load aml_tags %}{% aml_summary as control %}
+{% if control %}
+<section aria-label="Centro AML" style="margin:1.4rem 0;border:1px solid #8885;border-radius:12px;padding:1rem">
+ <h2 style="font-size:1.1rem;margin:0"><a href="{% url 'admin:simulator_aml_center' %}">Centro AML ↗</a></h2>
+ {% if control.unavailable %}Resumen no disponible.{% else %}
+ <p style="font-size:.9rem">Cumplimiento global · todos los titulares, sin filtros comerciales ni de periodo · {% if control.ready %}Listas vigentes{% else %}Cobertura de listas incompleta{% endif %}</p>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:.75rem">
+ <span>Sin resolver <b>{{ control.open }}</b></span>
+ <a href="{% url 'admin:simulator_compliancealert_changelist' %}?state__exact=escalate">Escaladas <b>{{ control.escalated }}</b></a>
+ <span>Segunda firma <b>{{ control.pending }}</b></span><span>Revisión vencida <b>{{ control.due }}</b></span><span>Listas vencidas <b>{{ control.stale }}</b></span>
+ <span>Errores de cotejo <b>{{ control.errors }}</b></span>
+ <span>Resolución media <b>{% if control.hours != None %}{{ control.hours }} h{% else %}Sin cierres{% endif %}</b></span>
+ </div>{% endif %}
+</section>
+{% endif %}

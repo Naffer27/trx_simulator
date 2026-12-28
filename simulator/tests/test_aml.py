@@ -44,7 +44,7 @@ class ComplianceChecks(TestCase):
     def setUp(self):
         self.client_user = make_user()
         self.staff = make_user(is_staff=True)
-        self.profile = KYCProfile.objects.create(user=self.client_user, country="Colombia", status="approved")
+        self.profile = KYCProfile.objects.create(user=self.client_user, country="Colombia", status="approved", legal_name="Persona de ensayo")
         self.client.force_login(self.client_user)
         self.url = reverse("simulator:kyc")
         self.endpoint = self.url+"?paso=cumplimiento"
@@ -57,7 +57,7 @@ class ComplianceChecks(TestCase):
         self.assertEqual(self.send(**params).status_code, 302)
         self.obj = self.profile.declarations.first()
         self.view = reverse("admin:simulator_duediligence_change", args=[self.obj.pk])
-        self.decision = dict(reason="Ensayo de cumplimiento", risk="medium", revision=0, pep="negative",
+        self.decision = dict(sanctions_source="Sanciones de ensayo", sanctions_checked=self.today, reason="Ensayo de cumplimiento", risk="medium", revision=0, pep="negative",
                              sanctions="negative", source="Referencia ficticia", checked=self.today,
                              next_check=self.today+timedelta(days=90), state="done")
         return self.obj
@@ -144,7 +144,11 @@ class ComplianceChecks(TestCase):
         self.assertFalse(ComplianceEntry.objects.exists())
 
     def test_manual_decision_requirements(self):
+        from .test_aml_center import sources
+        from simulator.aml_screening import inspect, catalog
         self.submit()
+        sources()
+        self.decision["screening"] = inspect(self.obj, self.profile, catalog()).pk
         staff_login(self.client,self.staff)
         self.assertContains(self.client.get(self.view),"1990-02-28")
         for kw in [dict(source=""),dict(checked=""),dict(checked=self.today+timedelta(days=1)),
@@ -168,10 +172,12 @@ class ComplianceChecks(TestCase):
         url = reverse("admin:simulator_compliancealert_change",args=[alert.pk])
         self.assertContains(self.client.get(url),"Referencia")
         for rev,state,status in [(0,"closed",400),(0,"check",302),(0,"closed",409),
-                                 (1,"escalate",302),(2,"closed",302),(3,"check",409)]:
+                                 (1,"escalate",302),(2,"closed",400),(3,"check",409)]:
             res = self.client.post(url,dict(revision=rev,state=state,reason="Investigación ficticia"))
             self.assertEqual(res.status_code,status)
-        self.assertEqual(alert.entries.count(),3)
+        self.assertEqual(alert.entries.count(),2)
+        alert.refresh_from_db()
+        self.assertEqual(alert.state,"escalate")
 
     def test_forced_renewal_and_permissions(self):
         row = self.submit()

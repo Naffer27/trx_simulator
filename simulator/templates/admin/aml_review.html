@@ -5,5 +5,33 @@
 <p>Nacimiento {{ info.birth }} · {{ age }} años · Vencimiento declarado {{ obj.expires|date:"d/m/Y"|default:"Sin vencimiento" }}</p>
 <p>Fondos · {{ funds }} &nbsp; Finalidad · {{ purpose }} &nbsp; PEP declarada · {{ pep }}</p>
 {% if image %}<p><a href="{% url 'admin:simulator_aml_image' obj.pk %}" target="_blank" rel="noopener noreferrer">Ver documento de renovación</a></p>{% endif %}
-<p>Las consultas de listas son manuales. Registra una fuente verificable y su fecha. La decisión se conserva por separado de la aprobación de identidad.</p>
+<p>Vínculo con PEP · {{ ties }} · Decisión histórica y vigencia se evalúan por separado.</p>
+<h2>Cotejo local</h2>
+{% if issue %}<p><strong>{{ issue }}</strong></p>{% endif %}
+{% if valid_now %}<p>Revisión vigente</p>{% else %}<p>Revisión pendiente o sin vigencia acreditada.</p>{% endif %}
+{% if check %}<p>Cotejo #{{ check.pk }} · {{ check.created|date:"d/m/Y H:i" }} · {% if not check.complete %}Cobertura incompleta{% elif check.candidate %}Posibles coincidencias{% else %}Sin candidatos en las listas revisadas{% endif %}</p>
+{% for report in reports %}
+<p><strong>{{ report.authority }} · {{ report.kind }} · {{ report.version }}</strong> · {{ report.issued }} al {{ report.expires }}</p>
+{% for hit in report.matches %}<p>Referencia {{ hit.reference }} · {{ hit.signals }}</p>{% empty %}<p>Sin candidatos en esta versión.</p>{% endfor %}
+{% endfor %}{% else %}<p>Falta un cotejo actualizado.</p>{% endif %}
+{% if editable %}
+<form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ obj.revision }}">
+<button type="submit" class="button" name="action" value="screen">Cotejar y activar revisión periódica</button></form>
+<p>Registra por separado las dos fuentes y sus referencias. Una coincidencia, una declaración PEP afirmativa o dudosa y el riesgo alto exigen revisión reforzada y otra firma. Una sanción confirmada impide concluir el expediente.</p>
+{% endif %}
+{% if proposal %}
+<h2>Segunda firma pendiente · Revisor #{{ proposal.author_id }}</h2>
+<p>Riesgo {{ proposed.risk }} · PEP {{ proposed.pep }} · Sanciones {{ proposed.sanctions }} · Cotejo #{{ proposal.check_id }}</p>
+<p>PEP · {{ proposed.source }} · {{ proposed.checked }}<br>Sanciones · {{ proposed.sanctions_source }} · {{ proposed.sanctions_checked }}</p>
+{% if proposed.position %}<p>Cargo · {{ proposed.position }} · {{ proposed.territory }} · {{ proposed.dates }}</p>{% endif %}
+<p>{{ proposed.reason }} · {{ proposed.enhanced }} · Próxima revisión {{ proposed.next_check }}</p>
+{% if may_sign or may_cancel %}<form method="post">{% csrf_token %}
+<input type="hidden" name="revision" value="{{ obj.revision }}"><input type="hidden" name="proposal" value="{{ proposal.pk }}">
+<p><label>Fundamento <textarea name="sign_reason" required minlength="8" maxlength="900" style="max-width:100%"></textarea></label></p>
+{% if may_sign %}
+<button type="submit" class="button" name="action" value="approve">Confirmar decisión</button>
+<button type="submit" class="button" name="action" value="reject">Devolver a revisión</button>
+{% else %}<button type="submit" class="button" name="action" value="cancel">Retirar propuesta</button>{% endif %}
+</form>{% endif %}
+{% endif %}
 {% endblock %}

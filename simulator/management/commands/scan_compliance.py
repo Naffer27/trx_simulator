@@ -110,3 +110,8 @@ def _after_compliance():
         dispatch_due()
     except Exception:
         logging.getLogger(__name__).error("Revisar la cola de avisos de domicilio.")
+    try:
+        from simulator.aml_screening import periodic
+        periodic()
+    except Exception:
+        logging.getLogger(__name__).error("Revisar la actualización de cotejos AML.")

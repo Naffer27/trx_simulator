@@ -126,3 +126,62 @@ class ComplianceRun(models.Model):
     last_success = models.DateTimeField(null=True)
     class Meta:
         default_permissions = ()
+
+
+class AMLSource(models.Model):
+    """Versioned, independently approved offline catalogue. No network or inferred jurisdiction."""
+    kind = models.CharField(max_length=10, choices=[("pep", "PEP"), ("sanctions", "Sanciones")])
+    authority = models.CharField(max_length=80)
+    version = models.CharField(max_length=60)
+    issued = models.DateField()
+    valid_until = models.DateField()
+    digest = models.CharField(max_length=64, unique=True)
+    records = models.PositiveIntegerField()
+    payload = models.BinaryField()
+    author_id = models.PositiveBigIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+    approver_id = models.PositiveBigIntegerField(null=True)
+    approved = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("kind", "authority", "version"), name="aml_version_once"),
+            models.CheckConstraint(condition=~models.Q(author_id=models.F("approver_id")),
+                                   name="aml_distinct_publisher"),
+        ]
+
+
+class AMLCheck(models.Model):
+    """Immutable result. A binding changes when the identity, sources or review cycle change."""
+    review_id = models.PositiveBigIntegerField(db_index=True)
+    binding = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64)
+    created = models.DateTimeField(auto_now_add=True)
+    complete = models.BooleanField()
+    candidate = models.BooleanField()
+    evidence = models.BinaryField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=("review_id", "binding"), name="aml_check_once")]
+
+
+class AMLProposal(models.Model):
+    review_id = models.PositiveBigIntegerField(db_index=True)
+    revision = models.PositiveIntegerField()
+    author_id = models.PositiveBigIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+    check_id = models.PositiveBigIntegerField()
+    payload = models.BinaryField()
+    status = models.CharField(max_length=12, default="pending")
+    signer_id = models.PositiveBigIntegerField(null=True)
+    decided = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("review_id", "revision"), name="aml_proposal_once"),
+            models.CheckConstraint(condition=~models.Q(author_id=models.F("signer_id")),
+                                   name="aml_distinct_signer"),
+        ]

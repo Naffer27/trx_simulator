@@ -49,6 +49,11 @@
         <p class="field-hint">{% ui "Indica si desempeñas o has desempeñado una función pública destacada." %}</p>
         <div class="field-error">{% ui_errors declaration_form.pep.errors %}</div>
       </div>
+      <div class="field">
+        <label for="aml_ties">{% ui "¿Eres familiar o colaborador cercano de una persona políticamente expuesta?" %}</label>
+        {{ declaration_form.ties }}
+        <div class="field-error">{% ui_errors declaration_form.ties.errors %}</div>
+      </div>
       <button type="submit" class="btn-kyc">{% ui "Enviar declaración" %}</button>
     </form>
   {% endif %}

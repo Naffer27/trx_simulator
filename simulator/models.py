@@ -3096,7 +3096,7 @@ class KYCProfile(models.Model):
 
 # Separate tables; Django discovers their migrations and permissions here.
 from .aml_models import (  # noqa: E402, F401
-    ComplianceAlert, ComplianceEntry, ComplianceRun, CountryRule, DueDiligence,
+    ComplianceAlert, ComplianceEntry, ComplianceRun, CountryRule, DueDiligence, AMLSource, AMLCheck, AMLProposal,
 )
 
 

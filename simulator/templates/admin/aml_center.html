@@ -1,0 +1,58 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<style>
+.aml33{--ink:#101c2a;max-width:1180px;line-height:1.45;font-size:14px}
+.aml33 *{box-sizing:border-box}.aml33 header{background:var(--ink);color:white;padding:22px;border-radius:14px}
+.aml33 header strong{font-size:21px;color:#ffcc30}.aml33 header p{color:#e0e6ef;margin:.5rem 0 0}
+.aml33 nav{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.aml33 nav a,.aml33 button{border:0;background:#ffcc30;color:#101c2a;font-weight:600;padding:10px 14px;border-radius:8px;cursor:pointer}
+.aml33 article,.aml33 section,.aml33 details{border:1px solid var(--hairline-color);padding:16px;border-radius:12px;overflow-wrap:anywhere;min-width:0}
+.aml33 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:16px 0}
+.aml33 article b{display:block;font-size:25px}.aml33 h2,.aml33 summary{font-weight:600;font-size:16px;cursor:pointer;margin:0 0 8px}
+.aml33 summary{margin:0}.aml33 input,.aml33 select{max-width:100%}.aml33 details,.aml33 section{margin:16px 0}
+.aml33 .ok{color:var(--link-fg)}.aml33 section p,.aml33 details p{margin:.55rem 0}.aml33 hr{margin:16px 0}
+</style>
+<div class="aml33">
+<header><strong>Money Broker &nbsp; / &nbsp; Cumplimiento</strong>
+<p>{% if metrics.ready %}Ambas categorías tienen listas vigentes. Verifica la cobertura de cada jurisdicción.{% else %}Cobertura incompleta. Revisa las listas de PEP y sanciones antes de concluir expedientes.{% endif %}</p>
+<p>Monitor interno · {{ metrics.last|date:"d/m/Y H:i"|default:"Sin ejecución registrada" }} · Sin decisiones automáticas sobre fondos</p></header>
+<nav><a href="{% url 'admin:simulator_duediligence_changelist' %}">Expedientes</a>
+<a href="{% url 'admin:simulator_compliancealert_changelist' %}">Alertas</a>
+<a href="#fuentes">Listas locales</a><a href="#ensayos">Laboratorio</a></nav>
+<div class="grid">
+<article>Alertas sin resolver<b>{{ metrics.open }}</b>Incluye {{ metrics.escalated }} escaladas</article>
+<article>Segunda firma pendiente<b>{{ metrics.pending }}</b>Decisiones sensibles</article>
+<article>Revisiones vencidas<b>{{ metrics.due }}</b>Última declaración por cliente</article>
+<article>Listas vencidas<b>{{ metrics.stale }}</b>Última versión aprobada por origen</article>
+<article>Cotejos con error<b>{{ metrics.errors }}</b>Alertas técnicas sin resolver</article>
+<article>Tiempo medio de resolución<b>{% if metrics.hours != None %}{{ metrics.hours }} h{% else %}Sin cierres{% endif %}</b>Desde la alerta hasta su cierre</article>
+</div>
+<div class="grid">
+<section><h2>Segundas firmas</h2>
+{% for p in signatures %}<p><a href="{% url 'admin:simulator_duediligence_change' p.review_id %}">Expediente {{ p.review_id }}</a> · {{ p.created|date:"d/m/Y H:i" }}</p>
+{% empty %}No tienes propuestas para firmar.{% endfor %}</section>
+<section><h2>Revisión periódica</h2>
+{% for r in overdue %}<p><a href="{% url 'admin:simulator_duediligence_change' r.pk %}">Expediente {{ r.pk }}</a> · {{ r.next_check|date:"d/m/Y" }}</p>
+{% empty %}Sin revisiones vencidas visibles.{% endfor %}</section></div>
+<section id="fuentes"><h2>Listas locales</h2>
+<p>El primer cotejo se inicia dentro de cada expediente. El monitor vuelve a cotejar los ya inscritos si cambian la identidad, las versiones o la vigencia, o si llega la fecha de revisión. No contacta con terceros.</p>
+{% for s in sources %}<p><b>{{ s.get_kind_display }} · {{ s.authority }} · {{ s.version }}</b> · {{ s.records }} entradas · {% if s.valid_until < today %}Vencida{% else %}Válida hasta{% endif %} {{ s.valid_until|date:"d/m/Y" }}</p>
+{% empty %}<p>No se han publicado listas. Los ensayos utilizan exclusivamente ejemplos ficticios.</p>{% endfor %}
+{% if form %}
+{% for s in uploads %}<hr><b>{{ s.authority }} · {{ s.get_kind_display }} · {{ s.version }}</b>
+<p>Propuesta por #{{ s.author_id }} · {{ s.records }} entradas · {{ s.issued|date:"d/m/Y" }} al {{ s.valid_until|date:"d/m/Y" }}</p>
+<p>SHA-256 · {{ s.digest }}</p>
+{% if request.user.pk != s.author_id and s.valid_until >= today %}<form method="post">{% csrf_token %}
+<input type="hidden" name="source" value="{{ s.pk }}"><input type="hidden" name="digest" value="{{ s.digest }}">
+<p><label><input type="checkbox" name="confirm" value="yes" required> Contrasté la fuente, su huella y el alcance de esta versión.</label></p>
+<button name="action" value="approve">Aprobar versión</button></form>{% else %}<p>Se necesita otra firma y una lista vigente.</p>{% endif %}{% endfor %}
+<details {% if form.errors %}open{% endif %}><summary>Preparar una versión para segunda firma</summary>
+<p>La publicación requiere la firma de un superadministrador distinto de la persona que cargó el archivo.</p>
+<p>Usa solo un catálogo autorizado. Conserva el mismo nombre de autoridad al actualizarlo. La versión más reciente sustituye la anterior. Si vence, no se recupera una versión antigua.</p>
+<p>CSV UTF-8, máximo 8 MB y 50.000 entradas. Encabezado exacto <code>id,name,aliases,birth,country,document</code>. ID único y nombre obligatorios. Separa alias con |. Indica la fecha como AAAA-MM-DD y el país con dos letras. Mantén las columnas vacías si faltan datos.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button name="action" value="upload">Enviar a revisión</button></form></details>
+{% endif %}</section>
+<section id="ensayos"><h2>Laboratorio · datos ficticios</h2>
+<p>El motor ejecuta estos seis ejemplos al abrir la página. Una coincidencia requiere revisión humana. Los ensayos no generan alertas ni guardan datos.</p>
+<div class="grid">{% for title,ok in lab %}<div>{{ title }} · <b class="ok">{% if ok %}Correcto{% else %}Revisar{% endif %}</b></div>{% endfor %}</div></section>
+</div>
+{% endblock %}

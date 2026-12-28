@@ -1,6 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
-<div style="max-width:52rem">
+<div style="max-width:52rem;overflow-wrap:anywhere">
+  <p><a href="{% url 'admin:simulator_aml_center' %}">Centro AML</a></p>
   <p>Cliente #{{ owner }} · {{ obj.get_state_display }}</p>
   {% block details %}
     <h2>{{ obj.get_rule_display }}</h2>
@@ -15,7 +16,7 @@
       {% for item in form.visible_fields %}
         <div class="form-row"><div class="flex-container">{{ item.label_tag }} {{ item }}</div></div>
       {% endfor %}
-      {{ form.revision }}
+      {{ form.revision }}{{ form.screening }}
     </fieldset>
     <p>Usa referencias internas. Omite datos de documentos, números de cuenta y claves.</p>
     <input type="submit" value="Guardar decisión">
@@ -27,6 +28,10 @@
       <p>{{ event.created_at|date:"d/m/Y H:i" }} · Revisor #{{ event.author_id }} · {{ data.previous }} → {{ data.state }}</p>
       <p>{{ data.reason }}</p>
       {% if data.risk %}<p>Riesgo {{ data.risk }} · PEP {{ data.pep }} · Sanciones {{ data.sanctions }} · {{ data.source }} {{ data.checked }} · Próxima revisión {{ data.next_check }}</p>{% endif %}
+      {% if data.sanctions_source %}<p>Sanciones · {{ data.sanctions_source }} · {{ data.sanctions_checked }} · Cotejo #{{ data.screening }}</p>{% endif %}
+      {% if data.position %}<p>Cargo · {{ data.position }} · {{ data.territory }} · {{ data.dates }}</p>{% endif %}
+{% if data.enhanced %}<p>Revisión reforzada · {{ data.enhanced }}</p>{% endif %}
+      {% if data.sign_reason %}<p>Propuesta de #{{ data.proposed_by }} · Segunda firma · {{ data.sign_reason }}</p>{% endif %}
     </div>
   {% empty %}<p>Sin decisiones previas.</p>{% endfor %}
 </div>

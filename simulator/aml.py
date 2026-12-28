@@ -123,6 +123,7 @@ class DeclarationForm(forms.Form):
     source = forms.ChoiceField()
     purpose = forms.ChoiceField()
     pep = forms.ChoiceField()
+    ties = forms.ChoiceField(required=False)
     image = forms.FileField(required=False, widget=forms.FileInput(attrs={"accept":"image/png,image/jpeg"}))
 
     def __init__(self, *args, lang=0, renewal=False, **kwargs):
@@ -130,6 +131,7 @@ class DeclarationForm(forms.Form):
         self.fields["source"].choices = options(SOURCES, lang)
         self.fields["purpose"].choices = options(PURPOSES, lang)
         self.fields["pep"].choices = options(PEP, lang)
+        self.fields["ties"].choices = [("", "—")] + options(PEP, lang)
         if not renewal:
             del self.fields["image"]
         else:
@@ -160,7 +162,7 @@ class DeclarationForm(forms.Form):
 
 
 def can_update(last, today, profile):
-    return (not last or last.state == Review.State.UPDATE
+    return (not last or last.country != country_code(profile.country) or last.state == Review.State.UPDATE
             or (profile.submitted_at and last.submitted_at < profile.submitted_at)
             or (last.expires and last.expires < today)
             or (last.state == Review.State.DONE and (
@@ -214,11 +216,11 @@ def submit(request):
         record = profile.declarations.create(country=code, expires=data.get("expires"), data=b"")
         record.data = encrypt(f"aml:{profile.pk}:{record.pk}", {
             "birth": data["birth"].isoformat(), "source": data["source"], "purpose": data["purpose"],
-            "pep": data["pep"], "country": code, "issued_for": profile.submitted_at.isoformat() if profile.submitted_at else "",
+            "pep": data["pep"], "ties": data["ties"], "country": code, "issued_for": profile.submitted_at.isoformat() if profile.submitted_at else "",
         }, data.get("image", b""))
         record.save(update_fields=["data"])
         reference = f"declaration:{record.pk}"
-        if data["pep"] != "no":
+        if data["pep"] != "no" or data["ties"] in ("yes", "unsure"):
             flag(request.user.pk, Alert.Rule.PEP, reference)
         if not code:
             flag(request.user.pk, Alert.Rule.COUNTRY, reference)
