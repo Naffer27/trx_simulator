@@ -23,8 +23,15 @@ label{display:block;padding:6px 0}fieldset{border:0;margin:14px 0;padding:0;min-
 form button{margin-top:8px}summary{cursor:pointer}details p{margin:8px 0}.limited{max-width:760px;margin:24px auto}.row>select{flex:1;min-width:130px}
 @media(max-width:850px){.grid{grid-template-columns:1fr;gap:0}nav strong{width:100%}.option{grid-template-columns:minmax(0,1fr) 126px}}
 @media(max-width:420px){.option{grid-template-columns:1fr}body{font-size:16px}nav{gap:8px}}
+.corporate-form{max-width:800px;margin:18px auto}
+.corporate-form .tabs a{max-width:100%;white-space:normal}
+.corporate-form input:not([type=checkbox]),.corporate-form select{min-height:44px}
+.corporate-form .row{align-items:baseline}
+.corporate-form .option select{min-width:0}
+nav a{overflow-wrap:anywhere}
+@media(max-width:600px){.corporate-form .row select{flex-basis:100%}.corporate-form .line form{width:100%}}
 </style>
 </head>
 <body>
-<header><nav><strong><b class="logo">MB</b>Money Broker</strong>{% block links %}{% endblock %}</nav></header>
+<header><nav><strong><b class="logo">MB</b>Money Broker</strong><a href="{% url 'admin:index' %}#direccion-corporativa">← Dirección Corporativa</a>{% block links %}{% endblock %}</nav></header>
 <main>{% block content %}{% endblock %}</main></body></html>

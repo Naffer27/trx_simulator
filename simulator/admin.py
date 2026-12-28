@@ -6643,6 +6643,24 @@ class MoneyBrokerAdminSite(admin.AdminSite):
     All models remain registered on admin.site — only the visual grouping changes.
     """
 
+    index_template = "admin/corporate_home.html"
+
+    def each_context(self, request):
+        from .corporate_nav import corporate_modules
+
+        context = super().each_context(request)
+        links = corporate_modules(request)
+        if links:
+            context["corporate_links"] = links
+            context["available_apps"] = [{
+                "name": "Dirección Corporativa",
+                "app_label": "mb_corporate",
+                "app_url": reverse("admin:index") + "#direccion-corporativa",
+                "has_module_perms": True,
+                "models": links,
+            }, *context["available_apps"]]
+        return context
+
     def get_urls(self):
         from .ops_history import admin_history
         return [

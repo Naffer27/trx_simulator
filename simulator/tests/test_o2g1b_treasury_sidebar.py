@@ -17,6 +17,7 @@ from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
 from .factories import make_user
+from .test_staff_2fa_enforcement import _make_totp_device, _set_2fa_verified
 
 
 class TreasurySidebarSectionTests(TestCase):
@@ -24,7 +25,9 @@ class TreasurySidebarSectionTests(TestCase):
     def setUp(self):
         self.superuser = make_user(username="o2g1b_super", is_staff=True, is_superuser=True)
         self.client = Client()
+        _make_totp_device(self.superuser)
         self.client.force_login(self.superuser)
+        _set_2fa_verified(self.client)
 
     def _get_app_list(self):
         request = RequestFactory().get(reverse("admin:index"))

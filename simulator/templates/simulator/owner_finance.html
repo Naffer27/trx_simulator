@@ -84,7 +84,7 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 <main>
 <div class="heading flex"><div><div class="eyebrow">Dirección Financiera{% if account_scope %} · {{ account_scope|upper }}{% endif %}</div><h1>Finanzas del bróker</h1>
 {% if now %}<p>Actualizado al abrir · {{ now|utc|date:"d/m/Y H:i" }} UTC</p>{% endif %}</div>
-{% if now %}<a class="muted" href="">↻ Actualizar</a><a class="muted" href="{% url 'simulator:partner_access' %}">Socios y permisos →</a>{% endif %}</div>
+<a class="muted" href="{% url 'admin:index' %}#direccion-corporativa">← Dirección Corporativa</a>{% if now %}<a class="muted" href="">↻ Actualizar</a><a class="muted" href="{% url 'simulator:partner_access' %}">Socios y permisos →</a>{% endif %}</div>
 {% if bad_range or unavailable %}
 <section class="box pad">{% if bad_range %}<h2>Revisa la modalidad o el período</h2><p>Elige REAL o DEMO y hasta 366 días consecutivos desde el año 2000 hasta hoy, con el inicio antes o el mismo día del cierre.</p>
 {% else %}<h2>Informe temporalmente no disponible</h2><p>No se pudo consultar el libro completo. Vuelve a intentarlo en unos minutos.</p>{% endif %}

@@ -2,8 +2,10 @@
 from copy import deepcopy
 from uuid import uuid4
 
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import HttpResponseBadRequest
@@ -13,7 +15,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_http_methods
 
 from . import owner_finance, staff_access
-from .models import OwnerRoot, PartnerPolicyVersion as Version, TOTPDevice
+from .models import BrokerAuditEvent, OwnerRoot, PartnerPolicyVersion as Version, TOTPDevice
 from .partner_reports import GROUPS, LABELS, cards
 from .two_factor import staff_require_2fa, totp_session_verified
 
@@ -181,6 +183,8 @@ def manage(request):
             return _preview(request, config, _parse(request.POST, config, rev, request.user.pk))
         except ValidationError as exc:
             return render(request, TEMPLATE, {"error": exc.messages[0]}, status=400)
+    if request.GET.get("role") and not request.GET.get("member"):
+        return _role_editor(request, rev, config)
     roles, members = config["roles"], config["members"]
     people = {str(u.pk): u for u in _eligible(request.user.pk)}
     rid, uid = request.GET.get("role", ""), request.GET.get("member", "")
@@ -200,10 +204,8 @@ def manage(request):
     })
 
 
-@never_cache
-@staff_require_2fa
-@require_GET
-def dashboard(request):
+def dashboard_grants(request):
+    """Use the same session, device and policy for navigation and for the report."""
     user = request.user
     if not (user.is_active and user.is_staff and totp_session_verified(request)
             and staff_access.fresh_session(user, request.session)
@@ -218,6 +220,16 @@ def dashboard(request):
         if config["members"].get(key, {}).get("identity") != _identity(user):
             raise PermissionDenied
         grants = _effective(config, key)
+    if not grants:
+        raise PermissionDenied
+    return owner, grants
+
+
+@never_cache
+@staff_require_2fa
+@require_GET
+def dashboard(request):
+    owner, grants = dashboard_grants(request)
     tabs = [scope for scope, codes in GROUPS.items() if grants & codes.keys()]
     if not tabs or len(request.GET.getlist("scope")) > 1:
         raise PermissionDenied
@@ -226,4 +238,49 @@ def dashboard(request):
         raise PermissionDenied
     return render(request, "simulator/partner_dashboard.html", {
         "owner": owner, "tabs": tabs, "scope": scope, "cards": cards(scope, grants),
+    })
+
+def _role_editor(request, rev, config):
+    roles = config["roles"]
+    rid = request.GET.get("role", "")
+    if rid and rid not in roles:
+        return HttpResponseBadRequest("Selección no disponible.")
+    return render(request, TEMPLATE, {
+        "roles_only": True, "rev": rev, "roles": roles, "rid": rid,
+        "role": roles.get(rid), "groups": GROUPS,
+    })
+
+
+@never_cache
+@staff_require_2fa
+@require_GET
+def role_settings(request):
+    _owner(request)
+    return _role_editor(request, *_current())
+
+
+@never_cache
+@staff_require_2fa
+@require_GET
+def access_history(request):
+    """Existing Admin sign-in events and partner policy changes. No session data."""
+    _owner(request)
+    from .broker_audit import ActorType, Category, EV_ADMIN_SITE_LOGIN_FAILED, EV_ADMIN_SITE_LOGIN_SUCCESS
+
+    can_audit = admin.site.get_model_admin(BrokerAuditEvent).has_view_permission(request)
+    tab = request.GET.get("tab", "admin" if can_audit else "socios")
+    if tab == "admin":
+        if not can_audit:
+            raise PermissionDenied
+        events = BrokerAuditEvent.objects.filter(
+            category=Category.AUTHENTICATION, actor_type=ActorType.STAFF,
+            event_type__in=(EV_ADMIN_SITE_LOGIN_SUCCESS, EV_ADMIN_SITE_LOGIN_FAILED),
+        ).order_by("-timestamp", "-pk").values("timestamp", "event_type", "user_id")
+    elif tab == "socios":
+        events = Version.objects.order_by("-pk").values("pk", "summary", "reason", "created_at", "actor_id")
+    else:
+        return HttpResponseBadRequest("Historial no disponible.")
+    page = Paginator(events, 25).get_page(request.GET.get("page"))
+    return render(request, "simulator/partner_history.html", {
+        "page": page, "tab": tab, "can_audit": can_audit, "success": EV_ADMIN_SITE_LOGIN_SUCCESS,
     })

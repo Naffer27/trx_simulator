@@ -1,0 +1,43 @@
+{% extends "simulator/partner_base.html" %}
+{% load tz %}
+{% block title %}Historial de Accesos{% endblock %}
+{% block links %}
+<a href="{% url 'simulator:partner_access' %}">Socios y Permisos</a>
+<a href="{% url 'simulator:partner_roles' %}">Configuración de Roles</a>
+{% endblock %}
+{% block content %}
+<div class="eyebrow">Propietario técnico · Solo consulta</div>
+<h1>Historial de Accesos</h1>
+<div class="tabs">
+  {% if can_audit %}<a href="?tab=admin"{% if tab == "admin" %} aria-current="page"{% endif %}>Inicio de sesión en Admin</a>{% endif %}
+  <a href="?tab=socios"{% if tab == "socios" %} aria-current="page"{% endif %}>Cambios de roles y permisos</a>
+</div>
+{% if tab == "admin" %}
+<p class="hint">Intentos registrados en el formulario de Admin. La aceptación de la contraseña no confirma el segundo factor ni la visita a un módulo.</p>
+{% else %}
+<p class="hint">Cambios confirmados por el propietario en el panel de socios, del más reciente al más antiguo.</p>
+{% endif %}
+<section>
+<div class="line" style="border:0"><h2>{{ page.paginator.count }} registro{{ page.paginator.count|pluralize }}</h2><small>Fecha y hora en UTC</small></div>
+{% for event in page %}
+{% if tab == "admin" %}
+<div class="line">
+  <time>{{ event.timestamp|utc|date:"d/m/Y H:i:s" }}</time>
+  {% if event.event_type == success %}<strong class="tag">Credenciales aceptadas</strong>
+  <span>Personal {% if event.user_id %}#{{ event.user_id }}{% else %}sin referencia{% endif %}</span>
+  {% else %}<strong class="warn">Intento fallido</strong><span>Sin identificar</span>{% endif %}
+</div>
+{% else %}
+<details><summary><strong>V{{ event.pk }} · {{ event.summary }}</strong><time>{{ event.created_at|utc|date:"d/m/Y H:i:s" }}</time></summary>
+<p>Propietario #{{ event.actor_id }} · {{ event.reason }}</p></details>
+{% endif %}
+{% empty %}<p class="hint">Todavía no hay registros en esta sección.</p>{% endfor %}
+{% if page.has_other_pages %}
+<div class="tabs">
+  {% if page.has_previous %}<a href="?tab={{ tab }}&amp;page={{ page.previous_page_number }}">← Anterior</a>{% endif %}
+  <span>Página {{ page.number }} de {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?tab={{ tab }}&amp;page={{ page.next_page_number }}">Siguiente →</a>{% endif %}
+</div>
+{% endif %}
+</section>
+{% endblock %}

@@ -286,6 +286,8 @@ urlpatterns = [
     path("associates/program/",   associates_program_view, name="associates_program"),
 
     # ── BROKER-ECONOMICS-02C — Owner Control Plane (Owner Root only) ────────
+    path("owner/socios/historial/", partner_center.access_history, name="partner_history"),
+    path("owner/socios/roles/", partner_center.role_settings, name="partner_roles"),
     path("owner/socios/", partner_center.manage, name="partner_access"),
     path("staff/socios/", partner_center.dashboard, name="partner_dashboard"),
     path("owner/finanzas/", owner_finance.dashboard, name="owner_finance"),
