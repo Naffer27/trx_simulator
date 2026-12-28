@@ -11,5 +11,13 @@
  <span>Errores de cotejo <b>{{ control.errors }}</b></span>
  <span>Resolución media <b>{% if control.hours != None %}{{ control.hours }} h{% else %}Sin cierres{% endif %}</b></span>
  </div>{% endif %}
-</section>
+<div style="padding-top:1rem;margin-top:1rem;border-top:1px solid #8886">
+ <strong><a href="{% url 'admin:simulator_transaction_monitor' %}">Monitorización de transacciones ↗</a></strong>
+ {% if control.monitor %}
+ {% with m=control.monitor %}
+ <p>{{ m.state }} · Último ciclo completo {{ m.good.finished|date:"d/m H:i"|default:"pendiente" }}{% if m.failures %} · Revisar {{ m.failures|join:", " }}{% endif %}</p>
+ <div style="display:flex;gap:1rem;flex-wrap:wrap"><span>En revisión <b>{{ m.pending }}</b></span><span>Prioridad alta <b>{{ m.high }}</b></span><span>Fuera de plazo <b>{{ m.overdue }}</b></span><span>Escaladas <b>{{ m.escalated }}</b></span></div>
+ {% endwith %}
+ {% else %} Estado del monitor no disponible.{% endif %}
+</div></section>
 {% endif %}

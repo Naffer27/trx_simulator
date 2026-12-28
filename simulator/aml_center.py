@@ -50,13 +50,14 @@ class ImportList(forms.Form):
 
 
 def totals():
+    from .transaction_monitor import health
     sources = screen.catalog()
     latest = Review.objects.filter(~Exists(Review.objects.filter(profile_id=OuterRef("profile_id"), pk__gt=OuterRef("pk"))))
     last_entry = ComplianceEntry.objects.filter(alert_id=OuterRef("pk")).order_by("-pk")
     duration = Alert.objects.filter(state="closed").annotate(
         ended=Subquery(last_entry.values("created_at")[:1])
     ).aggregate(mean=Avg(F("ended") - F("created_at")))["mean"]
-    return {"ready": screen.ready(sources),
+    return {"monitor":health(), "ready": screen.ready(sources),
             "hours": round(duration.total_seconds()/3600, 1) if duration is not None else None,
             "errors": Alert.objects.filter(source__startswith="screen:error:").exclude(state="closed").count(),
             "stale": sum(s.valid_until < timezone.localdate() for s in sources),

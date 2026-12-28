@@ -1,5 +1,6 @@
 """Review signals from wallet entries and declarations. Never write to the ledger."""
-from collections import deque
+from collections import Counter
+import logging
 from datetime import date, timedelta
 
 from django.core.management.base import BaseCommand, CommandError
@@ -9,35 +10,12 @@ from django.utils import timezone
 
 from simulator import aml
 from simulator.aml_models import ComplianceAlert as Alert, ComplianceRun, CountryRule, DueDiligence
-from simulator.models import KYCProfile, WalletTransaction as Tx
+from simulator.models import KYCProfile
+from simulator.aml_models import MonitorCycle
+from simulator import transaction_monitor as monitor
 
 
-def signals(start, now, count, minutes):
-    # Re-read the previous window. A withdrawal row is a request, not proof of payment.
-    last_wallet = None
-    active = set()
-    day = timedelta(days=1)
-    rows = Tx.objects.filter(
-        tx_type__in=(Tx.TX_DEPOSIT, Tx.TX_WITHDRAW),
-        created_at__gte=start-day, created_at__lte=now,
-    ).order_by("wallet_id", "created_at", "pk").values_list(
-        "wallet_id", "wallet__user_id", "pk", "tx_type", "created_at")
-    for wallet, user, pk, kind, when in rows.iterator(chunk_size=500):
-        if wallet != last_wallet:
-            last_wallet = wallet
-            recent = deque(maxlen=count)
-            deposit = None
-        recent.append(when)
-        if kind == Tx.TX_DEPOSIT:
-            deposit = when
-        if when < start:
-            continue
-        active.add(user)
-        if kind == Tx.TX_WITHDRAW and deposit and when-deposit <= timedelta(minutes=minutes):
-            yield user, Alert.Rule.FLOW, f"tx:{pk}"
-        if len(recent) == count and when-recent[0] <= day:
-            yield user, Alert.Rule.REPEATED, f"day:{timezone.localdate(when)}"
-
+def declarations(active, now, failed):
     today = timezone.localdate(now)
     policies = {rule.code: rule for rule in CountryRule.objects.all()}
     if active:
@@ -60,7 +38,14 @@ def signals(start, now, count, minutes):
             yield user, Alert.Rule.REVIEW, f"{ref}:{record.revision}"
         policy = policies.get(record.country)
         if policy:
-            birth = date.fromisoformat(aml.details(record)[0]["birth"]) if policy.min_age else None
+            try:
+                birth = date.fromisoformat(aml.details(record)[0]["birth"]) if policy.min_age else None
+            except Exception:
+                # The full set of latest declarations is retried on the next cycle.
+                failed.add(record.pk)
+                if policy.restricted:
+                    yield user, Alert.Rule.COUNTRY, ref
+                continue
             for rule in aml.policy_flags(record.country, birth, today, policy):
                 yield user, rule, ref
 
@@ -70,48 +55,61 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--apply", action="store_true")
-        parser.add_argument("--count", type=int, default=5, help="Movimientos en 24 horas")
-        parser.add_argument("--minutes", type=int, default=60, help="Ventana tras un depósito")
+        parser.add_argument("--count", type=int, default=None, help="Movimientos en 24 horas")
+        parser.add_argument("--minutes", type=int, default=None, help="Ventana tras un depósito")
 
-    @transaction.atomic
     def handle(self, *args, **options):
         apply = options["apply"]
-        if not (2 <= options["count"] <= 10000 and 1 <= options["minutes"] <= 1440):
+        overrides = {k:options[k] for k in ("count","minutes") if options[k] is not None}
+        if not (2 <= overrides.get("count",5) <= 10000 and 1 <= overrides.get("minutes",60) <= 1440):
             raise CommandError("Revisa los parámetros del monitor.")
-        if apply:
-            ComplianceRun.objects.get_or_create(pk=1)
-            run = ComplianceRun.objects.select_for_update().get(pk=1)
-        else:
-            run = ComplianceRun.objects.filter(pk=1).first()
-        now = timezone.now()
-        # Re-scan one day to absorb delayed commits. Recover the full gap after downtime.
-        start = min(now, run.last_success if run and run.last_success else now) - timedelta(days=1)
-        found = set(signals(start, now, options["count"], options["minutes"]))
-        if apply:
-            created = sum(aml.flag(*item) for item in sorted(found))
+        with transaction.atomic():
+            if apply:
+                ComplianceRun.objects.get_or_create(pk=1)
+                run = ComplianceRun.objects.select_for_update().get(pk=1)
+            else:
+                run = ComplianceRun.objects.filter(pk=1).first()
+            now = timezone.now()
+            current = monitor.current()
+            if apply and current and overrides:
+                raise CommandError("La política aprobada se modifica desde Admin.")
+            start = min(now, run.last_success if run and run.last_success else now) - timedelta(days=1)
+            active, failed, dry = set(), set(), set()
+            results = Counter()
+            for uid, rule, source, event in monitor.postings(start, now, active, overrides):
+                if apply:
+                    results[monitor.observe(uid,rule,source,event,now)] += 1
+                else:
+                    dry.add((uid,rule,source))
+            signals = set(declarations(active,now,failed))
+            if not apply:
+                self.stdout.write(f"Simulación · señales {len(dry | signals)} · sin cambios")
+                return
+            new = results["created"] + sum(aml.flag(*item) for item in sorted(signals))
             run.last_success = now
             run.save(update_fields=["last_success"])
-            transaction.on_commit(_after_compliance, robust=True)
-            self.stdout.write(f"Monitor interno · alertas nuevas {created}")
-        else:
-            self.stdout.write(f"Simulación · señales {len(found)} · sin cambios")
+            cycle = MonitorCycle.objects.create(started=now, version=current.pk if current else 0,
+                stages={"wallet":"ok","identity":"error" if failed else "ok"},
+                created_count=new, reopened=results["reopened"], updated=results["updated"])
+            transaction.on_commit(lambda: _after_compliance(cycle), robust=True)
+        self.stdout.write(f"Monitor interno · alertas nuevas {new}")
 
 
-def _after_compliance():
-    # Separate transaction. No antifraud failure can undo AML alerts.
-    import logging
+def _after_compliance(cycle):
     from simulator.antifraud import scan
-    try:
-        scan(persist=True)
-    except Exception:
-        logging.getLogger(__name__).error("Monitor antifraude incompleto. Revisar última ejecución.")
-    try:
-        from simulator.residence_notices import dispatch_due
-        dispatch_due()
-    except Exception:
-        logging.getLogger(__name__).error("Revisar la cola de avisos de domicilio.")
-    try:
-        from simulator.aml_screening import periodic
-        periodic()
-    except Exception:
-        logging.getLogger(__name__).error("Revisar la actualización de cotejos AML.")
+    from simulator.residence_notices import dispatch_due
+    from simulator.aml_screening import periodic
+    tasks = (("fraud",lambda: scan(persist=True)), ("notices",dispatch_due), ("screen",periodic))
+    for key, task in tasks:
+        try:
+            result = task()
+            failed = key != "fraud" and isinstance(result,int) and result > 0
+        except Exception:
+            failed = True
+        cycle.stages[key] = "error" if failed else "ok"
+        if failed:
+            logging.getLogger(__name__).error("Monitor parcial · revisar %s", monitor.STAGES[key])
+        cycle.save(update_fields=["stages"])
+    cycle.complete = all(cycle.stages.get(k)=="ok" for k in monitor.STAGES)
+    cycle.finished = timezone.now()
+    cycle.save(update_fields=["finished","complete"])

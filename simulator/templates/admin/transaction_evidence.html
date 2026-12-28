@@ -1,0 +1,22 @@
+{% if restricted %}<p>El detalle requiere permiso de consulta del libro de cartera.</p>
+{% elif legacy %}<p>Alerta anterior al registro de evidencias. Consulta la referencia en el libro.</p>
+{% elif event %}
+<section style="border:1px solid var(--hairline-color);padding:1rem;margin-bottom:1rem;border-radius:12px">
+<h2>Movimientos de cartera · v{{ event.version }}</h2>
+<p>{{ event.number }} movimientos · {{ event.amount }} USD {% if obj.rule == "flow" %}solicitados{% elif obj.rule == "repeated" %}de actividad bruta{% elif event.parameters.direction == "WITHDRAW" %}solicitados{% else %}depositados{% endif %} · Prioridad {% if event.priority == 2 %}alta{% else %}normal{% endif %} · Plazo {{ event.due|date:"d/m/Y H:i" }}</p>
+<p>Regla aplicada · {{ event.parameters.count }} movimientos · {{ event.parameters.minutes }} minutos · Umbral {{ event.parameters.threshold }} USD · {{ event.parameters.pieces }} partes · ×{{ event.parameters.multiplier }}</p>
+{% if obj.rule == 'deviation' %}<p>Acumulado de los siete días anteriores · {{ event.parameters.previous }} USD</p>{% endif %}
+<p>Los importes describen la señal original. El estado del retiro corresponde a la última consulta.</p>
+{% for t in ledger %}
+<p style="border-top:1px solid var(--hairline-color);padding-top:.6rem">#{{ t.pk }} · {{ t.created_at|date:"d/m/Y H:i" }} · <strong>{{ t.amount }} USD</strong> · {{ t.caption }}{% if t.request_id %} #{{ t.request_id }}{% endif %} {% if t.refund %} · {{ t.refund }}{% endif %}</p>
+{% endfor %}
+{% if ledger.has_previous %}<a href="?event={{ event.pk }}&ledger={{ ledger.previous_page_number }}">Más recientes</a>{% endif %}
+{% if ledger.has_next %}<a href="?event={{ event.pk }}&ledger={{ ledger.next_page_number }}">Anteriores</a>{% endif %}
+{% if can_close_desk %}<p><a href="{% url 'admin:simulator_closingtrial_changelist' %}">Centro de Conciliación →</a></p>{% endif %}
+<details><summary>Historial de detecciones · {{ events.paginator.count }}</summary>
+{% for e in events %}<p><a href="?event={{ e.pk }}&history={{ events.number }}">{{ e.detected|date:"d/m/Y H:i" }} · {% if e.action == 'reopened' %}Reapertura{% elif e.action == 'created' %}Detección{% else %}Actividad nueva{% endif %} · #{{ e.posting }} · v{{ e.version }}</a></p>{% endfor %}
+{% if events.has_previous %}<a href="?history={{ events.previous_page_number }}">Más recientes</a>{% endif %}
+{% if events.has_next %}<a href="?history={{ events.next_page_number }}">Anteriores</a>{% endif %}
+</details>
+</section>
+{% endif %}

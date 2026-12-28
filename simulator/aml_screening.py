@@ -170,6 +170,7 @@ def inspect(row, profile, sources, cache=None):
 
 def periodic():
     """Only refresh cases explicitly enrolled by a reviewer. No historical enrolment."""
+    failures = 0
     tracked = AMLCheck.objects.filter(review_id=OuterRef("pk"))
     newer = Review.objects.filter(profile_id=OuterRef("profile_id"), pk__gt=OuterRef("pk"))
     targets = Review.objects.filter(Exists(tracked), ~Exists(newer)).order_by("pk")
@@ -183,6 +184,7 @@ def periodic():
                     continue
                 inspect(row, profile, catalog(lock=True), cache)
         except Exception:
+            failures += 1
             logging.getLogger(__name__).error("Cotejo AML pendiente. Reintento en el próximo ciclo.")
             try:
                 last = AMLCheck.objects.filter(review_id=pk).order_by("-pk").values_list("pk", flat=True).first()
@@ -190,6 +192,7 @@ def periodic():
                     aml.flag(user_id, Alert.Rule.REVIEW, f"screen:error:{pk}:{last}")
             except Exception:
                 logging.getLogger(__name__).error("No se pudo registrar el aviso de cotejo AML.")
+    return failures
 
 
 def lab():

@@ -52,6 +52,7 @@ def handoff(pk):
            .filter(pk=pk, due_at__lte=now).first())
     if not row:
         return
+    failed = False
     message = _message(row)
     event = row.event
     row.due_at = None
@@ -62,6 +63,7 @@ def handoff(pk):
                                    message=message + " La verificación de domicilio es opcional.",
                                    recipient_list=[row.proof.profile.user.email])
         except Exception:
+            failed = True
             row.attempts += 1
             row.event = event
             if row.attempts < 6:
@@ -74,10 +76,10 @@ def handoff(pk):
                 row.event = "reminder"
                 row.due_at = timezone.make_aware(datetime.combine(remind, time(9)))
     row.save(update_fields=["event", "attempts", "due_at"])
+    return failed
 
 
 def dispatch_due(limit=100):
     ids = (ResidenceFollowUp.objects.filter(due_at__lte=timezone.now())
            .order_by("due_at", "pk").values_list("pk", flat=True)[:limit])
-    for pk in list(ids):
-        handoff(pk)
+    return sum(handoff(pk) is True for pk in list(ids))

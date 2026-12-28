@@ -1,0 +1,87 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<style>
+.monitor34{max-width:1180px;line-height:1.5;overflow-wrap:anywhere}
+.monitor34 *{box-sizing:border-box;min-width:0}
+.monitor34 header{background:#101c2a;color:white;border-radius:14px;padding:18px}
+.monitor34 header p,.monitor34 header a{color:#e4eaf2;margin:.35rem 0}
+.monitor34 header b{font-size:1.25rem;color:#ffcc30}
+.monitor34 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:12px;margin:14px 0}
+.monitor34 article,.monitor34 section,.monitor34 details{border:1px solid var(--hairline-color);border-radius:12px;padding:15px;margin-bottom:12px}
+.monitor34 article b{display:block;font-size:1.65rem}
+.monitor34 h2,.monitor34 summary{margin:0 0 10px;font-size:1.05rem;font-weight:600}
+.monitor34 summary{cursor:pointer}
+.monitor34 .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:12px 0;border-top:1px solid var(--hairline-color);align-items:center}
+.monitor34 .row>div{flex:1 1 180px}
+.monitor34 button{border:0;cursor:pointer;background:#ffcc30;color:#101c2a;font-weight:600;padding:.7rem 1rem;border-radius:9px;white-space:normal}
+.monitor34 label{display:block;margin-bottom:4px}
+.monitor34 input{width:100%;padding:9px}
+.monitor34 .bad{color:var(--error-fg)}
+</style>
+<div class="monitor34">
+<header>
+ <a href="{% url 'admin:simulator_aml_center' %}">Centro AML</a> &nbsp; / &nbsp; Cartera
+ <p><b>{{ health.state }}</b> · Cada 15 minutos</p>
+ <p>Último ciclo completo {{ health.good.finished|date:"d/m/Y H:i"|default:"pendiente" }} {% if health.failures %} · Revisar {{ health.failures|join:", " }}{% endif %}</p>
+ <p>Revisión humana · Las alertas no bloquean fondos ni autorizan pagos.</p>
+</header>
+<div class="grid">
+ <article><a href="?">Sin resolver</a><b>{{ health.pending }}</b></article>
+ <article><a href="?filter=high">Prioridad alta</a><b>{{ health.high }}</b></article>
+ <article><a href="?filter=late">Fuera de plazo</a><b>{{ health.overdue }}</b></article>
+ <article><a href="?filter=escalated">Escaladas</a><b>{{ health.escalated }}</b></article>
+</div>
+<section>
+ <h2>Cola de transacciones</h2>
+ <p>Los totales son globales. Tu cola excluye los casos propios. <a href="{% url 'admin:simulator_compliancealert_changelist' %}">Historial de alertas AML →</a></p>
+ {% for c in cases %}
+ <div class="row">
+  <div><a href="{% url 'admin:simulator_compliancealert_change' c.pk %}"><strong>#{{ c.pk }} · {{ c.get_rule_display }}</strong></a><br>Cliente #{{ c.user_id }} · {{ c.get_state_display }}</div>
+  <div>{% if c.priority == 2 %}Alta{% elif c.priority %}Normal{% else %}Anterior{% endif %} · {% if c.reviewer_id %}Revisor #{{ c.reviewer_id }}{% else %}Sin asignar{% endif %}<br>Revisar antes de {{ c.due|date:"d/m/Y H:i"|default:"definir plazo" }}</div>
+ </div>
+ {% empty %}<p>No hay casos visibles para este filtro.</p>{% endfor %}
+ {% if cases.has_previous %}<a href="?filter={{ filter|urlencode }}&page={{ cases.previous_page_number }}">Anterior</a>{% endif %}
+ {% if cases.has_next %}<a href="?filter={{ filter|urlencode }}&page={{ cases.next_page_number }}">Siguiente</a>{% endif %}
+</section>
+<details><summary>Últimos 15 ciclos</summary>
+ {% for c in cycles %}
+ <div class="row"><div>{{ c.started|date:"d/m/Y H:i" }} · v{{ c.version }} · {% if c.complete %}Completo{% elif c.finished %}Parcial{% else %}Sin finalizar{% endif %}
+ <br>{{ c.created_count }} nuevas en AML · {{ c.reopened }} reaperturas de cartera · {{ c.updated }} actualizaciones</div>
+ <div>{% for label,status in c.steps %}<span {% if status == 'error' %}class="bad"{% endif %}>{{ label }} · {{ status }} </span>{% endfor %}</div></div>
+ {% empty %}A la espera del primer ciclo.{% endfor %}
+</details>
+<section>
+ <h2>Reglas vigentes · v{{ base }}</h2>
+ <p>{{ params.count }} movimientos en 24 h · Retiro solicitado hasta {{ params.minutes }} minutos después de un depósito.</p>
+ <p>Volumen por sentido · {{ params.volume }} USD · Fraccionamiento desde {{ params.pieces }} partes · Variación ×{{ params.multiplier }} · Umbral para riesgo alto {{ params.high_percent }} %.</p>
+ <p>Solo cuentan abonos externos y solicitudes de retiro. Los traspasos propios, ajustes, devoluciones, IB y pagos de fondeo quedan fuera del volumen. Se compara el total de 24 h en cada sentido con el promedio diario de los siete días anteriores si hay historial. Las ventanas incluyen actividad anterior a la versión, pero solo los nuevos movimientos aplican la nueva política.</p>
+ <p>Un importe de cero desactiva las tres reglas monetarias. Un múltiplo de cero desactiva la comparación histórica. Plazos internos de revisión de 4 h para prioridad alta y 24 h para normal.</p>
+</section>
+{% if can %}
+<details {% if form.errors or token %}open{% endif %}><summary>Simular y proponer reglas</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="base" value="{{ base }}">
+ <div class="grid">{% for f in form %}<div>{{ f.label_tag }}{{ f }}{{ f.errors }}</div>{% endfor %}</div>
+ <button name="action" value="simulate">Probar con datos ficticios</button>
+</form>
+{% if token %}
+<h2 style="margin-top:20px">Simulación · sin cambios</h2>
+<p>Propuesta de {{ preview.count }} movimientos, {{ preview.minutes }} min, {{ preview.volume }} USD, {{ preview.pieces }} partes, ×{{ preview.multiplier }}, riesgo alto al {{ preview.high_percent }} %.</p>
+{% for title,normal,high in simulated %}<div class="row"><div><strong>{{ title }}</strong></div><div>Estándar · {{ normal|join:", "|default:"Sin señal" }}</div><div>Alto · {{ high|join:", "|default:"Sin señal" }}</div></div>{% endfor %}
+<form method="post">{% csrf_token %}<input type="hidden" name="base" value="{{ base }}"><input type="hidden" name="token" value="{{ token }}">
+<button name="action" value="submit">Enviar esta simulación a segunda firma</button></form>
+{% endif %}
+</details>
+<section><h2>Propuestas pendientes</h2>
+{% for p in pending %}<div class="row"><div>v{{ p.pk }} · Propuesta por #{{ p.proposed_by }} · {{ p.proposed_at|date:"d/m H:i" }}<br>
+{{ p.parameters.count }} movimientos · {{ p.parameters.minutes }} min · {{ p.parameters.volume }} USD · {{ p.parameters.pieces }} partes · ×{{ p.parameters.multiplier }} · {{ p.parameters.high_percent }} %</div>
+{% if p.proposed_by != request.user.pk %}<form method="post">{% csrf_token %}<input type="hidden" name="base" value="{{ base }}"><input type="hidden" name="version" value="{{ p.pk }}"><button name="action" value="approve">Aprobar v{{ p.pk }} para actividad nueva</button></form>{% else %}Requiere otro superadministrador.{% endif %}</div>
+{% empty %}Sin propuestas para la versión vigente.{% endfor %}</section>
+<details><summary>Versiones y reversión</summary>
+<p>La reversión se ensaya y requiere segunda firma. No cambia los casos ya revisados.</p>
+{% for p in versions %}<div class="row"><div>v{{ p.pk }} · {{ p.effective|date:"d/m/Y H:i" }} · #{{ p.proposed_by }} y #{{ p.approved_by }}{% if p.restored_from != None %} · recupera v{{ p.restored_from }}{% endif %}</div>
+{% if p.pk != base %}<form method="post">{% csrf_token %}<input type="hidden" name="base" value="{{ base }}"><input type="hidden" name="version" value="{{ p.pk }}"><button name="action" value="restore">Simular v{{ p.pk }}</button></form>{% endif %}</div>{% endfor %}
+{% if base %}<form method="post">{% csrf_token %}<input type="hidden" name="base" value="{{ base }}"><input type="hidden" name="version" value="0"><button name="action" value="restore">Simular reglas originales</button></form>{% endif %}
+</details>
+{% endif %}
+</div>
+{% endblock %}

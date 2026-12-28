@@ -160,6 +160,9 @@ class Restricted(admin.ModelAdmin):
                "owner": self.owner(obj), "entries": entries,
                "form": self.form_type(initial={"revision": obj.revision}) if editable else None}
         extra = self.context(obj)
+        if self.model is Alert:
+            from .transaction_admin import details
+            extra.update(details(request,obj))
         if self.model is Review:
             check = extra.get("check")
             if ctx["form"] and check:
@@ -353,6 +356,13 @@ class ReviewAdmin(Restricted):
 
 @admin.register(Alert)
 class AlertAdmin(Restricted):
+    def get_urls(self):
+        from .transaction_admin import config
+        def monitor(request):
+            return config(request, self)
+        return [path("movimientos/", self.admin_site.admin_view(monitor),
+                     name="simulator_transaction_monitor")] + super().get_urls()
+
     change_list_template = "admin/aml_list.html"
     form_type = CaseForm
     page = "admin/aml_case.html"

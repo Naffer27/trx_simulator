@@ -79,6 +79,9 @@ class ComplianceAlert(models.Model):
     class Rule(models.TextChoices):
         FLOW = "flow", "Retiro solicitado tras depósito"
         REPEATED = "repeated", "Frecuencia de movimientos"
+        VOLUME = "volume", "Volumen acumulado"
+        SPLIT = "split", "Posible fraccionamiento"
+        DEVIATION = "deviation", "Variación frente al historial"
         PEP = "pep", "Revisión de declaración PEP"
         MATCH = "match", "Revisión de coincidencia"
         COUNTRY = "country", "Revisión territorial"
@@ -185,3 +188,53 @@ class AMLProposal(models.Model):
             models.CheckConstraint(condition=~models.Q(author_id=models.F("signer_id")),
                                    name="aml_distinct_signer"),
         ]
+
+
+class MonitorPolicy(models.Model):
+    """Append-only proposals. Only countersigned versions take effect."""
+    base = models.PositiveBigIntegerField(default=0)
+    parameters = models.JSONField()
+    proposed_by = models.PositiveBigIntegerField()
+    proposed_at = models.DateTimeField(auto_now_add=True)
+    approved_by = models.PositiveBigIntegerField(null=True)
+    effective = models.DateTimeField(null=True, db_index=True)
+    restored_from = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class MonitorCycle(models.Model):
+    started = models.DateTimeField(db_index=True)
+    finished = models.DateTimeField(null=True)
+    complete = models.BooleanField(default=False)
+    stages = models.JSONField(default=dict)
+    version = models.PositiveBigIntegerField(default=0)
+    created_count = models.PositiveIntegerField(default=0)
+    reopened = models.PositiveIntegerField(default=0)
+    updated = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()
+
+
+class MonitorEvidence(models.Model):
+    """Immutable link to the triggering posting. Never copies payment addresses."""
+    alert = models.ForeignKey(ComplianceAlert, on_delete=models.PROTECT,
+                              db_constraint=False, related_name="observations")
+    posting = models.PositiveBigIntegerField()
+    first = models.PositiveBigIntegerField()
+    occurred = models.DateTimeField()
+    detected = models.DateTimeField(auto_now_add=True)
+    version = models.PositiveBigIntegerField()
+    amount = models.DecimalField(max_digits=30, decimal_places=2)
+    number = models.PositiveIntegerField()
+    priority = models.PositiveSmallIntegerField()
+    due = models.DateTimeField()
+    action = models.CharField(max_length=12)
+    parameters = models.JSONField()
+
+    class Meta:
+        default_permissions = ()
+        unique_together = (("alert", "posting"),)
+        indexes = [models.Index(fields=["alert","-occurred","-posting"], name="mb34_recent")]

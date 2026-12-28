@@ -9,6 +9,7 @@
     <p>Último control del monitor · {{ last_run|date:"d/m/Y H:i"|default:"Pendiente" }}</p>
     <p>Esta señal requiere evaluación humana. No modifica saldos ni determina por sí sola una infracción.</p>
   {% endblock %}
+  {% include "admin/transaction_evidence.html" %}
   {% if form %}
   <form method="post">{% csrf_token %}
     <fieldset class="module aligned">
