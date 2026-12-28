@@ -5532,3 +5532,15 @@ class ResidenceFollowUp(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class PartnerPolicyVersion(models.Model):
+    """Only the latest committed snapshot authorizes partner reports."""
+    created_at = models.DateTimeField(auto_now_add=True)
+    actor_id = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=220)
+    summary = models.CharField(max_length=240)
+    config = models.JSONField()
+
+    class Meta:
+        default_permissions = ()

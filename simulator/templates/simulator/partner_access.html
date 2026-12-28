@@ -1,0 +1,74 @@
+{% extends "simulator/partner_base.html" %}
+{% block links %}<a href="{% url 'simulator:owner_finance' %}">Dirección Financiera</a><a href="{% url 'simulator:partner_dashboard' %}">Panel de socios ↗</a>{% endblock %}
+{% block content %}
+<div class="eyebrow">Propietario técnico</div><h1>Socios y permisos</h1>
+{% url 'simulator:partner_access' as home %}
+{% if error %}
+<section class="limited"><h2>El cambio no se guardó</h2><p>{{ error }}</p><a href="{{ home }}">Volver a permisos</a></section>
+{% elif review %}
+<section class="limited">
+<p class="eyebrow">Vista previa · pendiente de confirmación</p><h2>{{ summary }}</h2>
+<p>{{ reason }}</p>
+{% if codes %}<p><strong>Consultas del rol</strong> · {{ codes|join:" / " }}</p>{% endif %}
+{% if selected %}<p><strong>Roles</strong> · {{ selected|join:", " }}</p>{% endif %}
+{% if allowed %}<p>Acceso individual · {{ allowed|join:" / " }}</p>{% endif %}
+{% if denied %}<p>Restringido · {{ denied|join:" / " }}</p>{% endif %}
+{% for key,added,removed,after in impacts %}
+<div class="line"><strong>Personal #{{ key }}</strong></div>
+{% if added %}<p>Se añade · {{ added|join:" / " }}</p>{% endif %}
+{% if removed %}<p class="warn">Se retira · {{ removed|join:" / " }}</p>{% endif %}
+<p>Consultas resultantes · {{ after|join:" / "|default:"Ninguna" }}</p>
+{% empty %}<p>El cambio no altera las consultas de ningún integrante.</p>{% endfor %}
+<p class="hint">Solo para el panel de socios. La confirmación vence en cinco minutos.</p>
+<form method="post" action="{{ home }}">{% csrf_token %}<input type="hidden" name="review" value="{{ review }}">
+<label><input type="checkbox" name="accept" value="yes" required>Revisé las personas y sus consultas.</label>
+<div class="row"><button class="primary">Confirmar cambio</button><a href="{{ home }}">Cancelar</a></div></form></section>
+{% else %}
+<p class="hint">Configura quién ve cada resumen. Estos roles nunca conceden permisos de administración, operación o firma de pagos.</p>
+<section>
+<div class="line" style="border:0;padding-top:0"><h2>Accesos configurados · {{ rows|length }}</h2><small>Versión {{ rev }}</small></div>
+{% for key,person,valid,names,rights in rows %}
+<div class="line"><strong>#{{ key }} · {{ person.username|default:"Personal no disponible" }}</strong>
+{% if valid %}<span class="tag">{{ rights|length }} consultas</span>{% else %}<span class="warn">Suspendido · requiere revisión</span>{% endif %}
+{% if person %}<a href="?member={{ key }}#persona">Editar</a>{% endif %}
+<form method="post" action="{{ home }}">{% csrf_token %}<input type="hidden" name="revision" value="{{ rev }}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="target" value="{{ key }}">
+<label>Motivo de retirada<input name="reason" required maxlength="220"></label><button class="danger">Revisar retirada total</button></form></div>
+<p>Roles · {{ names|join:", "|default:"Sin rol" }}</p><p class="hint">{{ rights|join:" / "|default:"Sin consultas activas" }}</p>
+{% empty %}<p>Sin asignaciones. Crea un rol o elige a una persona para empezar.</p>{% endfor %}
+</section>
+<div class="grid">
+<section id="rol"><h2>Roles de consulta</h2><p class="hint">Un rol puede compartirse entre varios socios. Al editarlo verás a quién afecta.</p>
+<div class="tabs"><a href="{{ home }}#rol"{% if not rid %} aria-current="page"{% endif %}>Nuevo rol</a>
+{% for key,item in roles.items %}<a href="?role={{ key }}#rol"{% if rid == key %} aria-current="page"{% endif %}>{{ item.name }}</a>{% endfor %}</div>
+<form method="post" action="{{ home }}">{% csrf_token %}<input type="hidden" name="revision" value="{{ rev }}"><input type="hidden" name="action" value="role"><input type="hidden" name="target" value="{{ rid }}">
+<label>Nombre del rol<input name="name" value="{{ role.name }}" placeholder="Ej. Socios · Libros A y B" maxlength="60" required></label>
+{% for scope,group in groups.items %}<fieldset><legend>{{ scope }}</legend>
+{% for code,label in group.items %}<label><input type="checkbox" name="codes" value="{{ code }}"{% if code in role.codes %} checked{% endif %}>{{ label }}</label>{% endfor %}
+</fieldset>{% endfor %}
+<label>Motivo del cambio<input name="reason" maxlength="220" required></label><button class="primary">Revisar rol</button></form>
+{% if rid %}<details><summary>Eliminar rol sin integrantes</summary>
+<form method="post" action="{{ home }}">{% csrf_token %}<input type="hidden" name="revision" value="{{ rev }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="target" value="{{ rid }}">
+<label>Motivo<input name="reason" required maxlength="220"></label><button class="danger">Revisar eliminación</button></form></details>{% endif %}
+</section>
+<section id="persona"><h2>Permisos individuales</h2>
+<p class="hint">Solo personal activo con doble factor confirmado. El propietario conserva el control técnico.</p>
+{% if people %}<form method="get" action="{{ home }}#persona"><label for="who">Cuenta de personal</label><div class="row">
+<select id="who" name="member" required><option value="">Seleccionar</option>
+{% for key,item in people.items %}<option value="{{ key }}"{% if key == uid %} selected{% endif %}>#{{ key }} · {{ item.username }}</option>{% endfor %}</select>
+<button>Cargar</button></div></form>{% else %}<p>No hay otras cuentas habilitadas.</p>{% endif %}
+{% if chosen %}
+<form method="post" action="{{ home }}">{% csrf_token %}<input type="hidden" name="revision" value="{{ rev }}"><input type="hidden" name="action" value="member"><input type="hidden" name="target" value="{{ uid }}">
+<fieldset><legend>Editar #{{ uid }} · {{ chosen.username }}</legend>
+{% for key,item in roles.items %}<label><input type="checkbox" name="roles" value="{{ key }}"{% if key in member.roles %} checked{% endif %}>{{ item.name }}</label>{% empty %}<small>Puedes asignar consultas individuales sin crear un rol.</small>{% endfor %}</fieldset>
+<p class="hint">Heredar combina los roles. Permitir añade una consulta. Restringir la quita incluso si un rol la concede.</p>
+{% for scope,group in groups.items %}<fieldset><legend>{{ scope }}</legend>
+{% for code,label in group.items %}<label class="option">{{ label }}<select name="{{ code }}"><option value="inherit">Heredar</option><option value="allow"{% if code in member.allow %} selected{% endif %}>Permitir</option><option value="deny"{% if code in member.deny %} selected{% endif %}>Restringir</option></select></label>{% endfor %}
+</fieldset>{% endfor %}
+<label>Motivo del cambio<input name="reason" maxlength="220" required></label><button class="primary">Revisar permisos de #{{ uid }}</button></form>
+{% endif %}
+</section></div>
+<section><h2>Historial de cambios</h2>
+{% for event in history %}<details><summary><span>V{{ event.pk }} · {{ event.summary }}</span><time>{{ event.created_at|date:"d/m/Y H:i" }}</time></summary>
+<p>Propietario #{{ event.actor_id }} · {{ event.reason }}</p></details>{% empty %}<p class="hint">Todavía no hay cambios confirmados.</p>{% endfor %}</section>
+{% endif %}
+{% endblock %}

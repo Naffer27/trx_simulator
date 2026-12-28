@@ -3,7 +3,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 from .chart_accounts import chart_accounts
 from .crm_views import crm_metrics_view
-from . import statements, owner_finance
+from . import statements, owner_finance, partner_center
 from .ops_account_view import ops_account_detail_view
 from .trader_analysis_view import trader_analysis_view
 from . import pamm_customer_pilot
@@ -286,6 +286,8 @@ urlpatterns = [
     path("associates/program/",   associates_program_view, name="associates_program"),
 
     # ── BROKER-ECONOMICS-02C — Owner Control Plane (Owner Root only) ────────
+    path("owner/socios/", partner_center.manage, name="partner_access"),
+    path("staff/socios/", partner_center.dashboard, name="partner_dashboard"),
     path("owner/finanzas/", owner_finance.dashboard, name="owner_finance"),
     path("owner/broker-adjustment/",         owner_broker_adjustment_view,         name="owner_broker_adjustment"),
     path("owner/broker-adjustment/confirm/", owner_broker_adjustment_confirm_view, name="owner_broker_adjustment_confirm"),

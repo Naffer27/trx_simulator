@@ -1,0 +1,13 @@
+{% extends "simulator/partner_base.html" %}
+{% block title %}Panel de socios{% endblock %}
+{% block links %}{% if owner %}<a href="{% url 'simulator:partner_access' %}">Socios y permisos</a>{% endif %}<span class="tag">Solo consulta</span>{% endblock %}
+{% block content %}
+<div class="eyebrow">Dirección</div><h1>Panel de socios</h1>
+<div class="tabs">{% for tab in tabs %}<a href="?scope={{ tab }}"{% if scope == tab %} aria-current="page"{% endif %}>{{ tab|upper }}</a>{% endfor %}</div>
+<p class="hint">{% if scope == "general" %}Indicadores generales del bróker, independientes del selector de trading.{% elif scope == "demo" %}Práctica · USD virtuales. Estos resultados se mantienen separados de REAL.{% else %}Cuentas reales · importes en USD.{% endif %}</p>
+<div class="grid">{% for card in cards %}
+<article><h2>{{ card.title }}</h2>
+{% for label,value in card.values %}<div class="line"><span class="hint">{{ label }}</span><strong class="metric">{{ value }}</strong></div>{% endfor %}
+{% if card.note %}<small>{{ card.note }}</small>{% endif %}</article>
+{% endfor %}</div>
+{% endblock %}
