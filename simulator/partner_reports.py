@@ -20,7 +20,7 @@ GLOBAL = {
     "ib": "Afiliados y comisiones",
     "deposits": "Depósitos",
     "withdrawals": "Retiros",
-    "pamm": "PAMM · tarifas",
+    "pamm": "PAMM · tarifas y reparto con Resultado financiero DEMO",
     "funding": "Desafíos y fondeo",
     "kyc": "Identidad y cumplimiento",
     "support": "Soporte",
@@ -83,5 +83,5 @@ def cards(scope, grants):
             continue
         values, note = (_general(code, now) if scope == "general" else
                         _scoped(code.removesuffix("_" + scope), scope, now))
-        result.append({"title": title, "values": values, "note": note})
+        result.append({"title": "PAMM · tarifas" if code == "pamm" else title, "values": values, "note": note})
     return result

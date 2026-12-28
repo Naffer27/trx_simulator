@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import owner_finance, staff_access
+from . import owner_finance, partner_pamm, staff_access
 from .models import BrokerAuditEvent, OwnerRoot, PartnerPolicyVersion as Version, TOTPDevice
 from .partner_reports import GROUPS, LABELS, cards
 from .two_factor import staff_require_2fa, totp_session_verified
@@ -236,7 +236,11 @@ def dashboard(request):
     scope = request.GET.get("scope", tabs[0])
     if scope not in tabs:
         raise PermissionDenied
+    # Respect both individual denies. No change to roles or policy versions.
+    show_pamm = {"pamm", "finance_demo"} <= grants
     return render(request, "simulator/partner_dashboard.html", {
+        "pamm_summary": partner_pamm.summary() if scope == "general" and show_pamm else None,
+        "pamm_link": scope == "demo" and show_pamm,
         "owner": owner, "tabs": tabs, "scope": scope, "cards": cards(scope, grants),
     })
 
