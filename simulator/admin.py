@@ -6769,6 +6769,21 @@ class MoneyBrokerAdminSite(admin.AdminSite):
             else:
                 other_apps.append(app)
 
+        # Only the owner and the existing designated Ops countersigner.
+        # An Ops-only shortcut must not expose strategy drafts or rehearsals.
+        if app_label in (None, "pamm_config") and getattr(request, "session", None):
+            from pamm_config.real_books import role as real_book_role
+            if real_book_role(request):
+                group = next((a for a in other_apps if a["app_label"] == "pamm_config"), None)
+                if group is None:
+                    group = {"name": "Operaciones · PAMM", "app_label": "pamm_config",
+                             "app_url": "", "has_module_perms": True, "models": []}
+                    other_apps.insert(0, group)
+                group["models"].insert(0, {
+                    "name": "Ejecución PAMM REAL", "object_name": "PammRealBooks",
+                    "admin_url": reverse("admin:pamm_real_books"), "add_url": None, "view_only": False,
+                })
+
         # Build custom sections
         custom = list(other_apps)
         placed: set = set()

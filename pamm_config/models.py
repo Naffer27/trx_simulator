@@ -55,3 +55,34 @@ class WalletPracticeDeposit(models.Model):
 
     class Meta:
         ordering = ("-credited_at", "-pk")
+
+
+class RealBookEvent(models.Model):
+    """Global PAMM REAL policy journal. No order, account or provider credentials."""
+    MODES = (("A", "Solo Libro A"), ("PAUSE", "Aperturas en pausa"))
+    ACTIONS = (("propose", "Propuesta"), ("approve", "Aprobación"),
+               ("reject", "Rechazo"), ("withdraw", "Retirada"))
+    revision = models.PositiveBigIntegerField(primary_key=True)
+    action = models.CharField(max_length=10, choices=ACTIONS)
+    mode = models.CharField(max_length=5, choices=MODES)
+    actor_id = models.PositiveBigIntegerField()
+    staff_revision = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=240)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=models.Q(mode__in=("A", "PAUSE")), name="pamm_real_only_a"),
+            models.CheckConstraint(condition=models.Q(action__in=("propose", "approve", "reject", "withdraw")),
+                                   name="pamm_real_book_actions"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or kwargs.get("force_update") or kwargs.get("update_fields"):
+            raise ValueError("El historial de PAMM REAL es de solo lectura.")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("El historial de PAMM REAL es de solo lectura.")

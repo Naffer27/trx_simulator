@@ -1,0 +1,82 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#pamm-real{max-width:1080px;overflow-wrap:anywhere;font-size:15px;line-height:1.5}
+#pamm-real *{box-sizing:border-box}
+#pamm-real h2,#pamm-real h3,#pamm-real p{margin:0 0 8px;color:inherit;line-height:1.45}
+#pamm-real h2{font-size:19px;font-weight:650}
+#pamm-real h3{font-size:16px}
+#pamm-real p:last-child{margin-bottom:0}
+#pamm-real .mast,#pamm-real section,#pamm-real article{padding:clamp(15px,2.4vw,24px);border-radius:13px;border:1px solid var(--hairline-color)}
+#pamm-real .mast{background:#101c29;color:white;border:none}
+#pamm-real .mast span{color:#ffda55;font-weight:bold;font-size:13px;letter-spacing:.06em}
+#pamm-real .mast h2{margin:6px 0;font-size:clamp(21px,3vw,28px)}
+#pamm-real .mast p{color:#dce5ef}
+#pamm-real .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+#pamm-real section{margin-top:16px}
+#pamm-real article{background:var(--darkened-bg)}
+#pamm-real .single{background:var(--body-bg);box-shadow:inset 0 4px #efbd00}
+#pamm-real small{display:inline-block;font-weight:650;padding:3px 9px;border-radius:8px;background:#e0e7ef;color:#37475c;margin-bottom:10px}
+#pamm-real .single small{color:#624709;background:#fff1bb}
+#pamm-real .history{display:grid;grid-template-columns:1fr 2fr;gap:12px;border-top:1px solid var(--hairline-color);padding:13px 0}
+#pamm-real .history time{font-size:13px;display:block;margin-top:5px}
+#pamm-real form{max-width:690px;padding:8px 0 0}
+#pamm-real label{display:block;color:inherit;font-size:14px;margin:9px 0;font-weight:500}
+#pamm-real input[type=text]{width:100%;max-width:100%;min-height:42px;margin:0}
+#pamm-real button{cursor:pointer;border:0;padding:13px 17px;border-radius:9px;margin:8px 8px 0 0;color:#151d28;background:#ffd02b;font-weight:bold;font-size:14px;white-space:normal}
+#pamm-real button.secondary{background:#e0e7ef;color:#26384c}
+#pamm-real button:focus-visible{outline:3px solid var(--link-fg);outline-offset:3px}
+#pamm-real .pending{border-left:4px solid #efbd00}
+@media(max-width:720px){#pamm-real .modes,#pamm-real .history{grid-template-columns:minmax(0,1fr);gap:8px}#pamm-real button{width:100%;margin-right:0}}
+</style>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Ejecución real</div>{% endblock %}
+{% block content %}
+<div id="pamm-real">
+  <div class="mast">
+    <span>MB &nbsp; / &nbsp; PAMM REAL &nbsp; · &nbsp; POLÍTICA GLOBAL</span>
+    <h2>{% if current == "A" %}Solo Libro A{% else %}Aperturas en pausa{% endif %}</h2>
+    <p>LP sin conectar. Esta política se aplica a nuevas aperturas de todos los fondos PAMM REAL. Guardarla no envía órdenes ni activa la ejecución.</p>
+  </div>
+  <div class="modes">
+    <article class="single"><small>{% if current == "A" %}Única ruta permitida{% else %}En pausa{% endif %}</small><h3>Libro A</h3><p>Requiere una conexión verificada con el proveedor de liquidez.</p></article>
+    <article><small>Desactivado</small><h3>Libro B</h3><p>La mesa interna queda excluida, incluso si falla la conexión externa.</p></article>
+    <article><small>Desactivado</small><h3>Híbrido</h3><p>No se divide la orden entre la mesa interna y el proveedor.</p></article>
+  </div>
+  <section{% if pending %} class="pending"{% endif %}>
+    {% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
+    {% if pending %}
+    <h2>Pendiente de segunda firma</h2>
+    <p>Propuesta #{{ pending.revision }} · <strong>{{ pending.get_mode_display }}</strong> · {{ pending.reason }}</p>
+    <p>La política vigente continúa hasta que el responsable de Operaciones apruebe la propuesta.</p>
+    {% else %}
+    <h2>Control de aperturas</h2>
+    <p>El propietario propone el cambio y el administrador de Operaciones lo revisa con una segunda firma. Se conserva el libro de las posiciones abiertas. DEMO y las cuentas individuales mantienen su configuración.</p>
+    {% endif %}
+    {% if owner or pending %}
+    <form method="post" action="{% url 'admin:pamm_real_books' %}">{% csrf_token %}
+      <input type="hidden" name="revision" value="{{ revision }}">
+      <input type="hidden" name="mode" value="{% if pending %}{{ pending.mode }}{% elif current == 'A' %}PAUSE{% else %}A{% endif %}">
+      <label for="mb-reason">Motivo del cambio o de la decisión</label>
+      <input id="mb-reason" name="reason" type="text" minlength="5" maxlength="240" required autocomplete="off" placeholder="Sin claves ni datos de clientes">
+      <label><input name="confirm" type="checkbox" value="yes" required> Confirmo que he revisado la política de PAMM REAL.</label>
+      {% if not pending %}
+        <button name="action" value="propose">{% if current == "A" %}Proponer pausa de aperturas{% else %}Proponer solo Libro A{% endif %}</button>
+      {% elif owner %}
+        <button name="action" value="withdraw" class="secondary">Retirar propuesta</button>
+      {% else %}
+        <button name="action" value="approve">Aprobar con segunda firma</button>
+        <button name="action" value="reject" class="secondary">Rechazar</button>
+      {% endif %}
+    </form>
+    {% else %}<p>No hay propuestas por revisar.</p>{% endif %}
+  </section>
+  <section>
+    <h2>Historial de cambios</h2>
+    {% for entry in history %}
+    <div class="history"><div><strong>#{{ entry.revision }} · {{ entry.get_action_display }}</strong><time>{{ entry.created_at|date:"d/m/Y H:i T" }} · Personal #{{ entry.actor_id }}</time></div><div><strong>{{ entry.get_mode_display }}</strong><p>{{ entry.reason }}</p></div></div>
+    {% empty %}<p>Sin cambios registrados. Se conserva la política inicial de solo Libro A.</p>{% endfor %}
+    {% if history|length == 20 %}<p>Se muestran las últimas 20 decisiones.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

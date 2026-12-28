@@ -103,6 +103,24 @@ class PammReportError(PammExecutionUnavailable):
     """A controlled validation message the local Ops panel can display."""
 
 
+def real_opening_book(requested="A"):
+    """Check each new REAL opening separately. A policy never enables a venue."""
+    if requested != "A":
+        raise PammExecutionUnavailable("PAMM REAL solo admite Libro A.")
+    from django.apps import apps
+    from django.db import DatabaseError
+    if not apps.ready or not apps.is_installed("pamm_config"):
+        raise PammExecutionUnavailable("PAMM REAL no está disponible en este entorno.")
+    from pamm_config.real_books import approved_mode
+    try:
+        mode = approved_mode()
+    except DatabaseError as exc:
+        raise PammExecutionUnavailable("Política de PAMM REAL no disponible.") from exc
+    if mode != "A":
+        raise PammExecutionUnavailable("Las aperturas de PAMM REAL están en pausa.")
+    return "A"
+
+
 class _DisconnectedABook:
     integration_label = "Pendiente de integración"
 
@@ -110,6 +128,7 @@ class _DisconnectedABook:
         raise PammExecutionUnavailable("PAMM requiere una valoración conciliada del proveedor A-Book.")
 
     def submit_market_order(self, order: PoolMarketOrder) -> VenueOrderReport:
+        real_opening_book()
         raise PammExecutionUnavailable("PAMM requiere un proveedor A-Book conectado.")
 
     def lookup_order(self, pool_account: str, client_order_id: str) -> VenueOrderReport:

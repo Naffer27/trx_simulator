@@ -59,6 +59,7 @@ class StrategyDraftAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         return [
+            path("ejecucion-real/", self.admin_site.admin_view(self.real_books), name="pamm_real_books"),
             path("detalle/<int:pk>/", self.admin_site.admin_view(self.account_detail), name="pamm_account_detail"),
             path("revisar-ofertas/", self.admin_site.admin_view(self.review_offers), name="pamm_offer_review"),
             path("crear-mi-pamm/", self.admin_site.admin_view(self.create_fund), name="pamm_fund_create"),
@@ -66,6 +67,10 @@ class StrategyDraftAdmin(admin.ModelAdmin):
             path("contratos-y-reparto/", self.admin_site.admin_view(self.contracts), name="pamm_contracts"),
             path("ensayos/", self.admin_site.admin_view(self.trial_history), name="pamm_trial_history"),
         ] + super().get_urls()
+
+    def real_books(self, request):
+        from .real_books import panel
+        return panel(request, self.admin_site)
 
     def account_detail(self, request, pk):
         from simulator.pamm_account_detail import admin_detail
