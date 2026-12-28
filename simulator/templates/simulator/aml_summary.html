@@ -19,5 +19,11 @@
  <div style="display:flex;gap:1rem;flex-wrap:wrap"><span>En revisión <b>{{ m.pending }}</b></span><span>Prioridad alta <b>{{ m.high }}</b></span><span>Fuera de plazo <b>{{ m.overdue }}</b></span><span>Escaladas <b>{{ m.escalated }}</b></span></div>
  {% endwith %}
  {% else %} Estado del monitor no disponible.{% endif %}
-</div></section>
+</div>
+{% if control.geo %}{% with g=control.geo %}
+<div style="margin-top:1rem;padding-top:1rem;border-top:1px solid #8886">
+<strong>{% if control.geo_admin %}<a href="{% url 'admin:simulator_countryrule_changelist' %}">Centro de Restricciones Geográficas ↗</a>{% else %}Observación geográfica{% endif %}</strong>
+<p>{{ g.status }} · {{ g.policies }} países con política vigente · {{ g.expired }} vencidas · Sin bloqueos</p>
+<div style="display:flex;gap:1rem;flex-wrap:wrap"><span>Por revisar <b>{{ g.pending }}</b></span><span>País desconocido <b>{{ g.unknown }}</b></span><span>Edad <b>{{ g.age }}</b></span><span>Discrepancias <b>{{ g.discrepancies }}</b></span><span>Restricción simulada <b>{{ g.flagged }}</b></span></div>
+</div>{% endwith %}{% endif %}</section>
 {% endif %}

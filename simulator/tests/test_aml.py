@@ -217,14 +217,15 @@ class ComplianceChecks(TestCase):
         self.staff.save()
         staff_login(self.client,self.staff)
         fields = dict(code="CO", min_age=19, reference="fixture", enforce="on")
-        self.assertEqual(self.client.post(url,fields).status_code,200)
+        # The legacy editor cannot activate restrictions, even with a confirmation.
+        self.assertEqual(self.client.post(url,fields).status_code,403)
+        self.assertEqual(self.client.post(url,{**fields,"confirm":"on"}).status_code,403)
         self.assertFalse(CountryRule.objects.exists())
-        self.assertEqual(self.client.post(url,{**fields,"confirm":"on"}).status_code,302)
-        rule = CountryRule.objects.get()
+        rule = CountryRule.objects.create(code="CO",min_age=19,reference="fixture")
         edit = reverse("admin:simulator_countryrule_change",args=[rule.pk])
-        self.assertEqual(self.client.post(edit,dict(min_age=20,reference="updated")).status_code,302)
+        self.assertEqual(self.client.post(edit,dict(min_age=20,reference="updated")).status_code,403)
         rule.refresh_from_db()
-        self.assertEqual((rule.code,rule.min_age,rule.enforce),("CO",20,False))
+        self.assertEqual((rule.code,rule.min_age,rule.enforce),("CO",19,False))
 
     @patch("simulator.tasks.send_email_async")
     def test_restricted_country_preserves_demo(self, email):

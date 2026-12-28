@@ -238,3 +238,80 @@ class MonitorEvidence(models.Model):
         default_permissions = ()
         unique_together = (("alert", "posting"),)
         indexes = [models.Index(fields=["alert","-occurred","-posting"], name="mb34_recent")]
+
+
+# Point 35. Standalone tables. No relationship can cascade to a customer,
+# ledger, order, KYC or legacy country rule.
+class GeoPolicy(models.Model):
+    code = models.CharField(max_length=2, db_index=True)
+    minimum = models.PositiveSmallIntegerField(null=True)
+    channels = models.JSONField()
+    reference = models.CharField(max_length=150)
+    until = models.DateField(null=True)
+    base = models.PositiveBigIntegerField(default=0)
+    restored = models.PositiveBigIntegerField(null=True)
+    author = models.PositiveBigIntegerField()
+    proposed = models.DateTimeField(auto_now_add=True)
+    reviewer = models.PositiveBigIntegerField(null=True)
+    decided = models.DateTimeField(null=True)
+    comment = models.CharField(max_length=180, blank=True)
+    published = models.DateTimeField(null=True, db_index=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("code", "base"), condition=models.Q(published__isnull=False),
+                                    name="geo_one_approved_successor"),
+            models.CheckConstraint(condition=~models.Q(author=models.F("reviewer")), name="geo_distinct_signers"),
+        ]
+
+
+class GeoDeclaration(models.Model):
+    subject = models.PositiveBigIntegerField(db_index=True)
+    code = models.CharField(max_length=2)
+    encrypted = models.BinaryField()
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class GeoObservation(models.Model):
+    fingerprint = models.CharField(max_length=64, unique=True)
+    subject = models.PositiveBigIntegerField(db_index=True)
+    channel = models.CharField(max_length=24)
+    origin = models.CharField(max_length=32)
+    code = models.CharField(max_length=2, blank=True)
+    source = models.CharField(max_length=24)
+    reason = models.CharField(max_length=32)
+    result = models.CharField(max_length=12)
+    version = models.PositiveBigIntegerField()
+    occurred = models.DateTimeField()
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    state = models.CharField(max_length=12, db_index=True, default="open")
+    revision = models.PositiveIntegerField(default=0)
+    assigned = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class GeoReview(models.Model):
+    observation = models.PositiveBigIntegerField(db_index=True)
+    actor = models.PositiveBigIntegerField()
+    decision = models.CharField(max_length=12)
+    reason = models.CharField(max_length=200)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class GeoCycle(models.Model):
+    started = models.DateTimeField()
+    finished = models.DateTimeField(null=True)
+    result = models.CharField(max_length=12)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()

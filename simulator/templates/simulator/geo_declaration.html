@@ -1,0 +1,25 @@
+{% extends "simulator/base_app.html" %}
+{% block title %}Residencia · Money Broker{% endblock %}
+{% block page_title %}Residencia{% endblock %}
+{% block content %}
+<section style="max-width:520px;margin:4vh auto;padding:clamp(14px,4vw,28px);border:1px solid #8885;border-radius:16px">
+<h2>País de residencia</h2>
+<p>Esta declaración es voluntaria. Sirve para revisar los criterios de tu país y se guarda por separado de tu verificación de identidad.</p>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}
+<p>{{ form.country.label_tag }} {{ form.country }} {{ form.country.errors }}</p>
+<p id="geo-age">{{ form.birth.label_tag }} {{ form.birth }} {{ form.birth.errors }}<br>Opcional. Se usa para revisar la edad mínima.</p>
+<p>Si los datos difieren de tu perfil, el equipo podrá revisarlos. Puedes continuar sin realizar esta declaración.</p>
+<button type="submit" style="border:0;border-radius:9px;padding:12px 18px;background:#ffcf24;color:#142233;font-weight:600">Guardar declaración</button>
+<p><a href="{% url 'simulator:accounts' %}">Volver a mis cuentas</a></p>
+</form>
+{{ minimums|json_script:"geo-countries" }}
+<script>
+(() => {
+ const country=document.getElementById('id_country'),dob=document.getElementById('id_birth');
+ const codes=JSON.parse(document.getElementById('geo-countries').textContent);
+ function sync(){dob.disabled=!codes.includes(country.value);document.getElementById('geo-age').hidden=dob.disabled;}
+ country.addEventListener('change',sync);sync();
+})();
+</script>
+</section>
+{% endblock %}

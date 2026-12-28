@@ -131,7 +131,10 @@ from .observer_quotes import observer_quotes
 
 from . import pamm_account_detail, pamm_offer_web
 
+from .geography import declaration as geography_declaration
+
 urlpatterns = [
+    path("kyc/residencia-declarada/", geography_declaration, name="geo_declaration"),
     path("home/mi-pamm/", pamm_account_detail.owner, name="pamm_manager_dashboard"),
     path("home/mi-pamm/<int:pk>/", pamm_account_detail.owner),
     path("pamm/adelanto/fondos/<int:pk>/detalle/", pamm_account_detail.owner, name="pamm_account_detail"),

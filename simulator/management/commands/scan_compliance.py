@@ -113,3 +113,5 @@ def _after_compliance(cycle):
     cycle.complete = all(cycle.stages.get(k)=="ok" for k in monitor.STAGES)
     cycle.finished = timezone.now()
     cycle.save(update_fields=["finished","complete"])
+    from simulator.geography_watch import periodic as observe_geography
+    observe_geography()

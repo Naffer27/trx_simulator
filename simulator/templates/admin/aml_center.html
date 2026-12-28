@@ -15,7 +15,7 @@
 <header><strong>Money Broker &nbsp; / &nbsp; Cumplimiento</strong>
 <p>{% if metrics.ready %}Ambas categorías tienen listas vigentes. Verifica la cobertura de cada jurisdicción.{% else %}Cobertura incompleta. Revisa las listas de PEP y sanciones antes de concluir expedientes.{% endif %}</p>
 <p>Monitor interno · {{ metrics.last|date:"d/m/Y H:i"|default:"Sin ejecución registrada" }} · Sin decisiones automáticas sobre fondos</p></header>
-<nav><a href="{% url 'admin:simulator_transaction_monitor' %}">Monitorización de transacciones</a><a href="{% url 'admin:simulator_duediligence_changelist' %}">Expedientes</a>
+<nav>{% if request.user.is_superuser %}<a href="{% url 'admin:simulator_countryrule_changelist' %}">Centro de Restricciones Geográficas</a>{% endif %}<a href="{% url 'admin:simulator_transaction_monitor' %}">Monitorización de transacciones</a><a href="{% url 'admin:simulator_duediligence_changelist' %}">Expedientes</a>
 <a href="{% url 'admin:simulator_compliancealert_changelist' %}">Alertas</a>
 <a href="#fuentes">Listas locales</a><a href="#ensayos">Laboratorio</a></nav>
 <div class="grid">

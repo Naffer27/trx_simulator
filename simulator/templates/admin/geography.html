@@ -1,0 +1,111 @@
+{% extends "admin/base_site.html" %}
+{% block content_title %}{% endblock %}
+{% block extrahead %}{{ block.super }}
+<style>
+#geo{max-width:1300px;margin:auto;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+#geo *{box-sizing:border-box}#geo h1{color:#fff;font-size:clamp(21px,3.2vw,31px);line-height:1.18;font-weight:650;margin:.5em 0}
+#geo h2{font-size:18px;margin:0 0 10px;font-weight:600}#geo h3{margin:4px 0;font-size:15px}
+#geo header{background:#112333;color:#f5f8fe;padding:clamp(14px,3vw,30px);border-radius:14px}
+#geo header strong{color:#ffcf36;font-size:12px;letter-spacing:1.1px}
+#geo header p{color:#dce4eb;max-width:75ch;margin:6px 0 14px}
+#geo header a{color:white;border-bottom:1px solid #ffcf36;padding-bottom:2px}
+#geo nav,#geo .row{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+#geo nav{margin:12px 0 0}#geo section,#geo .tile{background:var(--body-bg);border:1px solid var(--hairline-color);padding:clamp(12px,2vw,20px);border-radius:12px;margin:14px 0;min-width:0}
+#geo .tile{margin:0;font-size:13px}#geo .tile b{font-size:25px;display:block}
+#geo .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin:14px 0}
+#geo .stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+#geo input:not([type=hidden]):not([type=checkbox]),#geo select{display:block;margin:5px 0;padding:7px;width:100%;height:40px;max-width:100%;min-width:0}
+#geo .grid label{display:flex;flex-direction:column;justify-content:space-between;min-width:0;font-weight:500}
+#geo button{border:1px solid var(--border-color);border-radius:8px;background:var(--darkened-bg);color:var(--body-fg);padding:10px 14px;cursor:pointer;font-weight:600;white-space:normal}
+#geo button.primary{background:#ffcc27;color:#152231;border-color:#f6c422}
+#geo button:hover{box-shadow:inset 0 0 0 1px currentColor}
+#geo article{padding:14px 0;border-top:1px solid var(--hairline-color)}
+#geo summary{font-weight:600;cursor:pointer;padding:8px 0}
+#geo .scroll{overflow:auto;max-width:100%}#geo table{width:100%;border-collapse:collapse}#geo td,#geo th{padding:10px;text-align:left}
+#geo .note{color:var(--body-quiet-color);font-size:13px}
+#geo .tag{background:#e4f4ee;color:#15533d;padding:4px 9px;border-radius:6px;font-size:12px}
+#geo .review{border-left:4px solid #efbd1d}
+@media(max-width:500px){#content{padding:10px;max-width:100vw}#geo .stats{grid-template-columns:1fr 1fr;gap:6px}#geo .tile{padding:10px}}
+</style>
+{% endblock %}
+{% block content %}
+<div id="geo">
+<header>
+<strong>MONEY BROKER &nbsp; / &nbsp; CUMPLIMIENTO</strong>
+<h1>Centro de Restricciones Geográficas</h1>
+<span class="tag">Solo observación · Sin bloqueos</span>
+<p>Ensaya criterios por país, edad y producto. Las señales llegan a revisión después de cada ciclo. El registro y la DEMO siguen libres. Los retiros conservan sus controles.</p>
+<nav><a href="#casos">Revisiones ({{ summary.pending }})</a><a href="#politicas">Países</a><a href="#ensayo">Simular</a><a href="#firmas">Firmas ({{ summary.proposals }})</a><a href="#historial">Historial</a><a href="{% url 'admin:simulator_aml_center' %}">Centro AML ↗</a></nav>
+</header>
+<div class="grid stats">
+ <div class="tile">Países vigentes<b>{{ summary.policies }}</b></div><div class="tile">Por revisar<b>{{ summary.pending }}</b></div>
+ <div class="tile">Sin país<b>{{ summary.unknown }}</b></div><div class="tile">Edad<b>{{ summary.age }}</b></div>
+ <div class="tile">Discrepancias<b>{{ summary.discrepancies }}</b></div><div class="tile">Restricción simulada<b>{{ summary.flagged }}</b></div>
+</div>
+<p><b>{{ summary.status }}</b> · Último ciclo {{ summary.latest.finished|date:"d/m/Y H:i T"|default:"pendiente" }} · Políticas vencidas {{ summary.expired }}</p>
+{% if preview %}
+<section class="review"><h2>Simulación · {{ preview.label }} · {{ preview.code }}</h2>
+<p>{{ preview.reference }} · Edad mínima {{ preview.minimum|default:"sin definir" }} · Hasta {{ preview.until|date:"d/m/Y"|default:"nueva versión" }}</p>
+{% if preview.channels %}
+<div class="scroll"><table><caption>Resultados con ejemplos ficticios</caption><thead><tr><th>Producto</th>{% for col in columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+<tbody>{% for name,signals in rows %}<tr><th>{{ name }}</th>{% for text in signals %}<td>{{ text }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Se retirará esta política. Los casos y el historial se conservarán.</p>{% endif %}
+<form method="post" class="row">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}">
+<label><input type="checkbox" name="confirm" value="yes" required> Revisé la simulación. La propuesta requiere otra firma.</label>
+<button class="primary" name="action" value="propose">Enviar a segunda firma</button></form>
+</section>
+{% endif %}
+<section id="casos"><h2>Revisión de señales</h2>
+<nav><a href="?state=pending#casos">Por revisar</a><a href="?state=open#casos">Sin revisar</a><a href="?state=assigned#casos">En revisión</a><a href="?state=escalated#casos">Escaladas</a><a href="?state=resolved#casos">Resueltas</a><a href="?state=noted#casos">Sin incidencia</a></nav>
+<p class="note">{{ queue.paginator.count }} registros en esta vista. Las decisiones documentan el análisis y conservan los controles de la cuenta.</p>
+{% for row in queue %}<article>
+<h3>#{{ row.pk }} · {{ row.label }} · {{ row.why }} · {{ row.code|default:"Sin país" }}</h3>
+<p>{{ row.status }} · {{ row.signal }} · {{ row.evidence }} · {{ row.origin }} · Titular #{{ row.subject }} · Versión {{ row.version|default:"sin regla" }} · {{ row.occurred|date:"d/m/Y H:i T" }}</p>
+{% for step in row.history %}<p class="note">{{ step.created|date:"d/m/Y H:i" }} · Revisor #{{ step.actor }} · {{ step.label }} · {{ step.reason }}</p>{% endfor %}
+{% if row.state != 'resolved' and row.state != 'noted' and row.subject != request.user.pk %}
+{% if row.state != 'assigned' or row.assigned == request.user.pk %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="key" value="{{ row.pk }}"><input type="hidden" name="revision" value="{{ row.revision }}">
+<label>Motivo interno, sin datos personales<input name="note" maxlength="200" minlength="4" required></label>
+<div class="row"><label><input type="checkbox" name="confirm" required value="yes"> Confirmar actuación</label>
+{% if row.state == 'assigned' %}<button name="step" value="escalated">Escalar</button><button name="step" value="resolved">Resolver</button>{% else %}<button name="step" value="assigned">Tomar caso</button>{% endif %}</div></form>
+{% else %}Asignado a #{{ row.assigned }}{% endif %}{% endif %}
+</article>{% empty %}<p>Sin registros para este filtro.</p>{% endfor %}
+<nav>{% if queue.has_previous %}<a href="?state={{ state|urlencode }}&page={{ queue.previous_page_number }}#casos">← Anterior</a>{% endif %}{% if queue.has_next %}<a href="?state={{ state|urlencode }}&page={{ queue.next_page_number }}#casos">Siguiente →</a>{% endif %}</nav></section>
+<section id="politicas"><h2>Políticas por país</h2>
+{% for p in rules %}<details><summary>{{ p.label }} · {{ p.code }} · v{{ p.pk }} · {% if not p.channels %}Retirada{% elif p.expired %}Vencida{% else %}En observación{% endif %}</summary>
+<p>{{ p.reference }} · Edad mínima {{ p.minimum|default:"sin definir" }} · Hasta {{ p.until|date:"d/m/Y"|default:"nueva versión" }}</p>
+{% for k,v in p.lines %}<div>{{ k }} · <b>{{ v }}</b></div>{% endfor %}
+{% if p.channels %}<form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ p.pk }}"><button name="action" value="retire">Simular retirada</button></form>{% endif %}</details>
+{% empty %}<p>No hay países configurados. La observación comenzará al aprobar la primera política.</p>{% endfor %}
+{% for r in legacy %}<p>Regla anterior · {{ r.code }} · Edad {{ r.min_age|default:"sin mínimo" }} · {{ r.enforce|yesno:"Control activo,Sin aplicación" }} · {{ r.reference }} · Solo lectura</p>{% endfor %}
+</section>
+<section id="ensayo"><h2>Nueva simulación</h2>
+<p>Selecciona un país y documenta el criterio. La segunda firma inicia la observación. Señalar una restricción genera un aviso para el equipo. Las entradas de tarjeta, transferencia bancaria y PAMM REAL solo se ensayan aquí.</p>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}
+<div class="grid">{% for field in form %}<label>{{ field.label }} {{ field }}{{ field.errors }}</label>{% endfor %}</div>
+<button class="primary" name="action" value="simulate">Simular con datos ficticios</button>
+</form></section>
+<section id="firmas"><h2>Segunda firma</h2>
+{% for p in pending %}<article><h3>{{ p.label }} · Propuesta #{{ p.pk }} de #{{ p.author }} · {{ p.proposed|date:"d/m/Y H:i" }}</h3>
+<p>{{ p.reference }} · Edad mínima {{ p.minimum|default:"sin definir" }} · Hasta {{ p.until|date:"d/m/Y"|default:"nueva versión" }}</p>
+{% for k,v in p.lines %}<div>{{ k }} · <b>{{ v }}</b></div>{% empty %}<b>Retirada de la política</b>{% endfor %}
+{% if p.obsolete or p.expired %}<p>Versión desactualizada. Requiere una simulación nueva.</p>{% endif %}
+{% if p.author != request.user.pk %}
+<form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ p.pk }}">
+<label>Motivo de la decisión<input name="note" required minlength="4" maxlength="180"></label>
+<div class="row"><label><input type="checkbox" name="confirm" required value="yes"> Revisé la política</label>
+{% if not p.obsolete and not p.expired %}<button name="action" value="approve" class="primary">Aprobar en observación</button>{% endif %}
+<button name="action" value="decline">Descartar</button></div></form>{% else %}<p>Debe firmar otro superadministrador.</p>{% endif %}</article>
+{% empty %}<p>Sin propuestas pendientes.</p>{% endfor %}
+<nav>{% if pending.has_previous %}<a href="?pending={{ pending.previous_page_number }}#firmas">← Anterior</a>{% endif %}{% if pending.has_next %}<a href="?pending={{ pending.next_page_number }}#firmas">Siguiente →</a>{% endif %}</nav>
+</section>
+<section id="historial"><h2>Historial y reversión</h2>
+{% for p in versions %}<details><summary>{{ p.label }} · v{{ p.pk }} · {{ p.decided|date:"d/m/Y H:i" }} · {% if not p.published %}Descartada{% elif p.current %}Última versión{% else %}Publicada{% endif %}</summary>
+<p>{{ p.reference }} · Autor #{{ p.author }} · Revisor #{{ p.reviewer }} · {{ p.comment }}</p>
+<p>Versión anterior {{ p.base|default:"ninguna" }} · Edad mínima {{ p.minimum|default:"sin definir" }} · Hasta {{ p.until|date:"d/m/Y"|default:"nueva versión" }}</p>
+{% for k,v in p.lines %}<div>{{ k }} · {{ v }}</div>{% empty %}Política retirada{% endfor %}
+{% if p.published and not p.current and not p.expired and p.channels %}<form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ p.pk }}"><button name="action" value="restore">Simular reversión</button></form>{% endif %}</details>
+{% empty %}Aún no hay decisiones.{% endfor %}
+<nav>{% if versions.has_previous %}<a href="?versions={{ versions.previous_page_number }}#historial">← Anterior</a>{% endif %}{% if versions.has_next %}<a href="?versions={{ versions.next_page_number }}#historial">Siguiente →</a>{% endif %}</nav>
+</section></div>
+{% endblock %}

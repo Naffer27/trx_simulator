@@ -23,39 +23,22 @@ def verified(request):
             and TOTPDevice.objects.filter(user=u, confirmed=True).exists())
 
 
-class CountryForm(forms.ModelForm):
-    code = forms.ChoiceField(label="País", choices=aml.options(aml.COUNTRIES))
-    confirm = forms.BooleanField(required=False, label="Confirmo la política para nuevas entradas reales")
-
-    class Meta:
-        model = CountryRule
-        fields = ("code", "min_age", "restricted", "enforce", "reference")
-
-    def clean(self):
-        data = super().clean()
-        if data.get("enforce") and (not data.get("confirm") or
-                                    not (data.get("restricted") or data.get("min_age"))):
-            raise forms.ValidationError("Confirma la aplicación y configura una restricción o una edad.")
-        return data
-
-
 @admin.register(CountryRule)
 class CountryAdmin(admin.ModelAdmin):
-    form = CountryForm
-    list_display = ("code", "min_age", "restricted", "enforce", "updated_at")
     actions = None
 
     def has_view_permission(self, request, obj=None):
         return request.user.is_superuser and verified(request)
 
-    has_change_permission = has_view_permission
-    has_add_permission = has_view_permission
-
-    def has_delete_permission(self, request, obj=None):
+    def has_change_permission(self, request, obj=None):
         return False
 
-    def get_readonly_fields(self, request, obj=None):
-        return ("code",) if obj else ()
+    has_add_permission = has_change_permission
+    has_delete_permission = has_change_permission
+
+    def changelist_view(self, request, extra_context=None):
+        from .geography_admin import dashboard
+        return dashboard(request, self)
 
 
 class Decision(forms.Form):

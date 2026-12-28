@@ -582,6 +582,7 @@
       {% ui "Wallet disponible:" %} <strong style="color:var(--gold)" id="realWalletBal">${{ wallet.available_balance|floatformat:2 }}</strong>
     </div>
     <div class="modal-product-summary" id="realSummary"></div>
+{% include "simulator/geo_prompt.html" %}
     <form method="POST" action="{% url 'simulator:create_account' %}">
       {% csrf_token %}
       <input type="hidden" name="opening_id" value="{{ real_opening_id }}">

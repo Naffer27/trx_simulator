@@ -108,7 +108,11 @@ def entry_restricted(user):
     newest = profile.declarations.first()
     for record in (seen, newest):
         if record:
-            birth = date.fromisoformat(details(record)[0]["birth"])
+            try:
+                birth = date.fromisoformat(details(record)[0]["birth"])
+            except (Http404, ValueError, TypeError, KeyError, IndexError, OverflowError):
+                # Preserve an existing enforced legacy rule and return its normal review message.
+                return True
             if years(birth, timezone.localdate()) < rule.min_age:
                 return True
     return False

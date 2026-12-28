@@ -1,0 +1,5 @@
+{% load aml_tags %}{% geo_prompt as show_geo %}{% if show_geo %}
+<p style="font-size:.92rem;line-height:1.5;margin:12px 0">
+{% if show_geo == "review" %}Hay datos de residencia o identidad pendientes de revisión. <a href="{% url 'simulator:kyc' %}">Consultar mi verificación</a>.{% else %}<a href="{% url 'simulator:geo_declaration' %}">Declarar país de residencia</a> · Opcional. Puedes continuar sin completarlo.{% endif %}
+</p>
+{% endif %}
