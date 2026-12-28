@@ -6,44 +6,61 @@
 <div class="tabs">{% for tab in tabs %}<a href="?scope={{ tab }}"{% if scope == tab %} aria-current="page"{% endif %}>{{ tab|upper }}</a>{% endfor %}</div>
 <p class="hint">{% if scope == "general" %}Indicadores generales del bróker, independientes del selector de trading.{% elif scope == "demo" %}Práctica · USD virtuales. Estos resultados se mantienen separados de REAL.{% else %}Cuentas reales · importes en USD.{% endif %}</p>
 {% if pamm_link %}<a href="?scope=general#pamm">Ver reparto de ganancias PAMM · DEMO →</a>{% endif %}
+{% if pamm_real_link %}<a href="?scope=real#pamm-real">Ver reparto PAMM REAL →</a>{% endif %}
 {% if pamm_summary %}
 <style>
-#pamm{border-top:3px solid #f7c718;scroll-margin-top:18px}
-#pamm .row{justify-content:space-between}
-#pamm h2{font-size:clamp(20px,3vw,25px);margin:6px 0}
-#pamm .tag{background:#352f1b;color:#ffda5e}
-#pamm .periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}
-#pamm article{margin:0;padding:clamp(12px,1.35vw,18px);background:#0e131a}
-#pamm h3{margin:0;font-size:18px}
-#pamm .line{gap:4px 10px;padding:10px 0}
-#pamm .line strong{font-variant-numeric:tabular-nums;text-align:right;margin-left:auto}
-#pamm .broker{color:#ffda5e}
-#pamm .gross{border-top:1px solid #536074;padding-bottom:0}
-#pamm .row+p{margin-top:6px}
-#pamm p:last-child{margin-bottom:0}
-@media(max-width:920px){#pamm .periods{grid-template-columns:1fr;gap:12px}}
+.pamm-report{border-top:3px solid #f7c718;scroll-margin-top:18px}
+.pamm-report .row{justify-content:space-between}
+.pamm-report h2{font-size:clamp(20px,3vw,25px);margin:6px 0}
+.pamm-report .tag{background:#352f1b;color:#ffda5e}
+.pamm-report .periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}
+.pamm-report article{margin:0;padding:clamp(12px,1.35vw,18px);background:#0e131a}
+.pamm-report h3{margin:0;font-size:18px}
+.pamm-report .line{gap:4px 10px;padding:10px 0}
+.pamm-report .line strong{font-variant-numeric:tabular-nums;text-align:right;margin-left:auto}
+.pamm-report .broker{color:#ffda5e}
+.pamm-report .gross{border-top:1px solid #536074;padding-bottom:0}
+.pamm-report .row+p{margin-top:6px}
+.pamm-report p:last-child{margin-bottom:0}
+@media(max-width:920px){.pamm-report .periods{grid-template-columns:1fr;gap:12px}}
+.pamm-report.real{border-top-color:#70dec3}
+.pamm-report.real .tag{background:#15382f;color:#8ce9cf}
+.pamm-report .pending strong{color:#aeb9c9}
 </style>
-<section id="pamm" aria-labelledby="pamm-title">
+{% if scope == "real" %}
+<section id="pamm-real" class="pamm-report real" aria-labelledby="pamm-title">
+<div class="row"><h2 id="pamm-title">Reparto de ganancias PAMM</h2><span class="tag">REAL · USD</span></div>
+{% if pamm_summary.state == "disconnected" %}
+<p role="status"><strong>Fuente pendiente de conexión</strong></p>
+<p class="hint">Aquí se mostrarán los cierres reales aprobados y conciliados. La raya indica que el importe aún no está disponible.</p>
+{% else %}
+<p class="hint">Solo cierres reales aprobados y conciliados. Este desglose se consulta por separado del resultado financiero general.</p>
+{% if pamm_summary.as_of %}<p class="hint">Corte de la fuente · {{ pamm_summary.as_of }} UTC</p>{% endif %}
+{% endif %}
+{% else %}
+<section id="pamm" class="pamm-report" aria-labelledby="pamm-title">
 <div class="row"><h2 id="pamm-title">Reparto de ganancias PAMM</h2><span class="tag">DEMO · USD virtuales</span></div>
 <p class="hint">Solo cierres aprobados. El reparto de práctica se mantiene separado de las ganancias reales.</p>
-{% if pamm_summary.state == "ready" %}
+{% endif %}
+{% if pamm_summary.state == "ready" or pamm_summary.state == "disconnected" %}
 <div class="periods">{% for item in pamm_summary.periods %}
-<article><div class="row"><h3>{{ item.label }}</h3><small>{{ item.count }} cierre{{ item.count|pluralize:"s" }}</small></div>
-{% if item.count %}
-<div class="line broker"><span>Bróker</span><strong>{{ item.broker }}</strong></div>
-<div class="line"><span>Gestores</span><strong>{{ item.manager }}</strong></div>
-<div class="line"><span>Inversores · neto</span><strong{% if item.loss %} class="warn"{% endif %}>{{ item.investors }}</strong></div>
-<div class="line gross"><span>Resultado bruto</span><strong>{{ item.gross }}</strong></div>
+<article{% if pamm_summary.state == "disconnected" %} class="pending"{% endif %}>
+<div class="row"><h3>{{ item.label }}</h3>{% if pamm_summary.state == "ready" %}<small>{{ item.count }} cierre{{ item.count|pluralize:"s" }}</small>{% endif %}</div>
+{% if item.count or pamm_summary.state == "disconnected" %}
+<div class="line broker"><span>Bróker</span><strong>{{ item.broker|default:"—" }}</strong></div>
+<div class="line"><span>Gestores</span><strong>{{ item.manager|default:"—" }}</strong></div>
+<div class="line"><span>Inversores · neto</span><strong{% if item.loss %} class="warn"{% endif %}>{{ item.investors|default:"—" }}</strong></div>
+<div class="line gross"><span>Resultado bruto</span><strong>{{ item.gross|default:"—" }}</strong></div>
 {% else %}<p class="hint">Sin cierres en este período.</p>{% endif %}
 </article>
 {% endfor %}</div>
-<p class="hint">Última aprobación · {{ pamm_summary.latest }} UTC. Los períodos se calculan por fecha de aprobación en UTC.</p>
+{% if pamm_summary.latest %}<p class="hint">Última aprobación · {{ pamm_summary.latest }} UTC. Los períodos se calculan por fecha de aprobación en UTC.</p>{% endif %}
 <details><summary>Cómo se calcula el reparto</summary>
 <p>El resultado bruto se reparte entre las comisiones del bróker y los gestores y el resultado neto de los inversores. Cada cierre conserva las condiciones que se aplicaron al aprobarlo.</p>
 <p>El neto incluye las pérdidas y el rendimiento del capital que los gestores hayan invertido como partícipes. Los aportes, rescates y abonos a cartera no se suman como ganancias.</p>
 </details>
 {% elif pamm_summary.state == "empty" %}
-<p>Todavía no hay cierres PAMM aprobados.</p>
+{% if scope == "real" %}<p>Todavía no hay cierres PAMM reales aprobados y conciliados.</p>{% else %}<p>Todavía no hay cierres PAMM aprobados.</p>{% endif %}
 {% else %}<p class="warn" role="status">No se pudo verificar el reparto completo. Vuelve a consultar el panel en unos minutos.</p>{% endif %}
 </section>
 {% endif %}

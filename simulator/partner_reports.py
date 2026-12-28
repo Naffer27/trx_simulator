@@ -20,7 +20,7 @@ GLOBAL = {
     "ib": "Afiliados y comisiones",
     "deposits": "Depósitos",
     "withdrawals": "Retiros",
-    "pamm": "PAMM · tarifas y reparto con Resultado financiero DEMO",
+    "pamm": "PAMM · tarifas y reparto según el permiso financiero de REAL o DEMO",
     "funding": "Desafíos y fondeo",
     "kyc": "Identidad y cumplimiento",
     "support": "Soporte",

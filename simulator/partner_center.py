@@ -237,10 +237,17 @@ def dashboard(request):
     if scope not in tabs:
         raise PermissionDenied
     # Respect both individual denies. No change to roles or policy versions.
-    show_pamm = {"pamm", "finance_demo"} <= grants
+    show_demo = {"pamm", "finance_demo"} <= grants
+    show_real = {"pamm", "finance_real"} <= grants
+    summary = None
+    if scope == "real" and show_real:
+        summary = partner_pamm.real_summary()
+    elif scope == "general" and show_demo:
+        summary = partner_pamm.summary()
     return render(request, "simulator/partner_dashboard.html", {
-        "pamm_summary": partner_pamm.summary() if scope == "general" and show_pamm else None,
-        "pamm_link": scope == "demo" and show_pamm,
+        "pamm_summary": summary,
+        "pamm_link": scope == "demo" and show_demo,
+        "pamm_real_link": scope == "general" and show_real,
         "owner": owner, "tabs": tabs, "scope": scope, "cards": cards(scope, grants),
     })
 
