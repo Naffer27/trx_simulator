@@ -34,7 +34,7 @@
 <p role="status"><strong>Fuente pendiente de conexión</strong></p>
 <p class="hint">Aquí se mostrarán los cierres reales aprobados y conciliados. La raya indica que el importe aún no está disponible.</p>
 {% else %}
-<p class="hint">Solo cierres reales aprobados y conciliados. Este desglose se consulta por separado del resultado financiero general.</p>
+<p class="hint">Solo cierres aprobados y conciliados. El resultado financiero incluye únicamente la comisión del bróker.</p>
 {% if pamm_summary.as_of %}<p class="hint">Corte de la fuente · {{ pamm_summary.as_of }} UTC</p>{% endif %}
 {% endif %}
 {% else %}
@@ -60,7 +60,7 @@
 <p>El neto incluye las pérdidas y el rendimiento del capital que los gestores hayan invertido como partícipes. Los aportes, rescates y abonos a cartera no se suman como ganancias.</p>
 </details>
 {% elif pamm_summary.state == "empty" %}
-{% if scope == "real" %}<p>Todavía no hay cierres PAMM reales aprobados y conciliados.</p>{% else %}<p>Todavía no hay cierres PAMM aprobados.</p>{% endif %}
+{% if scope == "real" %}<p><strong>Contabilidad conectada.</strong> Todavía no hay cierres PAMM reales aprobados y conciliados.</p>{% else %}<p>Todavía no hay cierres PAMM aprobados.</p>{% endif %}
 {% else %}<p class="warn" role="status">No se pudo verificar el reparto completo. Vuelve a consultar el panel en unos minutos.</p>{% endif %}
 </section>
 {% endif %}

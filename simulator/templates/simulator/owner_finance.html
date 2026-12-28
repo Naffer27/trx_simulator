@@ -116,6 +116,7 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 {% if review or missing or undated or overview_gap %}
 <div class="note" role="status"><strong>Revisar cobertura</strong>{% if review %} · {{ review }} movimientos excluidos del período por falta de confirmación, divisa u origen.{% endif %}{% if missing %} · {{ missing }} cierres sin asiento de contrapartida.{% endif %}{% if undated %} · {{ undated }} movimientos IB sin fecha de liquidación en el sistema, fuera de los totales.{% endif %}{% if overview_gap %} · Hay datos incompletos en el mes en curso.{% endif %}</div>
 {% endif %}
+{% if pamm_gap %}<p class="note" role="status">Resultado parcial. No se pudo verificar PAMM REAL. Sus importes quedan fuera de todos los totales.</p>{% endif %}
 <div class="cols">
 <section class="box"><div class="pad"><h2>Desglose del resultado</h2><p class="sub">{% if demo %}USD virtuales{% else %}USD contabilizados{% endif %} · {{ count }} movimientos en el período</p></div>
 <div class="line keys"><div>Concepto</div><span>Período</span><span>Hoy</span><span>Mes en curso</span></div>
@@ -139,12 +140,27 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 <div class="total">Registrado <span class="{{ result.tone }}">{{ result.label }}</span></div>
 <p class="source sub">Este cálculo aún excluye los gastos operativos generales y los costes externos sin conciliar. El beneficio neto final queda pendiente de cierre.</p>
 </section>
+<section class="box pad" id="pamm-real" aria-labelledby="pamm-title">
+<h2 id="pamm-title">PAMM REAL · Reparto</h2>
+<p class="sub">{{ title }} · USD · Por aprobación en UTC</p>
+{% if pamm.state == "ready" %}
+<p class="sub">{{ pamm.count }} cierre{{ pamm.count|pluralize:"s" }} conciliado{{ pamm.count|pluralize:"s" }}</p>
+<div class="row"><span>Bróker</span><b>{{ pamm.broker }}</b></div>
+<div class="row"><span>Gestores</span><b>{{ pamm.manager }}</b></div>
+<div class="row"><span>Inversores · neto</span><b>{{ pamm.investors }}</b></div>
+<div class="row"><span>Resultado bruto</span><b>{{ pamm.gross }}</b></div>
+{% elif pamm.state == "empty" %}
+<p>Contabilidad conectada. Sin cierres aprobados y conciliados en este período.</p>
+{% else %}<p role="status">Reparto sin verificar. Importes excluidos.</p>{% endif %}
+<p class="source sub">Solo la comisión del bróker se suma al resultado. Los aportes, rescates y abonos a cartera quedan fuera.</p>
+<a href="{% url 'simulator:partner_dashboard' %}?scope=real#pamm-real">Ver histórico en Socios →</a>
+</section>
 <section class="box pad"><h2>Fuera del total</h2>
 <div class="source"><h3>Libro A · Pendiente de LP</h3><p class="sub">Solo hay rutas y ensayos. Falta conciliar ejecuciones y costes con el proveedor de liquidez.</p><a href="{% url 'simulator:ops_panel' %}?account_scope=real#sec-risk">Ver flujo de libros →</a></div>
 <div class="source"><h3>PAMM · Ensayo</h3><p class="sub">El reparto de práctica distingue la comisión del bróker y la del gestor. Se mantiene fuera de los ingresos reales.</p><a href="{% url 'simulator:pamm_reparto_cierres' %}">Ver reparto por cierre →</a></div>
 <div class="source"><h3>Gastos operativos · Sin registro</h3><p class="sub">Nómina, servidores y otros gastos generales necesitan una fuente contable. El panel no les asigna un coste de cero.</p></div>
 </section>
-<details class="box pad"><summary>Cómo se calcula</summary><p>El corte es UTC por fecha de registro. Las semanas empiezan el lunes. Los períodos incluyen ambas fechas.</p><p>El resultado directo suma contrapartida documentada de Libro B, tarifas, participación de fondeo y ajustes. Se restan los costes y pagos IB una vez y se añaden las reversiones ejecutadas en su propia fecha.</p><p>Se excluyen la DEMO, los resultados simulados de fondeo, las posiciones abiertas, los depósitos y el capital de los retiros. Las comisiones IB pendientes todavía no se descuentan.</p></details>
+<details class="box pad"><summary>Cómo se calcula</summary><p>El corte es UTC por fecha de registro. Las semanas empiezan el lunes. Los períodos incluyen ambas fechas.</p><p>El resultado directo suma contrapartida documentada de Libro B, tarifas, participación de fondeo, comisión de PAMM REAL y ajustes. Se restan los costes y pagos IB una vez y se añaden las reversiones ejecutadas en su propia fecha.</p><p>Se excluyen la DEMO, los resultados simulados de fondeo, las posiciones abiertas, los depósitos y el capital de los retiros. Las comisiones IB pendientes todavía no se descuentan.</p></details>
 {% endif %}
 </aside>
 </div>

@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from . import partner_pamm
 from .broker_ledger import BOOK_MODE_B_BOOK
 from .models import (
     BrokerLedger as Ledger, FundedPayoutRequest, IBCommissionAdjustment as Reversal,
@@ -30,6 +31,7 @@ LINES = (
     ("book", "Libro B", "Contrapartida de operaciones cerradas"),
     ("spread", "Spreads", "Margen registrado en el libro"),
     ("commission", "Comisiones de trading", "Operaciones de cuentas reales"),
+    ("pamm", "PAMM REAL · bróker", "Comisión conciliada por fecha de aprobación UTC"),
     ("challenge", "Desafíos", "Tarifas de inscripción"),
     ("funded", "Fondeo", "Participación retenida en pagos completados"),
     ("withdraw", "Retiros", "Solo la tarifa cobrada"),
@@ -199,13 +201,45 @@ def display(value):
     return {"label": money(value), "tone": "down" if value < 0 else "up" if value else "flat"}
 
 
-def report(period, start, end, now, account_scope="real"):
+def _include_pamm(days, statement, start, end, month, today):
+    """Only the broker share is income. A zero-fee loss is still a valid split."""
+    if statement is None:
+        return None
+    state = statement.summary["state"]
+    if state not in ("ready", "empty"):
+        return {"state": state}
+    result = {"state": "empty", "count": 0}
+    broker = manager = investors = 0
+    for stamp, fee, share, net in statement.splits:
+        day = stamp.date()
+        selected = start <= day <= end
+        if selected:
+            result["count"] += 1
+            broker += fee
+            manager += share
+            investors += net
+        if selected or month <= day <= today:
+            bucket = days[day]
+            bucket["pamm_closes"] += 1
+            if fee:
+                bucket["pamm"] += Decimal(fee).scaleb(-2)
+                bucket["posted"] += 1
+    if result["count"]:
+        result.update(state="ready", broker=partner_pamm._usd(broker), manager=partner_pamm._usd(manager),
+                      investors=partner_pamm._usd(investors), gross=partner_pamm._usd(broker + manager + investors))
+    return result
+
+
+def report(period, start, end, now, account_scope="real", *, pamm=None):
+    """PAMM is opt-in, supplied by the caller only after checking both grants."""
     demo = account_scope == "demo"
     today = now.astimezone(UTC).date()
     month = today.replace(day=1)
     bounds = tuple(datetime.combine(d, time.min, UTC) for d in
                    (start, end + timedelta(days=1), month, today + timedelta(days=1)))
     days = _daily(bounds, account_scope)
+    split = None if demo else _include_pamm(days, pamm, start, end, month, today)
+    pamm_gap = bool(split and split["state"] not in ("ready", "empty"))
     undated = 0 if demo else (Obligation.objects.filter(status=Obligation.ST_CREDITED, credited_at=None).count()
                + Reversal.objects.filter(status=Reversal.ST_EXECUTED, executed_at=None).count())
     current = _summarize(days, start, end)
@@ -213,6 +247,11 @@ def report(period, start, end, now, account_scope="real"):
     mtd = _summarize(days, month, today)
     rows = [{"name": label, "hint": hint, "selected": display(current[k]),
              "today": display(day[k]), "month": display(mtd[k])} for k, label, hint in (DEMO_LINES if demo else LINES)]
+    for row, (key, _, _) in zip(rows, DEMO_LINES if demo else LINES):
+        if key == "pamm":
+            for col, amounts in (("selected", current), ("today", day), ("month", mtd)):
+                if not amounts["pamm_closes"]:
+                    row[col] = {"label": "—", "tone": "flat"}
     entries = []
     for stamp in sorted(days, reverse=True):
         if start <= stamp <= end:
@@ -227,7 +266,8 @@ def report(period, start, end, now, account_scope="real"):
     query = {"period": period}
     if period == "custom":
         query.update(start=start.isoformat(), end=end.isoformat())
-    return {"account_scope": account_scope, "demo": demo, "period_query": urlencode(query),
+    return {"pamm": split, "pamm_gap": pamm_gap,
+            "account_scope": account_scope, "demo": demo, "period_query": urlencode(query),
             "undated": undated, "now": now, "period": period, "title": PERIODS[period], "presets": PERIODS,
             "today_date": today, "start": start, "end": end, "rows": rows, "daily": entries,
             "result": display(current["result"]), "raw": f'{current["result"]:.2f}',
@@ -253,7 +293,7 @@ def activity(first, stop, scope):
     return {"traders": traders, "symbols": [(sym, symbols[sym]) for sym in ordered], **totals}
 
 
-def movements(first, stop, scope, page):
+def movements(first, stop, scope, page, *, pamm=None):
     """Same eligibility, posting dates and signs as the totals, without client identifiers."""
     labels = {k: label for k, label, _ in (DEMO_LINES if scope == "demo" else LINES)}
     fields = ("stamp", "concept", "instrument", "signed_value", "record_key")
@@ -268,7 +308,19 @@ def movements(first, stop, scope, page):
                  .values_list(*fields))
         items = items.union(extra, all=True)
     offset = (page - 1) * PAGE_SIZE
-    data = items.order_by("-stamp", "concept", "-record_key")[offset:offset + PAGE_SIZE]
+    # Merge only the necessary SQL window with the exact same in-memory cut.
+    # Even if every fee precedes the requested page, earlier SQL rows cannot enter it.
+    extra = []
+    if scope == "real" and pamm is not None:
+        extra = [(stamp, "pamm", "", Decimal(fee).scaleb(-2), 0)
+                 for stamp, fee, _, _ in pamm.splits if fee and first <= stamp < stop]
+    skip = max(0, offset - len(extra))
+    data = list(items.order_by("-stamp", "concept", "-record_key")[skip:offset + PAGE_SIZE])
+    if extra:
+        # SQL rows precede PAMM on timestamp ties. Keep their database ordering.
+        data.extend(extra)
+        data.sort(key=lambda r: r[0], reverse=True)
+        data = data[offset - skip:offset - skip + PAGE_SIZE]
     return [{"at": at.astimezone(UTC), "name": labels[line],
              "symbol": symbol if line in ("book", "spread", "commission") else "",
              "amount": display(value)} for at, line, symbol, value, _ in data]
@@ -303,13 +355,14 @@ def dashboard(request):
                 with connection.cursor() as cursor:
                     cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     cursor.execute("SET LOCAL statement_timeout = '5s'")
-            context = report(*args, now, account_scope=scope)
+            statement = partner_pamm.real_statement(now) if scope == "real" else None
+            context = report(*args, now, account_scope=scope, pamm=statement)
             first = datetime.combine(args[1], time.min, UTC)
             stop = datetime.combine(args[2] + timedelta(days=1), time.min, UTC)
             pages = max(1, (context["count"] + PAGE_SIZE - 1) // PAGE_SIZE)
             page = min(page, pages)
             context.update(activity=activity(first, stop, scope), page=page, pages=pages,
-                           movements=movements(first, stop, scope, page) if context["count"] else [])
+                           movements=movements(first, stop, scope, page, pamm=statement) if context["count"] else [])
     except DatabaseError:
         return render(request, template, {"unavailable": True, "account_scope": scope}, status=503)
     return render(request, template, context)

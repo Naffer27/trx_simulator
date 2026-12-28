@@ -1,6 +1,7 @@
 """Read-only PAMM aggregates. REAL and DEMO share presentation, never their source."""
 import logging
 import re
+from dataclasses import dataclass
 from datetime import timezone as tz
 from decimal import Decimal
 from time import monotonic
@@ -77,14 +78,21 @@ def _reference(value):
     return value
 
 
-def _real_totals(snapshot):
+@dataclass(frozen=True)
+class RealStatement:
+    summary: dict
+    # UTC, broker, managers, investors. No fund, client or reconciliation references.
+    splits: tuple = ()
+
+
+def _real_totals(snapshot, now):
     """Consume one complete, reconciled USD snapshot from a trusted server adapter.
 
     The adapter must authenticate the live source and verify the settlement
     records upstream. Never use an HTTP parameter, DEMO endpoint or a fee
     schedule to construct these records. Values are signed decimal USD strings.
     """
-    now = timezone.now().astimezone(tz.utc)
+    splits = []
     if (not isinstance(snapshot, dict) or snapshot["scope"] != "REAL"
             or snapshot["currency"] != "USD" or snapshot["complete"] is not True
             or type(snapshot["count"]) is not int or not isinstance(snapshot["closures"], list)
@@ -98,6 +106,7 @@ def _real_totals(snapshot):
     latest = None
     for row in snapshot["closures"]:
         if (not isinstance(row, dict) or row["scope"] != "REAL" or row["currency"] != "USD"
+                or row.get("book", "A") != "A" or row.get("source", "pamm_real") != "pamm_real"
                 or row["status"] != "APPROVED" or row["reconciled"] is not True):
             raise ValueError
         key = _reference(row["close_id"])
@@ -112,25 +121,31 @@ def _real_totals(snapshot):
             raise ValueError
         broker, manager, net, fee, gross = (_cash(row[k]) for k in (
             "broker_fee", "manager_fee", "investor_net", "total_fee", "gross_result"))
-        if min(broker, manager) < 0 or broker + manager != fee or net + fee != gross:
+        if min(broker, manager) < 0 or broker + manager != fee or net + fee != gross or fee > max(0, gross):
             raise ValueError
         _add(totals, now, signed, broker, manager, net)
+        splits.append((signed, broker, manager, net))
         latest = max(signed, latest) if latest else signed
-    return {**_report(totals, latest), "as_of": cutoff.strftime("%d/%m/%Y %H:%M")}
+    summary = {**_report(totals, latest), "as_of": cutoff.strftime("%d/%m/%Y %H:%M")}
+    return RealStatement(summary, tuple(splits))
+
+
+def real_statement(now):
+    """One immutable cut for both the partner totals and the split in the same request."""
+    try:
+        from pamm_config.real_accounting import read_snapshot
+        reader = getattr(settings, "PAMM_REAL_CLOSURES_READER", read_snapshot)
+        if reader is None:
+            return RealStatement({"state": "disconnected", "periods": [{"label": k} for k in _blank_totals()]})
+        data = read_snapshot(at=now) if reader is read_snapshot else reader()
+        return _real_totals(data, now.astimezone(tz.utc))
+    except Exception:
+        logger.warning("No se pudo verificar el informe de cierres PAMM REAL.")
+        return RealStatement({"state": "unavailable"})
 
 
 def real_summary():
-    """Optional zero-argument read-only adapter. Disabled until explicitly integrated."""
-    reader = getattr(settings, "PAMM_REAL_CLOSURES_READER", None)
-    if reader is None:
-        return {"state": "disconnected", "periods": [{"label": name} for name in _blank_totals()]}
-    try:
-        return _real_totals(reader())
-    except Exception:
-        # Any source failure invalidates the entire report. Keep exceptions
-        # and raw fund references out of the page and application logs.
-        logger.warning("No se pudo verificar el informe de cierres PAMM REAL.")
-        return {"state": "unavailable"}
+    return real_statement(timezone.now()).summary
 
 
 def _totals():

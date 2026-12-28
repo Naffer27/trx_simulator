@@ -1,5 +1,6 @@
 """Owner-controlled access to separate, read-only partner reports."""
 from copy import deepcopy
+from datetime import timezone as tz
 from uuid import uuid4
 
 from django.contrib import admin
@@ -10,6 +11,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_http_methods
@@ -239,16 +241,18 @@ def dashboard(request):
     # Respect both individual denies. No change to roles or policy versions.
     show_demo = {"pamm", "finance_demo"} <= grants
     show_real = {"pamm", "finance_real"} <= grants
-    summary = None
+    now = timezone.now().astimezone(tz.utc)
+    summary = statement = None
     if scope == "real" and show_real:
-        summary = partner_pamm.real_summary()
+        statement = partner_pamm.real_statement(now)
+        summary = statement.summary
     elif scope == "general" and show_demo:
         summary = partner_pamm.summary()
     return render(request, "simulator/partner_dashboard.html", {
         "pamm_summary": summary,
         "pamm_link": scope == "demo" and show_demo,
         "pamm_real_link": scope == "general" and show_real,
-        "owner": owner, "tabs": tabs, "scope": scope, "cards": cards(scope, grants),
+        "owner": owner, "tabs": tabs, "scope": scope, "cards": cards(scope, grants, now=now, pamm=statement),
     })
 
 def _role_editor(request, rev, config):

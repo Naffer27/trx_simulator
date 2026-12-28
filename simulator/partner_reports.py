@@ -34,11 +34,16 @@ LABELS = {key: scope.upper() + " · " + label
           for scope, items in GROUPS.items() for key, label in items.items()}
 
 
-def _scoped(key, scope, now):
+def _scoped(key, scope, now, pamm):
     if key == "finance":
-        data = owner_finance.report("today", now.date(), now.date(), now, scope)
+        data = owner_finance.report("today", now.date(), now.date(), now, scope, pamm=pamm)
         notes = "Resultado parcial · hay registros por revisar." if (
             data["overview_gap"] or data["undated"]) else "Resultado registrado · corte UTC"
+        if scope == "real":
+            if pamm is None:
+                notes += " Solo conceptos autorizados."
+            elif data["pamm_gap"]:
+                notes = "Resultado parcial · PAMM REAL sin verificar y fuera de los totales."
         return [("Hoy", data["today"]["label"]), ("Este mes", data["month"]["label"])], notes
     types = ["DEMO"] if scope == "demo" else m.TradingAccount.WITHDRAWABLE_ACCOUNT_TYPES
     accounts = m.TradingAccount.objects.filter(account_type__in=types)
@@ -75,13 +80,15 @@ def _general(key, now):
     return [(label, model.objects.count()) for label, model in pairs[key]], "Total histórico"
 
 
-def cards(scope, grants):
-    now = timezone.now().astimezone(tz.utc)
+def cards(scope, grants, *, now=None, pamm=None):
+    if scope != "real" or not {"finance_real", "pamm"} <= set(grants):
+        pamm = None
+    now = now or timezone.now().astimezone(tz.utc)
     result = []
     for code, title in GROUPS[scope].items():
         if code not in grants:
             continue
         values, note = (_general(code, now) if scope == "general" else
-                        _scoped(code.removesuffix("_" + scope), scope, now))
+                        _scoped(code.removesuffix("_" + scope), scope, now, pamm))
         result.append({"title": "PAMM · tarifas" if code == "pamm" else title, "values": values, "note": note})
     return result

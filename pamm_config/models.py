@@ -86,3 +86,57 @@ class RealBookEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("El historial de PAMM REAL es de solo lectura.")
+
+
+class _ReceiptQuerySet(models.QuerySet):
+    def _immutable(self, *args, **kwargs):
+        raise ValueError("Los cierres contables PAMM REAL son inmutables.")
+
+    update = delete = bulk_create = bulk_update = _immutable
+
+
+class RealPammClose(models.Model):
+    """Independent journal of final, reconciled splits. No accounts or wallet entries."""
+    objects = _ReceiptQuerySet.as_manager()
+    close_id = models.CharField(max_length=128, unique=True)
+    fund_id = models.CharField(max_length=128)
+    period = models.PositiveBigIntegerField()
+    receipt = models.CharField(max_length=128, unique=True)
+    scope = models.CharField(max_length=4)
+    book = models.CharField(max_length=1)
+    currency = models.CharField(max_length=3)
+    status = models.CharField(max_length=8)
+    reconciled = models.BooleanField()
+    approved_at = models.DateTimeField(db_index=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    broker_cents = models.BigIntegerField()
+    manager_cents = models.BigIntegerField()
+    net_cents = models.BigIntegerField()
+    fee_cents = models.BigIntegerField()
+    gross_cents = models.BigIntegerField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("fund_id", "period"), name="pamm_final_period"),
+            models.CheckConstraint(condition=models.Q(scope="REAL", currency="USD", book="A",
+                status="APPROVED", reconciled=True, period__gt=0) & ~models.Q(close_id="")
+                & ~models.Q(receipt="") & ~models.Q(fund_id=""), name="pamm_final_only"),
+            models.CheckConstraint(condition=models.Q(
+                broker_cents__gte=0, manager_cents__gte=0,
+                fee_cents=models.F("broker_cents") + models.F("manager_cents"),
+                gross_cents=models.F("fee_cents") + models.F("net_cents"),
+                fee_cents__lte=models.functions.Greatest(models.F("gross_cents"), models.Value(0))),
+                name="pamm_final_balanced"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or kwargs.get("force_update") or kwargs.get("update_fields"):
+            raise ValueError("El cierre ya quedó registrado.")
+        from .real_accounting import validate
+        validate(self)
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("El cierre ya quedó registrado.")
