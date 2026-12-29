@@ -42,3 +42,11 @@
  {% endif %}
 </section>
 {% endif %}
+{% load retention_tags %}{% privacy_summary as privacy %}
+{% if privacy %}
+<section style="border:1px solid #8885;border-radius:12px;padding:1rem;margin:1rem 0">
+<h2 style="font-size:1.1rem"><a href="{% url 'admin:simulator_privacy_center' %}">Protección de datos ↗</a></h2>
+{% if privacy.unavailable %}Sin lectura disponible{% else %}
+<p>Global · {{ privacy.rules }} de 7 plazos definidos · {{ privacy.pending }} solicitudes pendientes · {{ privacy.holds }} reservas · {{ privacy.failures }} errores en 24 h</p>
+{% endif %}</section>
+{% endif %}

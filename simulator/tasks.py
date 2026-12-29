@@ -127,7 +127,7 @@ def send_email_async(
     message = branded_text(message)
     if html_message is None:
         html_message = notification_html(subject, message)
-    logger.info("[send_email_async] to=%s subject=%r", recipient_list, subject[:60])
+    logger.info("[send_email_async] en cola=%d", len(recipient_list))
     _send(
         subject=subject,
         message=message,
@@ -136,8 +136,8 @@ def send_email_async(
         html_message=html_message,
         fail_silently=False,
     )
-    logger.info("[send_email_async] sent OK → %s", recipient_list)
-    return {"sent": True, "recipients": recipient_list}
+    logger.info("[send_email_async] enviados=%d", len(recipient_list))
+    return {"sent": True, "recipient_count": len(recipient_list)}
 
 
 # ──────────────────────────────────────────────────────

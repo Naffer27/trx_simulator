@@ -141,7 +141,12 @@ class SecureKYCMediaViewTests(_MediaIsolatedTestCase):
         resp = self.client.get(self._url("document_front"))
         self.assertEqual(resp.status_code, 404)
 
-    def test_staff_with_view_kycprofile_can_access_other_users_kyc(self):
+    def test_profile_view_is_not_permission_to_open_originals(self):
+        signed_login(self.client, self.staff_viewer)
+        self.assertEqual(self.client.get(self._url("document_front")).status_code, 404)
+
+    def test_verified_reader_with_original_permission(self):
+        _grant(self.staff_viewer, "view_kyc_original")
         signed_login(self.client, self.staff_viewer)
         resp = self.client.get(self._url("document_front"))
         self.assertEqual(resp.status_code, 200)

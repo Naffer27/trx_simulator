@@ -149,11 +149,16 @@ def inspect(row, profile, sources, cache=None):
     key = salted_hmac("money.aml.sequence", f"{fingerprint}:{previous}", algorithm="sha256").hexdigest()
     info, _ = aml.details(row)
     cache = {} if cache is None else cache
+    from .privacy_vault import number, VaultUnavailable
+    try:
+        document_id = number(profile)
+    except VaultUnavailable:
+        raise ValueError("No se puede comprobar la identidad protegida.")
     reports = []
     for source in sources:
         if source.pk not in cache:
             cache[source.pk] = aml.decrypt("aml-list:" + source.digest, source.payload)[0]
-        hits = compare(cache[source.pk], profile.legal_name, info["birth"], row.country, profile.document_number)
+        hits = compare(cache[source.pk], profile.legal_name, info["birth"], row.country, document_id)
         reports.append(dict(authority=source.authority, kind=source.kind, version=source.version,
                             digest=source.digest, issued=str(source.issued), expires=str(source.valid_until),
                             matches=hits))

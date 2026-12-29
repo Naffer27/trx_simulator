@@ -19,9 +19,7 @@ updated to link here instead of to `<field>.url`.
 
 Authorization matrix (frozen by the O.5e-1 approval message):
   * KYCProfile.document_front / document_back / selfie
-      -> the owning user (kyc.user), or staff holding
-         view_kycprofile/change_kycprofile (mirrors KYCProfileAdmin's
-         own default has_view_permission).
+      -> owner, or verified reviewer / authorized reader of originals.
   * TreasuryOperationRequest.evidence
       -> staff holding any of the three existing Treasury permissions
          (submit/review/execute — treasury_requests.py), the same set
@@ -113,13 +111,6 @@ def _stream_field_file(field_file):
     return response
 
 
-def _kyc_staff_authorized(user):
-    return user.is_staff and (
-        user.has_perm("simulator.view_kycprofile")
-        or user.has_perm("simulator.change_kycprofile")
-    )
-
-
 @login_required
 def secure_kyc_media_view(request, kyc_id, field):
     if field not in _KYC_FILE_FIELDS:
@@ -127,11 +118,24 @@ def secure_kyc_media_view(request, kyc_id, field):
 
     kyc = get_object_or_404(KYCProfile, pk=kyc_id)
 
-    is_owner = kyc.user_id == request.user.id
-    if not (is_owner or _kyc_staff_authorized(request.user)):
-        raise Http404("File not found.")
-
-    response = _stream_field_file(getattr(kyc, field))
+    from .privacy import can_read, trace
+    from . import privacy_vault as vault
+    if not can_read(request, kyc):
+        trace(request.user, field, "identity", kyc.pk, "denegado")
+        raise Http404
+    asset = getattr(kyc, field)
+    try:
+        if vault.protected(kyc):
+            response = vault.original(kyc, field, _safe_field_file_path(asset))
+        elif asset and asset.name.endswith(vault.SUFFIX):
+            raise Http404
+        else:
+            response = _stream_field_file(asset)
+    except (Http404, OSError, KeyError, ValueError, vault.VaultUnavailable):
+        trace(request.user, field, "identity", kyc.pk, "error")
+        raise Http404
+    trace(request.user, field, "identity", kyc.pk)
+    response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     response["Content-Security-Policy"] = "sandbox"
     response["Referrer-Policy"] = "no-referrer"
@@ -179,7 +183,11 @@ def secure_treasury_evidence_view(request, pk):
                 return redirect("simulator:totp_verify")
             return redirect("simulator:totp_setup")
 
-    return _stream_field_file(treq.evidence)
+    from .privacy import trace
+    response = _stream_field_file(treq.evidence)
+    trace(request.user, "evidencia", "treasury", treq.pk)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _broker_document_authorized(user, doc):
@@ -198,7 +206,11 @@ def secure_broker_document_view(request, doc_id):
     if not _broker_document_authorized(request.user, doc):
         raise Http404("File not found.")
 
-    return _stream_field_file(doc.file)
+    from .privacy import trace
+    response = _stream_field_file(doc.file)
+    trace(request.user, "documento", "treasury", doc.pk)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 # ── Admin widget replacement ─────────────────────────────────────────────

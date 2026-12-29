@@ -117,7 +117,9 @@ class ResidenceAdmin(admin.ModelAdmin):
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
         obj = self._read(request, pk)
+        from .privacy import trace
         _, _, image = read_proof(obj)
+        trace(request.user, "original", "residence", obj.pk)
         return HttpResponse(image, content_type="image/jpeg", headers={
             "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
@@ -131,7 +133,9 @@ class ResidenceAdmin(admin.ModelAdmin):
         obj = self._read(request, int(object_id))
         if request.method == "POST":
             return self.decide(request, obj)
+        from .privacy import trace
         country, address, _ = read_proof(obj)
+        trace(request.user, "ficha", "residence", obj.pk)
         status = self.get_queryset(request).get(pk=obj.pk)
         code = status.validity_code
         if code == "legacy":

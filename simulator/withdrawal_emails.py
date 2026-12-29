@@ -187,6 +187,6 @@ def send_withdrawal_otp_email(challenge, code: str) -> None:
         recipient_list=[challenge.user.email],
     )
     logger.info(
-        "[withdrawal_email] queued OTP email challenge=%d purpose=%s to=%s",
-        challenge.id, challenge.purpose, challenge.user.email,
+        "[withdrawal_email] queued OTP email challenge=%d purpose=%s",
+        challenge.id, challenge.purpose,
     )

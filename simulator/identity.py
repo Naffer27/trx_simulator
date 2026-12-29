@@ -61,6 +61,8 @@ def validate_upload(upload, selfie=False):
 
 
 def snapshot(profile, required):
+    from .privacy_vault import submitted
+    submitted(profile)
     KYCReview.objects.create(profile_id=profile.pk, submitted_at=profile.submitted_at,
                              document_type=profile.document_type, required=required)
 
@@ -150,6 +152,12 @@ def decide(request, forms_by_id):
         data = form.cleaned_data
         approved = data["outcome"] == "approved"
         if approved:
+            from .privacy_vault import number, VaultUnavailable
+            try:
+                if "document_number" in record.required and not number(profile).strip():
+                    raise ValidationError("Falta el número de documento.")
+            except VaultUnavailable:
+                raise ValidationError("No se pudo validar el documento protegido.")
             required = ["legal_name", "country", "document_front", *record.required]
             if (profile.document_type not in dict(KYCProfile.DOCUMENT_TYPE_CHOICES)
                     or any(not str(getattr(profile, k) or "").strip() for k in required)):

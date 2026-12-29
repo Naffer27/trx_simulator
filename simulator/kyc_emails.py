@@ -35,7 +35,7 @@ def send_kyc_approved_email(kyc_profile) -> None:
         message=body,
         recipient_list=[kyc_profile.user.email],
     )
-    logger.info("[kyc_email] queued approved to=%s", kyc_profile.user.email)
+    logger.info("[kyc_email] queued approved")
 
 
 def send_kyc_rejected_email(kyc_profile) -> None:
@@ -65,4 +65,4 @@ def send_kyc_rejected_email(kyc_profile) -> None:
         message=body,
         recipient_list=[kyc_profile.user.email],
     )
-    logger.info("[kyc_email] queued rejected to=%s", kyc_profile.user.email)
+    logger.info("[kyc_email] queued rejected")

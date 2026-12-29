@@ -4139,7 +4139,10 @@ from .retention_admin import AuditReadMixin
 class AuditLogAdmin(AuditReadMixin, admin.ModelAdmin):
     def get_urls(self):
         from .retention_admin import center
+        from . import privacy_admin
         return [
+            path("proteccion/", self.admin_site.admin_view(privacy_admin.center), name="simulator_privacy_center"),
+            path("proteccion/numero/", self.admin_site.admin_view(privacy_admin.reveal), name="simulator_privacy_reveal"),
             path("centro/", self.admin_site.admin_view(center), name="simulator_audit_center"),
         ] + super().get_urls()
 
@@ -6802,6 +6805,11 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                 if key in sim_models:
                     section_models.append(sim_models[key])
                     placed.add(key)
+            if section_label == "compliance" and request.user.has_perm("simulator.view_privacy_center"):
+                section_models.insert(0, {
+                    "name": "Centro de Protección de Datos", "object_name": "PrivacyCenter",
+                    "admin_url": reverse("admin:simulator_privacy_center"), "add_url": None, "view_only": True,
+                })
             if section_label == "compliance" and "auditlog" in sim_models and "brokerauditevent" in sim_models:
                 section_models.insert(0, {
                     "name": "Centro de Auditoría", "object_name": "AuditCenter",

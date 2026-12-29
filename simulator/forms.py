@@ -464,6 +464,7 @@ class KYCProfileForm(forms.ModelForm):
         self.fields["document_back"].required   = False
         self.fields["selfie"].required          = False
         from .identity import requirements
+        self.initial["document_number"] = ""
         self.rules = requirements()
         self.requested = self.rules.get(self["document_type"].value(), [])
         for key in self.requested:
@@ -473,6 +474,15 @@ class KYCProfileForm(forms.ModelForm):
             self.initial[key] = None
 
     def clean(self):
+        from .privacy_vault import required, ring, VaultUnavailable
+        try:
+            self._vault = ring() if required() else None
+            if self._vault and self.instance.pk:
+                from .privacy_vault import number
+                number(self.instance)
+        except VaultUnavailable:
+            self.add_error("document_front", "El almacenamiento protegido no está disponible. Intenta más tarde.")
+            return super().clean()
         from .identity import validate_upload
         data = super().clean()
         for key in ("document_front", "document_back", "selfie"):
@@ -485,6 +495,17 @@ class KYCProfileForm(forms.ModelForm):
             elif key not in self.errors:
                 data[key] = False
         return data
+
+    def save(self, commit=True):
+        from django.db import transaction
+        from .privacy_vault import prepare, required
+        if not required():
+            return super().save(commit=commit)
+        if commit or not transaction.get_connection().in_atomic_block:
+            raise RuntimeError("El envío protegido requiere una revisión en la misma transacción.")
+        profile = super().save(commit=False)
+        prepare(profile, self._vault)
+        return profile
 
 
 # ─────────────────────────────────────────────

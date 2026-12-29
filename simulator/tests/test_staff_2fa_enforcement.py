@@ -1,26 +1,5 @@
-# simulator/tests/test_staff_2fa_enforcement.py
-"""
-Bloque J.3 — Staff 2FA Enforcement.
-
-Covers:
-  ops_panel_view (HTML — @staff_require_2fa decorator):
-    1. Anonymous → redirect to login.
-    2. Non-staff → redirect to login.
-    3. Staff + TOTP_STAFF_REQUIRED=True + confirmed device + session not verified → redirect to totp_verify.
-    4. Staff + TOTP_STAFF_REQUIRED=True + confirmed device + session verified → 200.
-    5. Staff + TOTP_STAFF_REQUIRED=True + no device → 200 (no device = nothing to enforce).
-    6. Staff + TOTP_STAFF_REQUIRED=False → 200 regardless of session.
-
-  JSON API views (metrics, broker_monitoring, snapshots, health_detail — inline 2FA check):
-    7. Anonymous → JSON 403 {"error": "forbidden"} (existing contract preserved).
-    8. Non-staff → JSON 403 {"error": "forbidden"} (existing contract preserved).
-    9. Staff + TOTP_STAFF_REQUIRED=True + confirmed device + session not verified → JSON 403 {"error": "2fa_required"}.
-   10. Staff + TOTP_STAFF_REQUIRED=True + confirmed device + session verified → 200.
-   11. Staff + TOTP_STAFF_REQUIRED=True + no device → 200 (pass-through, no device to check).
-   12. Staff + TOTP_STAFF_REQUIRED=False → 200 (feature disabled, no block).
-"""
+"""Strict Ops permissions and second factor, independent of legacy TOTP flag."""
 import pyotp
-
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -55,6 +34,7 @@ def _set_2fa_verified(client):
 
 # ── ops_panel_view — HTML view with @staff_require_2fa ────────────────────────
 
+@override_settings(STAFF_ACCESS_ENFORCED=True)
 class OpsPanel2FATests(TestCase):
     def test_anonymous_redirects_to_login(self):
         resp = self.client.get(OPS_URL)
@@ -70,7 +50,9 @@ class OpsPanel2FATests(TestCase):
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_staff_with_device_and_no_session_redirects_to_verify(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         _make_totp_device(staff, confirmed=True)
         self.client.force_login(staff)
         resp = self.client.get(OPS_URL)
@@ -79,7 +61,9 @@ class OpsPanel2FATests(TestCase):
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_staff_with_device_and_session_verified_gets_200(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         _make_totp_device(staff, confirmed=True)
         self.client.force_login(staff)
         _set_2fa_verified(self.client)
@@ -87,23 +71,30 @@ class OpsPanel2FATests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
-    def test_staff_without_device_gets_200_when_totp_required(self):
+    def test_missing_device_requires_setup(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         self.client.force_login(staff)
         resp = self.client.get(OPS_URL)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(reverse("simulator:totp_setup"), resp["Location"])
 
     @override_settings(TOTP_STAFF_REQUIRED=False)
-    def test_totp_required_false_does_not_block_staff(self):
+    def test_legacy_setting_does_not_skip_second_factor(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         _make_totp_device(staff, confirmed=True)
         self.client.force_login(staff)
         resp = self.client.get(OPS_URL)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(TOTP_VERIFY_URL, resp["Location"])
 
 
 # ── JSON API views — inline 2FA enforcement ───────────────────────────────────
 
+@override_settings(STAFF_ACCESS_ENFORCED=True)
 class JsonApi2FATests(TestCase):
     """
     Tests run against each JSON staff API. setUp populates self.url_list with
@@ -130,7 +121,9 @@ class JsonApi2FATests(TestCase):
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_staff_with_device_and_no_session_returns_2fa_required(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         _make_totp_device(staff, confirmed=True)
         self.client.force_login(staff)
         for url in _JSON_API_URLS:
@@ -142,7 +135,9 @@ class JsonApi2FATests(TestCase):
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_staff_with_device_and_session_verified_passes(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         _make_totp_device(staff, confirmed=True)
         self.client.force_login(staff)
         _set_2fa_verified(self.client)
@@ -152,20 +147,26 @@ class JsonApi2FATests(TestCase):
                 self.assertIn(resp.status_code, (200, 503), url)
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
-    def test_staff_without_device_not_blocked_when_totp_required(self):
+    def test_missing_device_requires_setup(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         self.client.force_login(staff)
         for url in _JSON_API_URLS:
             with self.subTest(url=url):
                 resp = self.client.get(url)
-                self.assertIn(resp.status_code, (200, 503), url)
+                self.assertEqual(resp.status_code, 403, url)
+                self.assertEqual(resp.json()["error"], "2fa_required")
 
     @override_settings(TOTP_STAFF_REQUIRED=False)
-    def test_totp_required_false_does_not_block_staff(self):
+    def test_legacy_setting_does_not_skip_second_factor(self):
+        from .test_staff_access import perm, policy
         staff = make_user(is_staff=True)
+        staff.user_permissions.add(perm(policy.OPS))
         _make_totp_device(staff, confirmed=True)
         self.client.force_login(staff)
         for url in _JSON_API_URLS:
             with self.subTest(url=url):
                 resp = self.client.get(url)
-                self.assertIn(resp.status_code, (200, 503), url)
+                self.assertEqual(resp.status_code, 403, url)
+                self.assertEqual(resp.json()["error"], "2fa_required")

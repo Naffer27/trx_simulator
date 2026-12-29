@@ -137,6 +137,8 @@ class Restricted(admin.ModelAdmin):
             if not self.has_change_permission(request, obj):
                 raise PermissionDenied
             return self.decide(request, obj)
+        from .privacy import trace
+        trace(request.user, "declaración" if self.model is Review else "alerta", "aml", obj.pk)
         entries = [(row, aml.decrypt(f"event:{self.model._meta.model_name}:{obj.pk}:{row.author_id}",
                                       row.record)[0]) for row in obj.entries.order_by("-id")[:40]]
         ctx = {**self.admin_site.each_context(request), "title": str(obj), "obj": obj,
@@ -330,6 +332,8 @@ class ReviewAdmin(Restricted):
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
         _, image = aml.details(self.read(request, pk))
+        from .privacy import trace
+        trace(request.user, "original", "aml", pk, "ok" if image else "error")
         if not image:
             raise Http404
         return HttpResponse(image, content_type="image/jpeg", headers={

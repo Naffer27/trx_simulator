@@ -19,3 +19,18 @@ def audit_health(context):
             return health()
     except DatabaseError:
         return {"unavailable": True}
+
+
+@register.simple_tag(takes_context=True)
+def privacy_summary(context):
+    from simulator.privacy import allowed as permitted, summary
+    request = context.get("request")
+    if not getattr(request, "user", None):
+        return
+    if request.path not in (reverse("simulator:ops_panel"), reverse("simulator:crm_metrics")):
+        return
+    try:
+        if permitted(request):
+            return summary()
+    except DatabaseError:
+        return {"unavailable": True}

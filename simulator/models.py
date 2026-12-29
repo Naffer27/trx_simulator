@@ -5560,3 +5560,5 @@ class PartnerPolicyVersion(models.Model):
 from .retention_models import (  # noqa: E402, F401
     AuditActivity, AuditBatch, AuditHold, AuditPolicy, AuditRetry, AuditRun, AuditSnapshot,
 )
+
+from .privacy_models import PrivacyRule, PrivacyCase, PrivacyAccess, PrivacyVersion  # noqa: E402,F401

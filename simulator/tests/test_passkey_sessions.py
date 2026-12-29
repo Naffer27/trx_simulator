@@ -177,9 +177,10 @@ class PasskeySessionTests(TestCase):
         from django.test import RequestFactory
         self.client.force_login(self.user)
         response=self.client.get('/profile/')
-        self.assertContains(response,'session_lock.js')
+        from django.templatetags.static import static
+        self.assertContains(response,static("simulator/session_lock.js"))
         self.assertContains(response,'/profile/passkeys/')
         request=RequestFactory().get('/admin/')
         request.user=self.user;request.session=self.client.session
         html=render_to_string('admin/base_site.html',{},request=request)
-        self.assertIn('session_lock.js',html)
+        self.assertIn(static('simulator/session_lock.js'),html)

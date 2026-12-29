@@ -1,0 +1,7 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consulta protegida</title>
+<body style="font:1rem system-ui;padding:6vw"><main><h1>Expediente {{ pk }}</h1>
+<p>Número de documento</p><strong style="font-size:1.5rem;overflow-wrap:anywhere">{{ number|default:"Sin número declarado" }}</strong>
+<p>Consulta registrada. Cierra esta pestaña al terminar.</p></main>
+<script>const clear=()=>{document.querySelector("strong").textContent="Consulta finalizada"};window.addEventListener("pagehide",clear);setTimeout(clear,60000)</script>
+</body></html>

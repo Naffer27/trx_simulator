@@ -48,6 +48,6 @@ def send_deposit_confirmed_email(deposit) -> None:
         recipient_list=[deposit.user.email],
     )
     logger.info(
-        "[deposit_email] queued confirmed deposit_id=%d to=%s",
-        deposit.id, deposit.user.email,
+        "[deposit_email] queued confirmed deposit_id=%d",
+        deposit.id,
     )

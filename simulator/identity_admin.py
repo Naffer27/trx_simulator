@@ -104,6 +104,17 @@ class KYCProfileAdmin(admin.ModelAdmin):
             history = list(KYCReview.objects.filter(profile_id=profile.pk).order_by("-submitted_at"))
             docs = [(key, label) for key, label in (("document_front", "Frente"),
                     ("document_back", "Reverso"), ("selfie", "Selfie")) if getattr(profile, key)]
+            from .privacy import can_read, trace
+            from .privacy_vault import masked
+            profile.privacy_number = masked(profile)
+            from .privacy_models import PrivacyVersion
+            profile.privacy_versions = list(PrivacyVersion.objects.filter(profile_id=profile.pk)
+                                            .order_by("-pk").values("pk","submitted","originals","encrypted_files"))
+            profile.can_reveal = can_read(request, profile, reveal=True)
+            profile.can_open = can_read(request, profile)
+            if not profile.can_open:
+                docs = []
+            trace(request.user, "ficha", "identity", profile.pk)
             required = next((entry.required for entry in history if entry.submitted_at == profile.submitted_at), [])
             labels = {"document_number": "número", "document_back": "reverso", "selfie": "selfie"}
             cards.append((profile, form, docs, history, [labels[k] for k in required]))

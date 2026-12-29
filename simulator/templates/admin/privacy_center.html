@@ -1,0 +1,64 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#content,.pd,.pd *{min-width:0;box-sizing:border-box}
+.pd{max-width:1240px;overflow-wrap:anywhere;line-height:1.55}
+.pd .tiles,.pd .rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,198px),1fr));gap:12px}
+.pd .rows{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.pd article,.pd details,.pd .request{border:1px solid var(--hairline-color);border-radius:12px;padding:16px;background:var(--body-bg);margin-bottom:8px}
+.pd h2{margin:25px 0 12px;font-size:18px}.pd h3{margin:0 0 6px;font-size:15px}.pd b{font-size:25px;display:block;font-variant-numeric:tabular-nums}
+.pd .banner{background:#132d3a;color:#fff;border-radius:14px;padding:20px;margin-bottom:16px}.pd .banner strong{color:#ffdc61}
+.pd summary{cursor:pointer;font-weight:600}.pd form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:8px}
+.pd input,.pd select,.pd button{width:100%;max-width:100%;height:auto;padding:9px;border-radius:6px}
+.pd label{flex:1 1 125px}.pd button{flex:1 1 120px;background:#24536b;color:white;cursor:pointer;border:0;font-weight:600}
+.pd button.secondary{color:var(--body-fg);border:1px solid var(--hairline-color);background:var(--darkened-bg)}
+.pd small{font-size:13px;color:var(--body-quiet-color)}.pd .line{border-top:1px solid var(--hairline-color);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.pd .line span{flex:1 1 135px}.pd .line form{flex:1 1 250px;margin:0}.pd time{font-variant-numeric:tabular-nums}
+</style>{% endblock %}
+{% block content %}
+<div class="pd">
+<div class="banner"><strong>Money Broker · Supervisión interna</strong><br>
+Las reservas se aplican al ensayo de conservación. Las firmas documentan decisiones. Ninguna acción de este centro borra, anonimiza o modifica datos de clientes.</div>
+<div class="tiles">
+<article>Plazos aprobados<b>{{ stats.rules }} / 7</b>Por categoría</article>
+<article>Solicitudes pendientes<b>{{ stats.pending }}</b>Esperan otra firma</article>
+<article>Reservas activas<b>{{ stats.holds }}</b>Protegen la revisión</article>
+<article>Versiones KYC<b>{{ versions }}</b>{{ encrypted }} con originales cifrados</article>
+<article>Errores de acceso<b>{{ stats.failures }}</b>Últimas 24 horas</article>
+</div>
+<h2>Inventario y conservación</h2>
+<p>Recuentos globales. Cada plazo se expresa en días y requiere dos personas. La vigencia del documento se controla aparte.</p>
+<div class="rows">{% for kind,name,purpose,team,total,rule in rows %}
+<article><small>{{ team }} · {{ purpose }}</small><h3>{{ name }}</h3>
+<b>{{ total }}</b>{% if kind == 'backup' %}Controles de respaldo{% else %}Registros{% endif %} · {% if rule.days %}{{ rule.days }} días · {{ rule.reference }}{% else %}Sin plazo aprobado{% endif %}
+{% if rule.proposal %}<p>Propuesta de {{ rule.proposal }} días · {{ rule.proposal_ref }} · Responsable #{{ rule.proposed_by }}</p>
+{% if approve and rule.proposed_by != request.user.pk %}
+<form method="post">{% csrf_token %}<input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="version" value="{{ rule.version }}">
+<button name="op" value="accept">Aprobar plazo</button><button name="op" value="decline" class="secondary">Rechazar</button></form>{% endif %}
+{% elif manage %}<details style="padding:8px;margin-top:12px"><summary>Proponer plazo</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="kind" value="{{ kind }}">
+<label>Días<input name="days" type="number" required min="1" max="36500"></label><label>Referencia<input required name="reference" placeholder="PD-123"></label>
+<button name="op" value="propose">Proponer</button></form></details>{% endif %}</article>{% endfor %}</div>
+<h2>Sesiones y recuperación</h2>
+<div class="rows"><article><h3>Caducidad · Solo diagnóstico</h3>
+Sesiones vencidas · {{ expired.sessions }}<br>Registros de actividad vencidos · {{ expired.leases }}<br>Desafíos de acceso vencidos · {{ expired.challenges }}</article>
+<article><h3>Marcas de respaldo</h3>{% for name,status in backups %}{{ name }} · {{ status }}<br>{% endfor %}<small>La marca indica actividad. La recuperación requiere un ensayo aparte.</small></article></div>
+<h2>Solicitudes y reservas</h2>
+{% if manage %}<form class="request" method="post">{% csrf_token %}
+<label>Categoría<select name="kind">{% for key,label in kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+<label>ID del registro<input type="number" name="subject" required min="1"></label>
+<label>Solicitud<select name="action">{% for key,label in actions %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+<label>Referencia interna<input name="reference" required placeholder="PD-123"></label>
+<button name="op" value="open">Registrar</button></form>
+<p>Usa solo referencias internas. Reservar tiene efecto inmediato. Levantar una reserva exige segunda firma. La simulación se limita a identidad y domicilio rechazados con plazo cumplido.</p>{% endif %}
+{% for case in cases %}<div class="line"><span><strong>{{ case.reference }}</strong> · {{ case.get_action_display }}</span>
+<span>{{ case.get_kind_display }} #{{ case.subject }} · Autor #{{ case.proposer }}</span>
+{% if case.state == "held" %}Reserva activa{% elif approve and case.proposer != request.user.pk %}
+<form method="post">{% csrf_token %}<input type="hidden" name="case" value="{{ case.pk }}"><input type="hidden" name="kind" value="{{ case.kind }}">
+<button name="op" value="sign">Segunda firma</button><button name="op" value="reject" class="secondary">Rechazar</button></form>{% else %}En revisión{% endif %}</div>
+{% empty %}<p>Sin solicitudes pendientes ni reservas activas.</p>{% endfor %}
+<details><summary>Últimas decisiones</summary>{% for item in recent %}<div class="line">{{ item.reference }} · {{ item.get_action_display }} · {% if item.state == "released" %}Reserva levantada{% elif item.state == "simulated" %}Simulada{% elif item.state == "rejected" %}Rechazada{% else %}Revisada{% endif %} · {{ item.decided|default:item.opened }}</div>{% empty %}Sin decisiones.{% endfor %}</details>
+<h2>Últimos 20 eventos</h2>
+{% if export %}<form method="post" style="max-width:300px">{% csrf_token %}<button name="op" value="export">Descargar totales históricos · CSV</button></form>{% endif %}
+{% for event in logs %}<div class="line"><span><time>{{ event.at|date:"d/m/Y H:i:s T" }}</time></span><span>Actor #{{ event.actor }}</span><span>{{ event.get_kind_display }}{% if event.subject %} · #{{ event.subject }}{% endif %}</span><span>{{ event.action }} · {{ event.outcome }}</span></div>{% endfor %}
+</div>{% endblock %}

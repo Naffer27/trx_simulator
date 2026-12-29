@@ -9,6 +9,7 @@
 #identity-review .actions{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 </style>{% endblock %}
 {% block content %}
+<form method="post" id="privacy-number" action="{% url 'admin:simulator_privacy_reveal' %}" target="_blank" rel="noopener noreferrer">{% csrf_token %}</form>
 <form id="identity-review" method="post" autocomplete="off">
 {% csrf_token %}
 <a href="{% url 'admin:simulator_kycprofile_changelist' %}">← Expedientes de identidad</a>
@@ -22,9 +23,12 @@
 <div class="body">
 {% if action %}<input type="hidden" name="_selected_action" value="{{ profile.pk }}">{% endif %}
 <strong>{{ profile.legal_name|default:"Sin nombre" }}</strong> · {{ profile.country }} · {{ profile.user.username }}
-<p>{{ profile.get_document_type_display }} · {{ profile.document_number|default:"Sin número declarado" }} · {{ profile.submitted_at|default:"Sin envío" }}</p>
+<p>{{ profile.get_document_type_display }} · {{ profile.privacy_number }} {% if profile.can_reveal %}<button type="submit" form="privacy-number" name="profile" value="{{ profile.pk }}">Ver número ↗</button>{% endif %} · {{ profile.submitted_at|default:"Sin envío" }}</p>
+{% if profile.privacy_versions %}<details><summary>Versiones conservadas · {{ profile.privacy_versions|length }}</summary>
+{% for ver in profile.privacy_versions %}<p>#{{ ver.pk }} · {{ ver.submitted|default:"Fecha no disponible" }} · {{ ver.originals }} archivos · {% if ver.encrypted_files %}Cifrados{% else %}Formato anterior{% endif %}</p>{% endfor %}
+</details>{% endif %}
 <p>Obligatorio al enviar · Frente{% if required %}, {{ required|join:", " }}{% endif %}</p>
-<div class="docs">{% for key,label in docs %}<a href="{% url 'simulator:secure_kyc_media' profile.pk key %}" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a>{% empty %}Sin archivos{% endfor %}</div>
+<div class="docs">{% for key,label in docs %}<a href="{% url 'simulator:secure_kyc_media' profile.pk key %}" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a>{% empty %}{% if profile.can_open %}Sin archivos{% else %}Originales restringidos{% endif %}{% endfor %}</div>
 {% if profile.reviewed_at %}<p>{{ profile.reviewed_at }} · {{ profile.reviewed_by }} · {{ profile.rejection_reason }}</p>{% endif %}
 {% if form %}
 {{ form.non_field_errors }}{{ form.ticket }}{{ form.ticket.errors }}
