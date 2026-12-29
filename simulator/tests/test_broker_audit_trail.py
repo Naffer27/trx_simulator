@@ -637,7 +637,11 @@ class AdminForceCloseActorTests(TestCase):
         super().setUp()
         self.staff = make_user(username="audit01_staff", is_staff=True, is_superuser=True)
         self.client = Client()
+        from .test_staff_2fa_enforcement import _make_totp_device
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        from .test_staff_2fa_enforcement import _set_2fa_verified
+        _set_2fa_verified(self.client)
 
     def test_force_close_preserves_the_real_staff_actor(self):
         account = make_account(account_type="STANDARD", balance=Decimal("100000"))
@@ -766,7 +770,11 @@ class AppendOnlyProtectionTests(TestCase):
     def test_admin_view_rejects_add_via_permission_check(self):
         staff = make_user(username="audit01_ro_staff", is_staff=True, is_superuser=True)
         client = Client()
+        from .test_staff_2fa_enforcement import _make_totp_device
+        _make_totp_device(staff)
         client.force_login(staff)
+        from .test_staff_2fa_enforcement import _set_2fa_verified
+        _set_2fa_verified(client)
         url = reverse("admin:simulator_brokerauditevent_add")
         resp = client.get(url)
         self.assertEqual(resp.status_code, 403)
@@ -774,7 +782,11 @@ class AppendOnlyProtectionTests(TestCase):
     def test_admin_changelist_has_no_delete_selected_option(self):
         staff = make_user(username="audit01_ro_staff2", is_staff=True, is_superuser=True)
         client = Client()
+        from .test_staff_2fa_enforcement import _make_totp_device
+        _make_totp_device(staff)
         client.force_login(staff)
+        from .test_staff_2fa_enforcement import _set_2fa_verified
+        _set_2fa_verified(client)
         record_system_event(event_type="test.visible_in_admin", description="x")
         url = reverse("admin:simulator_brokerauditevent_changelist")
         resp = client.get(url)

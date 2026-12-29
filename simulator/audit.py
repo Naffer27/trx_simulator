@@ -185,7 +185,6 @@ def log_audit(
         detail:     JSON-serialisable dict with before/after state, IDs, amounts
     """
     try:
-        from django.db import transaction
 
         from .models import AuditLog
 
@@ -214,18 +213,18 @@ def log_audit(
         # savepoint here means only THIS insert is ever discarded — the
         # caller's own transaction, and everything already written to it,
         # is completely unaffected by any failure in this function.
-        with transaction.atomic():
-            AuditLog.objects.create(
-                event_type=event_type,
-                action=action,
-                user=user_obj,
-                account=account,
-                ip=ip,
-                endpoint=endpoint,
-                method=method,
-                request_id=request_id,
-                detail=detail or {},
-            )
+        from .retention import persist
+        persist(AuditLog,
+            event_type=event_type,
+            action=action,
+            user=user_obj,
+            account=account,
+            ip=ip,
+            endpoint=endpoint,
+            method=method,
+            request_id=request_id,
+            detail=detail or {},
+        )
         _log.info(
             "[audit] event=%s action=%r user=%s account=%s",
             event_type, action,

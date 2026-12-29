@@ -139,9 +139,12 @@ def _financial_counts():
 
 
 def _staff_client():
-    staff = make_user(username=f"o4e5_staff_{BrokerAuditEvent.objects.count()}", is_staff=True)
     client = Client()
+    from .test_staff_access import employee, policy
+    staff = employee(policy.OPS)
     client.force_login(staff)
+    from .test_staff_2fa_enforcement import _set_2fa_verified
+    _set_2fa_verified(client)
     return client
 
 

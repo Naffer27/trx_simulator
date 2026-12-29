@@ -2295,6 +2295,16 @@ class TermsAcceptance(models.Model):
         )
 
 
+class AuditLogManager(models.Manager):
+    def create(self, *, _audit_insert=False, **fields):
+        if _audit_insert:
+            return super().create(**fields)
+        # Direct writers get the same isolated insert as log_audit. Exceptions
+        # still propagate so atomic business operations retain their semantics.
+        from .retention import persist
+        return persist(self.model, **fields)
+
+
 class AuditLog(models.Model):
     """
     Append-only operational audit log.
@@ -2306,6 +2316,8 @@ class AuditLog(models.Model):
     - NEVER call from model save() — only from views/tasks
     - All FK fields are nullable so log survives user/account deletion
     """
+    objects = AuditLogManager()
+
     # Event classification
     event_type  = models.CharField(max_length=80, db_index=True)   # e.g. "deposit.credited"
     # BBOOK-PGFIX02 — was CharField(max_length=120). Real callers build this
@@ -5544,3 +5556,7 @@ class PartnerPolicyVersion(models.Model):
 
     class Meta:
         default_permissions = ()
+
+from .retention_models import (  # noqa: E402, F401
+    AuditActivity, AuditBatch, AuditHold, AuditPolicy, AuditRetry, AuditRun, AuditSnapshot,
+)

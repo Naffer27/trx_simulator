@@ -4132,8 +4132,17 @@ class TreasuryOperationRequestAdmin(admin.ModelAdmin):
 # Audit Log — read-only
 # ─────────────────────────────────────────────
 
+from .retention_admin import AuditReadMixin
+
+
 @admin.register(AuditLog)
-class AuditLogAdmin(admin.ModelAdmin):
+class AuditLogAdmin(AuditReadMixin, admin.ModelAdmin):
+    def get_urls(self):
+        from .retention_admin import center
+        return [
+            path("centro/", self.admin_site.admin_view(center), name="simulator_audit_center"),
+        ] + super().get_urls()
+
     list_display  = ("created_at", "event_type", "action", "user", "account", "ip", "request_id")
     list_filter   = ("event_type",)
     search_fields = ("event_type", "action", "ip", "request_id", "user__username")
@@ -4150,11 +4159,11 @@ class AuditLogAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser  # superuser can purge stale rows if needed
+        return False
 
 
 @admin.register(BrokerAuditEvent)
-class BrokerAuditEventAdmin(admin.ModelAdmin):
+class BrokerAuditEventAdmin(AuditReadMixin, admin.ModelAdmin):
     """
     AUDIT-01 (post-review correction) — real append-only protection.
     BrokerAuditEvent rows are written exclusively by
@@ -6793,6 +6802,11 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                 if key in sim_models:
                     section_models.append(sim_models[key])
                     placed.add(key)
+            if section_label == "compliance" and "auditlog" in sim_models and "brokerauditevent" in sim_models:
+                section_models.insert(0, {
+                    "name": "Centro de Auditoría", "object_name": "AuditCenter",
+                    "admin_url": reverse("admin:simulator_audit_center"), "add_url": None, "view_only": True,
+                })
             if section_models:
                 custom.append({
                     "name": section_name,

@@ -1,0 +1,120 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#content{max-width:1500px;margin:auto;min-width:0;padding:clamp(12px,2.3vw,32px)}
+#content h1{font-weight:600;color:var(--body-fg);letter-spacing:-.5px}
+#evidence{--rule:var(--hairline-color,#ddd);--surface:var(--darkened-bg,#f8f8f8);color:var(--body-fg);line-height:1.5;font-size:14px;min-width:0;overflow-wrap:anywhere}
+#evidence *{box-sizing:border-box}
+#evidence h2,#evidence h3{margin:0 0 .6rem;font-weight:600;color:inherit;background:none;padding:0;text-transform:none;letter-spacing:0}
+#evidence h2{font-size:18px}#evidence h3{font-size:15px}
+#evidence .cards,#evidence .pair,#evidence .filters{display:grid;gap:.85rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+#evidence .pair{grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr))}
+#evidence section,#evidence details,#evidence .card{border:1px solid var(--rule);border-radius:12px;min-width:0;padding:clamp(12px,1.4vw,22px);margin:1rem 0}
+#evidence .card{margin:0;background:var(--surface)}
+#evidence .card strong{display:block;font-size:22px;line-height:1.25;margin:.35rem 0;font-variant-numeric:tabular-nums}
+#evidence summary{cursor:pointer;font-weight:600;font-size:16px}
+#evidence details[open]>summary{margin-bottom:1rem}
+#evidence .notice{border-left:4px solid #c58a06;background:var(--surface);padding:.8rem 1rem;margin:1rem 0}
+#evidence label{display:block;color:inherit;font-weight:500;font-size:13px;min-width:0}
+#evidence input:not([type=hidden]),#evidence select{display:block;margin:.25rem 0 .35rem;width:100%;height:38px;border:1px solid var(--border-color);border-radius:6px;padding:0 8px;max-width:100%;background:var(--body-bg);color:inherit}
+#evidence button,#evidence .go{cursor:pointer;font:inherit;border:1px solid var(--border-color);border-radius:7px;padding:.48rem .88rem;background:var(--surface);color:var(--link-fg)}
+#evidence .primary{background:#205d74;color:white;border-color:#205d74}
+#evidence button:hover,#evidence .go:hover{box-shadow:0 0 0 2px var(--link-fg)}
+#evidence .tools{display:flex;gap:.65rem;align-items:center;flex-wrap:wrap;margin-top:.8rem}
+#evidence table{border-collapse:collapse;width:100%;margin-top:.9rem}
+#evidence td,#evidence th{text-align:left;padding:.78rem .6rem;vertical-align:top;white-space:normal;overflow-wrap:anywhere;max-width:240px}
+#evidence th{background:var(--surface);font-size:12px}
+#evidence .badge{font-size:11px;border:1px solid var(--border-color);border-radius:10px;padding:2px 7px;white-space:nowrap}
+#evidence small{display:block;font-size:12px;color:var(--body-quiet-color);margin-top:.2rem}
+#evidence .empty{text-align:center;padding:1.8rem .6rem}
+#evidence .ref{font-family:var(--font-family-monospace,monospace);font-size:12px}
+#evidence form{margin:0}
+@media(max-width:780px){
+ #evidence table,#evidence tbody,#evidence tr,#evidence td{display:block;width:100%;max-width:none}
+ #evidence thead{display:none}#evidence tr{border-top:1px solid var(--rule);padding:.65rem 0}
+ #evidence td{padding:.22rem 0;border:none}#evidence td[data-h]::before{content:attr(data-h) "  ";font-weight:bold;color:var(--body-quiet-color)}
+ #evidence .cards{grid-template-columns:repeat(2,minmax(0,1fr))}#evidence .card strong{font-size:17px}
+}
+</style>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> › <a href="{% url 'admin:simulator_auditlog_changelist' %}">Acciones de usuario</a> › Centro de Auditoría</div>{% endblock %}
+{% block content %}
+<div id="evidence">
+<div class="cards">
+ <div class="card">Último ciclo · UTC<strong>{{ health.last.finished|date:"d/m H:i"|default:"Sin ciclo" }}</strong>{% if health.last.error %}Revisar error{% elif health.late %}Sin confirmación reciente{% else %}Completado{% endif %}</div>
+ <div class="card">Plazos aprobados<strong>{{ health.active }} / 2</strong>Registros con archivo activo</div>
+ <div class="card">Por recuperar<strong>{{ health.pending }}</strong>{{ health.failed }} en revisión manual</div>
+ <div class="card">En conservación especial<strong>{{ health.holds }}</strong>Evidencias protegidas</div>
+</div>
+{% if health.integrity or health.last.error or health.failed or health.late %}<div role="status" class="notice">{% if health.integrity %}Fallo de integridad en las últimas 24 horas. {% endif %}Revise el último ciclo y la cola de evidencias. El sistema no reenvía pagos ni órdenes.</div>{% endif %}
+<section>
+<h2>Historial de operaciones</h2>
+<p>Los filtros usan la hora UTC. Cada evento aparece una vez en el historial completo. Elija Archivo verificado para consultar las copias.</p>
+<form method="get">
+<div class="filters">
+ <label>Registro{{ form.source }}</label><label>Ámbito{{ form.scope }}</label>
+ <label>Ubicación{{ form.section }}</label><label>Desde{{ form.start }}</label><label>Hasta{{ form.end }}</label>
+ <label>Tipo de evento{{ form.event }}</label><label>Referencia{{ form.ref }}</label>
+</div>
+<small>Referencias admitidas · retiro:45 · deposito:12 · cuenta:7 · operacion:84 · cliente:8 · user:21 · broker:15 · ID de petición o correlación</small>
+<div class="tools"><button class="primary">Buscar</button><a class="go" href="{% url 'admin:simulator_audit_center' %}">Limpiar</a>
+<a href="{% url 'admin:simulator_auditlog_changelist' %}">Acciones de usuario ↗</a>
+<a href="{% url 'admin:simulator_brokerauditevent_changelist' %}">Eventos del bróker ↗</a></div>
+</form>
+<table><thead><tr><th>Fecha UTC</th><th>Registro</th><th>Ámbito</th><th>Evento</th><th>Responsable</th><th>Referencias vinculadas</th></tr></thead>
+<tbody>{% for r in rows %}<tr>
+ <td>{{ r.date|date:"d/m/Y H:i:s" }}</td>
+ <td>{% if r.stored %}Archivo · {{ r.source }}:{{ r.key }}<small>Lote {{ r.batch }}</small>
+ {% elif r.source == 'user' %}<a href="{% url 'admin:simulator_auditlog_change' r.key %}">Usuario #{{ r.key }}</a>
+ {% else %}<a href="{% url 'admin:simulator_brokerauditevent_change' r.key %}">Bróker #{{ r.key }}</a>{% endif %}</td>
+ <td><span class="badge">{{ r.label }}</span></td><td class="ref">{{ r.event }}</td>
+ <td data-h="Actor">{{ r.actor_type }} {% if r.actor %}#{{ r.actor }}{% elif not r.actor_type %}Sin identificar{% endif %}</td>
+ <td>{% for ref in r.refs %}<a href="?ref={{ ref|urlencode }}">{{ ref }}</a> {% endfor %}
+ {% if r.request_id %}<small>Petición <a href="?ref={{ r.request_id|urlencode }}">{{ r.request_id }}</a></small>{% endif %}
+ {% if r.correlation %}<small>Correlación <a href="?ref={{ r.correlation|urlencode }}">{{ r.correlation }}</a></small>{% endif %}</td>
+</tr>{% empty %}<tr><td class="empty" colspan="6">No hay eventos para esta selección.</td></tr>{% endfor %}</tbody></table>
+<div class="tools">{% if page > 1 %}<a class="go" href="?{{ query }}&amp;page={{ page|add:'-1' }}">Anterior</a>{% endif %}Página {{ page }}
+{% if more and page < 250 %}<a class="go" href="?{{ query }}&amp;page={{ page|add:'1' }}">Siguiente</a>{% elif more %}Acote las fechas para ver más eventos.{% endif %}
+{% if export and rows %}<form method="post">{% csrf_token %}<button name="action" value="csv">Descargar página en CSV</button></form>{% endif %}</div>
+</section>
+<details><summary>Políticas de conservación</summary>
+<p>El plazo indica cuándo copiar al archivo. La tarea diaria no elimina originales. La activación requiere la firma de una segunda persona.</p>
+<div class="pair">{% for k,title,p in policies %}<div class="card">
+<h3>{{ title }}</h3>{% if p.days %}Archivo después de {{ p.days }} días · firma #{{ p.approved_by }}{% else %}Conservación sin borrado · archivo en pausa{% endif %}
+{% if p.proposed_days %}<p>Propuesta de #{{ p.proposer }} · {{ p.proposed_days }} días</p>{% endif %}
+{% if manage %}<form method="post">{% csrf_token %}<input type="hidden" name="stream" value="{{ k }}"><input type="hidden" name="revision" value="{{ p.revision|default:0 }}">
+<label>Plazo en días<input name="days" type="number" min="1" max="36500" value="{{ p.proposed_days|default:'' }}"></label>
+<label>Motivo y referencia interna<input name="reason" required minlength="5" maxlength="160"></label>
+<div class="tools"><button name="action" value="propose">Proponer</button>
+{% if p.proposed_days and user.pk != p.proposer %}<button class="primary" name="action" value="approve">Aprobar propuesta</button>{% endif %}
+{% if p.days or p.proposed_days %}<button name="action" value="pause">Pausar</button>{% endif %}</div></form>{% endif %}
+</div>{% endfor %}</div>
+</details>
+<details><summary>Conservación especial y reintentos</summary>
+<p>Una reserva impide retirar el original. Para levantarla se necesita otro responsable. Utilice una referencia interna sin datos personales.</p>
+{% if manage %}<form method="post">{% csrf_token %}<div class="filters">
+<label>Origen<select name="stream">{% for k,title in streams %}<option value="{{ k }}">{{ title }}</option>{% endfor %}</select></label>
+<label>Número del evento<input type="number" name="key" required min="1"></label>
+<label>Motivo<input name="reason" minlength="5" maxlength="160" required></label></div>
+<div class="tools"><button name="action" value="hold">Conservar</button><button name="action" value="release">Levantar reserva</button></div></form>
+{% if health.failed %}<form method="post">{% csrf_token %}<label>Motivo de reintento<input name="reason" minlength="5" maxlength="160" required></label>
+<button name="action" value="retry">Reprogramar evidencias pendientes</button></form>{% endif %}{% endif %}
+{% for h in holds %}<p>{{ h.stream }}:{{ h.source_id }} · responsable #{{ h.by }} · {{ h.reason }}</p>{% empty %}<p>Sin reservas activas.</p>{% endfor %}
+</details>
+<details><summary>Últimos 20 lotes y verificación</summary>
+<p>Solo se permite retirar acciones de usuario mediante un procedimiento independiente que exige dos firmas y la copia firmada. No se elimina nada desde este panel.</p>
+{% for b in batches %}<div class="card"><b>{{ b.get_stream_display }} · {{ b.size }} eventos</b> · {{ b.created|date:"d/m/Y H:i" }} UTC
+<small>Lote {{ b.pk }} · comprobado {{ b.verified|date:"d/m/Y H:i" }} UTC</small>
+<small>SHA-256 · {{ b.digest }}</small>
+{% if b.retired %}Original rotado{% elif b.confirmed_by %}Autorizado por #{{ b.removal_by }} y #{{ b.confirmed_by }}{% elif b.removal_by %}Solicitado por #{{ b.removal_by }}{% endif %}
+{% if user.is_superuser and b.stream == 'user' and not b.retired %}<form method="post">{% csrf_token %}<input type="hidden" name="batch" value="{{ b.pk }}">
+<label>Motivo e identificación del respaldo independiente<input required name="reason" minlength="5" maxlength="160"></label>
+<div class="tools"><button name="action" value="request_retire">Solicitar rotación</button>
+{% if b.removal_by and user.pk != b.removal_by and not b.confirmed_by %}<button name="action" value="confirm_retire">Firmar solicitud</button>{% endif %}</div></form>{% endif %}</div>
+{% empty %}Aún no se han archivado lotes.{% endfor %}
+</details>
+<details><summary>Actividad del Centro · últimos 40 registros</summary>
+<table><thead><tr><th>Fecha UTC</th><th>Responsable</th><th>Acción</th><th>Referencia</th><th>Motivo</th></tr></thead>
+<tbody>{% for entry in activity_log %}<tr><td>{{ entry.created|date:"d/m/Y H:i:s" }}</td><td>{{ entry.actor|default:"Sistema" }}</td><td>{{ entry.action }}</td><td class="ref">{{ entry.reference }}</td><td>{{ entry.reason }}</td></tr>{% endfor %}</tbody></table>
+</details></div>
+{% endblock %}

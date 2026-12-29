@@ -18,8 +18,8 @@ yet — nothing here tests them.
 from io import StringIO
 
 from django.contrib.auth.models import Permission
-from django.core.management import call_command
-from django.test import TestCase
+from django.core.management import call_command, CommandError
+from django.test import TestCase, override_settings
 
 from simulator.management.commands.assign_treasury_role import TREASURY_ROLE_CODENAMES
 from simulator.models import AuditLog, BrokerAuditEvent, TreasuryOperationRequest
@@ -69,14 +69,18 @@ class GrantAuditTests(TestCase):
         bae_row = BrokerAuditEvent.objects.get(event_type="treasury.permission_granted")
         self.assertEqual(bae_row.metadata, audit_row.detail)
 
-    def test_resulting_count_reflects_multiple_roles_on_same_user(self):
+    @override_settings(STAFF_ACCESS_ENFORCED=True)
+    def test_second_incompatible_role_blocked_and_audited(self):
+        from simulator.audit import EV_TREASURY_ROLE_CONCENTRATION_BLOCKED as blocked
         user = make_user(username="o4b1_grant_count_user", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
-        call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
-        second = AuditLog.objects.filter(
-            event_type="treasury.permission_granted", detail__role="reviewer",
-        ).get()
-        self.assertEqual(second.detail["resulting_treasury_permission_count"], 2)
+        with self.assertRaisesMessage(CommandError, "Blocked"):
+            call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
+        self.assertEqual(AuditLog.objects.filter(event_type=blocked).count(), 1)
+        self.assertEqual(BrokerAuditEvent.objects.filter(event_type=blocked).count(), 1)
+        row = AuditLog.objects.get(event_type="treasury.permission_granted")
+        self.assertEqual(row.detail["resulting_treasury_permission_count"], 1)
+        self.assertFalse(user.has_perm("simulator." + _codename_for("reviewer")))
 
     def test_each_role_grant_is_audited(self):
         for role in TREASURY_ROLE_CODENAMES:
@@ -120,13 +124,16 @@ class RevokeAuditTests(TestCase):
         self.assertIsNone(detail["is_self_grant"])
         self.assertEqual(detail["resulting_treasury_permission_count"], 0)
 
-    def test_resulting_count_after_revoke_reflects_remaining_roles(self):
+    @override_settings(STAFF_ACCESS_ENFORCED=True)
+    def test_change_role_requires_revocation_and_records_both_counts(self):
         user = make_user(username="o4b1_revoke_count_user", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
-        call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
         call_command("assign_treasury_role", user.username, "submitter", "--remove", stdout=StringIO())
+        call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
         row = AuditLog.objects.get(event_type="treasury.permission_revoked")
-        self.assertEqual(row.detail["resulting_treasury_permission_count"], 1)
+        self.assertEqual(row.detail["resulting_treasury_permission_count"], 0)
+        second = AuditLog.objects.get(event_type="treasury.permission_granted", detail__role="reviewer")
+        self.assertEqual(second.detail["resulting_treasury_permission_count"], 1)
 
 
 class NoOpNotAuditedTests(TestCase):

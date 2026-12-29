@@ -47,7 +47,11 @@ class LiquidityLedgerAuditForceCloseIntegrationTests(TestCase):
             username="book05e3c_admin", is_staff=True, is_superuser=True,
         )
         self.client = Client()
+        from .test_staff_2fa_enforcement import _make_totp_device
+        _make_totp_device(self.superuser)
         self.client.force_login(self.superuser)
+        from .test_staff_2fa_enforcement import _set_2fa_verified
+        _set_2fa_verified(self.client)
 
     def _force_close(self, symbol=None, price="110"):
         url = reverse("admin:simulator_tradingaccount_dealing_desk", args=[self.account.id])

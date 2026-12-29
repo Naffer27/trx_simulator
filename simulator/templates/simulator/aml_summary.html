@@ -27,3 +27,18 @@
 <div style="display:flex;gap:1rem;flex-wrap:wrap"><span>Por revisar <b>{{ g.pending }}</b></span><span>País desconocido <b>{{ g.unknown }}</b></span><span>Edad <b>{{ g.age }}</b></span><span>Discrepancias <b>{{ g.discrepancies }}</b></span><span>Restricción simulada <b>{{ g.flagged }}</b></span></div>
 </div>{% endwith %}{% endif %}</section>
 {% endif %}
+
+{% load retention_tags %}{% audit_health as audit %}
+{% if audit %}
+<section aria-label="Centro de Auditoría" style="margin:1.4rem 0;border:1px solid #8885;border-radius:12px;padding:1rem">
+ <h2 style="font-size:1.1rem;margin:0 0 .6rem"><a href="{% url 'admin:simulator_audit_center' %}">Centro de Auditoría ↗</a></h2>
+ {% if audit.unavailable %}Resumen temporalmente no disponible.{% else %}
+ <div style="display:flex;gap:1rem;flex-wrap:wrap">
+ <span>Último ciclo UTC <b>{{ audit.last.finished|date:"d/m H:i"|default:"Sin confirmar" }}</b></span>
+ <span>Último lote UTC <b>{{ audit.batch.verified|date:"d/m H:i"|default:"Sin lotes" }}</b></span>
+ <span>Por recuperar <b>{{ audit.pending }}</b></span><span>Revisión manual <b>{{ audit.failed }}</b></span>
+ <span>Políticas aprobadas <b>{{ audit.active }}/2</b></span></div>
+ {% if audit.integrity or audit.last.error or audit.late or audit.pending %}<p role="status">Revisar el ciclo de archivo y la cola de evidencias. Las operaciones financieras no se reenvían.</p>{% endif %}
+ {% endif %}
+</section>
+{% endif %}

@@ -681,30 +681,30 @@ def record_event(
             except Exception:
                 request_id = ""
 
-        with transaction.atomic():
-            event = BrokerAuditEvent.objects.create(
-                event_id=_uuid.uuid4(),
-                event_type=event_type,
-                category=category,
-                severity=severity,
-                actor_type=actor_type,
-                actor_id=actor_id,
-                account_id=account.id if account is not None else account_id,
-                trade_id=trade.id if trade is not None else trade_id,
-                funded_payout_request_id=(
-                    funded_payout_request.id if funded_payout_request is not None
-                    else funded_payout_request_id
-                ),
-                deposit_id=deposit.id if deposit is not None else deposit_id,
-                user_id=user.id if user is not None else user_id,
-                correlation_id=correlation_id,
-                event_version=event_version,
-                symbol=symbol or "",
-                description=description,
-                metadata=metadata or {},
-                source_module=source_module or _SOURCE,
-                request_id=request_id or "",
-            )
+        from .retention import persist
+        event = persist(BrokerAuditEvent,
+            event_id=_uuid.uuid4(),
+            event_type=event_type,
+            category=category,
+            severity=severity,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            account_id=account.id if account is not None else account_id,
+            trade_id=trade.id if trade is not None else trade_id,
+            funded_payout_request_id=(
+                funded_payout_request.id if funded_payout_request is not None
+                else funded_payout_request_id
+            ),
+            deposit_id=deposit.id if deposit is not None else deposit_id,
+            user_id=user.id if user is not None else user_id,
+            correlation_id=correlation_id,
+            event_version=event_version,
+            symbol=symbol or "",
+            description=description,
+            metadata=metadata or {},
+            source_module=source_module or _SOURCE,
+            request_id=request_id or "",
+        )
         log.info(
             "[broker_audit] event=%s category=%s severity=%s account=%s symbol=%s",
             event_type, category, severity, event.account_id, symbol,
