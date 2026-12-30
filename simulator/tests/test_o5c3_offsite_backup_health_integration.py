@@ -431,11 +431,15 @@ class HealthContractTests(_StaffClientMixin, TestCase):
                 "archive_filename": "media_20260101_040000.tar",
                 "size_bytes": 1,
                 "sha256": "c" * 64,
-                "file_count": 0,
+                "file_count": 1,
                 "remote_target": "remote:path/media_20260101_040000.tar",
                 "hostname": "test-host",
                 "integrity_verified": True,
             })
+            # In production a healthy remote must point to the latest verified dump.
+            source = json.loads((Path(d) / "offsite_success.json").read_text())
+            source["integrity_verified"] = True
+            _write_json(d, "backup_success.json", source)
             with override_settings(OFFSITE_CONFIGURED=True, BACKUP_METADATA_PATH=d, APP_ENV="production"):
                 resp = self.client.get(HEALTH_DETAIL_URL)
         data = resp.json()

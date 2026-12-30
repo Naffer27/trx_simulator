@@ -3828,21 +3828,7 @@ def health_detail_view(request):
         ok = False
 
     # ── Backup durability signal (O.5a) ──
-    # Read-only: inspect_backup_staleness() reads only a local JSON file
-    # (backup_success.json under settings.BACKUP_METADATA_PATH) — no
-    # PostgreSQL, Redis, or Celery import anywhere in that module, so a
-    # GET here still reports backup freshness even if the "db"/"redis"
-    # blocks above are failing (O.5a Fase 0 §8/§12/§13).
-    #
-    # Frozen decision (confirmed before implementation): "stale" and
-    # "error" both degrade the endpoint's overall status/HTTP code exactly
-    # like a db/redis error; "missing" does not — O.5b (the scheduler)
-    # does not exist yet, so "missing" is the expected state until then,
-    # same fresh-deploy-style grace period already established for
-    # celery_beat in O.4e-3. "error" is treated as strictly as "stale"
-    # per explicit instruction: a backup signal that exists but is
-    # corrupt/inconsistent is a real loss of observability, not a
-    # softer condition than staleness.
+    # Read-only metadata, including later failures. Missing production evidence degrades health.
     try:
         from .backup_monitoring import inspect_backup_staleness
         backup = inspect_backup_staleness()
@@ -3856,36 +3842,15 @@ def health_detail_view(request):
                 backup.last_success_at.isoformat() if backup.last_success_at else None
             ),
         }
-        if backup.status in ("stale", "error"):
+        if backup.status != "ok" and (
+            backup.status != "missing" or getattr(settings, "APP_ENV", "") == "production"
+        ):
             ok = False
     except Exception as exc:
-        results["backup"] = {"status": "error", "detail": str(exc)}
+        results["backup"] = {"status": "error"}
         ok = False
 
-    # ── Offsite backup durability signal (O.5c-3) ──
-    # Read-only: inspect_offsite_backup_staleness() reads only a local
-    # JSON file (offsite_success.json under settings.BACKUP_METADATA_PATH)
-    # — never executes rclone, pg_restore, or any subprocess, never makes
-    # a network call, so a GET here still reports offsite freshness even
-    # if R2/Cloudflare is completely unreachable. The strong
-    # cryptographic/remote verification already happened once, durably,
-    # inside backup_offsite.sh (O.5c-1) — this block never repeats it.
-    #
-    # Frozen decision (O.5c-3 approval, explicit — confirmed NOT to
-    # transfer automatically from the backup/celery_beat "missing"
-    # precedent, which is grace-period logic tied to a mechanism not
-    # existing yet, not applicable here since O.5c-2's scheduler already
-    # exists in code regardless of what any given host has provisioned):
-    #   - "fresh"                      → never degrades.
-    #   - "stale" / "invalid"          → ALWAYS degrades (only reachable
-    #     when settings.OFFSITE_CONFIGURED is True in the first place —
-    #     see that setting's own comment for why "not_configured" is
-    #     checked before any file is ever read).
-    #   - "missing" / "not_configured" → degrades ONLY when
-    #     settings.APP_ENV == "production" — a production host must
-    #     never be able to report healthy without ever having proven a
-    #     recoverable offsite copy exists; staging/development report
-    #     the state in the body but it does not flip `ok`.
+    # Read-only metadata, including later failures. Missing production evidence degrades health.
     try:
         from .offsite_monitoring import inspect_offsite_backup_staleness
         offsite_backup = inspect_offsite_backup_staleness()
@@ -3901,7 +3866,7 @@ def health_detail_view(request):
                 if offsite_backup.last_verified_at else None
             ),
         }
-        if offsite_backup.status in ("stale", "invalid"):
+        if offsite_backup.status not in ("fresh", "not_configured", "missing", "pending"):
             ok = False
         elif (
             offsite_backup.status in ("missing", "not_configured")
@@ -3909,31 +3874,10 @@ def health_detail_view(request):
         ):
             ok = False
     except Exception as exc:
-        results["offsite_backup"] = {"status": "invalid", "detail": str(exc)}
+        results["offsite_backup"] = {"status": "invalid"}
         ok = False
 
-    # ── Media offsite backup durability signal (O.5e-3) ─────────────────
-    # Read-only: inspect_media_backup_staleness() reads only a local JSON
-    # file (media_backup_success.json under settings.BACKUP_METADATA_PATH)
-    # — never executes rclone, tar, or any subprocess, never makes a
-    # network call, so a GET here still reports media-backup freshness
-    # even if the remote is completely unreachable. The strong
-    # cryptographic/remote verification already happened once, durably,
-    # inside backup_media_offsite.sh (O.5e-2) — this block never repeats
-    # it. Exposes only status/age/threshold/last_success_at — never the
-    # archive filename, remote_target, sha256, or any path (those live in
-    # media_backup_success.json itself, readable only by staff with shell
-    # access, never through this JSON endpoint).
-    #
-    # Same degradation policy as "offsite_backup" above, byte-for-byte
-    # (O.5e-3 approval, confirmed consistent with the existing frozen
-    # offsite_backup contract before implementation):
-    #   - "fresh"                      → never degrades.
-    #   - "stale" / "invalid"          → ALWAYS degrades (only reachable
-    #     when settings.OFFSITE_CONFIGURED is True in the first place —
-    #     media backup reuses that exact same flag, no parallel one).
-    #   - "missing" / "not_configured" → degrades ONLY when
-    #     settings.APP_ENV == "production".
+    # Read-only metadata, including later failures. Missing production evidence degrades health.
     try:
         from .media_monitoring import inspect_media_backup_staleness
         media_backup = inspect_media_backup_staleness()
@@ -3949,7 +3893,7 @@ def health_detail_view(request):
                 if media_backup.last_success_at else None
             ),
         }
-        if media_backup.status in ("stale", "invalid"):
+        if media_backup.status not in ("fresh", "not_configured", "missing", "pending"):
             ok = False
         elif (
             media_backup.status in ("missing", "not_configured")
@@ -3957,7 +3901,7 @@ def health_detail_view(request):
         ):
             ok = False
     except Exception as exc:
-        results["media_backup"] = {"status": "invalid", "detail": str(exc)}
+        results["media_backup"] = {"status": "invalid"}
         ok = False
 
     payload = {"status": "ok" if ok else "degraded", **results}
@@ -4067,6 +4011,10 @@ def metrics_view(request):
         result["peaks"] = get_peaks(redis_url)
     except Exception as exc:
         result["peaks"] = {"error": str(exc)}
+
+    from . import recovery_center
+    if recovery_center.permitted(request):
+        result["backups"] = recovery_center.metrics()
 
     result["elapsed_ms"] = round((_t.monotonic() - t_start) * 1000, 1)
     result["status"] = "degraded" if degraded else "ok"

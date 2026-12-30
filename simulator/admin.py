@@ -6676,7 +6676,9 @@ class MoneyBrokerAdminSite(admin.AdminSite):
     def get_urls(self):
         from .ops_history import admin_history
         from .ddos import center as ddos_center
+        from .recovery_center import center as recovery_center
         return [
+            path("respaldos/", self.admin_view(recovery_center), name="money_recovery_center"),
             path("proteccion-ddos/", self.admin_view(ddos_center), name="money_ddos_center"),
             path("ops/history/<slug:key>/<slug:state>/",
                  self.admin_view(admin_history), name="ops_history"),
@@ -6813,6 +6815,12 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                     section_models.insert(0, {
                         "name": "Centro de Protección DDoS", "object_name": "MoneyDDoSCenter",
                         "admin_url": reverse("admin:money_ddos_center"), "add_url": None, "view_only": True,
+                    })
+                from . import recovery_center
+                if recovery_center.can_view(request.user):
+                    section_models.insert(0, {
+                        "name": "Centro de Respaldos y Recuperación", "object_name": "MoneyRecoveryCenter",
+                        "admin_url": reverse("admin:money_recovery_center"), "add_url": None, "view_only": True,
                     })
             if section_label == "compliance" and request.user.has_perm("simulator.view_privacy_center"):
                 section_models.insert(0, {

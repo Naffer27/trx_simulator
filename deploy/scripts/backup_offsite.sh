@@ -123,7 +123,16 @@ _cleanup_tmp() {
     done
     return 0
 }
-trap _cleanup_tmp EXIT
+# Unexpected shell errors also leave evidence without erasing last success.
+_on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ] && [ -z "${REPORTED:-}" ]; then
+        _write_offsite_failure "Unexpected exit $rc" || true
+    fi
+    _cleanup_tmp
+    return "$rc"
+}
+trap _on_exit EXIT
 
 _json_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n'
@@ -172,7 +181,7 @@ JSON
     _write_metadata_atomic "${BACKUP_METADATA_PATH}/offsite_failure.json" "$content" 2>/dev/null || true
 }
 
-die() { log "ERROR: $*"; _write_offsite_failure "$*"; exit 1; }
+die() { log "ERROR: $*"; REPORTED=1; _write_offsite_failure "$*"; exit 1; }
 
 # Own flock domain — never contends with backup_postgres.sh's
 # .backup.lock. Lock contention is not a failure (another offsite run
@@ -213,13 +222,18 @@ command -v pg_restore >/dev/null 2>&1 || die "pg_restore binary not found on PAT
 INTEGRITY_VERIFIED=$(_json_field "$SUCCESS_MANIFEST" "integrity_verified")
 [ "$INTEGRITY_VERIFIED" = "true" ] || die "backup_success.json does not report integrity_verified=true — refusing to offsite an unverified dump"
 
+SOURCE_TIMESTAMP=$(_json_field "$SUCCESS_MANIFEST" "timestamp_utc")
+[[ "$SOURCE_TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || die "Invalid source timestamp"
+SOURCE_HASH=$(_json_field "$SUCCESS_MANIFEST" "sha256" || true)
 DUMP_FILENAME=$(_json_field "$SUCCESS_MANIFEST" "filename")
 [ -n "$DUMP_FILENAME" ] || die "backup_success.json has no usable 'filename' field"
 
 DATABASE_NAME=$(_json_field "$SUCCESS_MANIFEST" "database_name")
 RECORDED_SIZE_BYTES=$(_json_field "$SUCCESS_MANIFEST" "size_bytes")
 
+[[ "$DUMP_FILENAME" =~ ^[A-Za-z0-9_.-]+\.dump$ ]] || die "Invalid source name"
 DUMP_FILE="${BACKUP_DIR%/}/${DUMP_FILENAME}"
+[ ! -L "$DUMP_FILE" ] || die "Invalid source file"
 [ -f "$DUMP_FILE" ] || die "Dump file referenced by backup_success.json not found on disk: $DUMP_FILE (pruned by retention before offsite ran?)"
 
 CURRENT_SIZE_BYTES=$(wc -c < "$DUMP_FILE" | tr -d ' ')
@@ -234,6 +248,10 @@ SHA256_LOCAL=$(sha256sum "$DUMP_FILE" | awk '{print $1}')
 [ -n "$SHA256_LOCAL" ] || die "Failed to compute local SHA-256 for $DUMP_FILE"
 log "Local SHA-256: $SHA256_LOCAL"
 
+# Pre-upgrade dumps may not have a source hash. Never ignore a mismatch.
+if [ -n "$SOURCE_HASH" ] && [ "$SOURCE_HASH" != "$SHA256_LOCAL" ]; then
+    die "Source digest mismatch"
+fi
 REMOTE_TARGET="${RCLONE_REMOTE}:${RCLONE_REMOTE_PATH}/${DUMP_FILENAME}"
 
 # ── Step 2: upload ──────────────────────────────────────────────────
@@ -278,6 +296,9 @@ pg_restore --list "$SCRATCH_FILE" > /dev/null \
     || die "pg_restore --list failed on the RECOVERED remote copy — remote copy is not restorable despite matching checksum"
 log "Restorability verification PASSED"
 
+[ "$SOURCE_TIMESTAMP" = "$(_json_field "$SUCCESS_MANIFEST" "timestamp_utc")" ] &&
+    [ "$DUMP_FILENAME" = "$(_json_field "$SUCCESS_MANIFEST" "filename")" ] ||
+    die "Local snapshot changed during transfer"
 # ── Write durable offsite success signal ─────────────────────────────
 # Only reached after upload + existence + checksum match + restorability
 # all passed. Deliberately NOT sourced from backup_success.json's own
@@ -293,6 +314,7 @@ SUCCESS_JSON=$(cat <<JSON
   "database_name": "$(_json_escape "$DATABASE_NAME")",
   "filename": "$(_json_escape "$DUMP_FILENAME")",
   "size_bytes": $CURRENT_SIZE_BYTES,
+  "source_timestamp_utc": "$SOURCE_TIMESTAMP",
   "sha256": "$(_json_escape "$SHA256_LOCAL")",
   "restorability_verified": true,
   "remote_target": "$(_json_escape "${RCLONE_REMOTE}:${RCLONE_REMOTE_PATH}/${DUMP_FILENAME}")",

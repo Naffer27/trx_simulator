@@ -80,7 +80,9 @@ def inventory():
             status = inspect().status
         except OSError:
             status = "error"
-        backups.append((title, {"ok":"Al día","stale":"Atrasado","missing":"Sin marca"}.get(status,"Sin confirmar")))
+        backups.append((title, {"ok":"Al día","fresh":"Al día","stale":"Atrasado","missing":"Sin marca",
+                               "failed":"Falló","empty":"Sin archivos","depleted":"Revisar cantidad",
+                               "pending":"En espera","unlinked":"Origen sin verificar"}.get(status,"Sin confirmar")))
     counts = {"identity": KYCProfile.objects.exclude(document_front="").filter(document_front__isnull=False).count(),
               "residence": ResidenceProof.objects.count(), "aml": DueDiligence.objects.count(),
               "support": SupportAttachment.objects.count(),

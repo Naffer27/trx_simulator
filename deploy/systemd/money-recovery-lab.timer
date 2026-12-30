@@ -1,0 +1,11 @@
+[Unit]
+Description=Money - weekly synthetic recovery exercise
+
+[Timer]
+OnCalendar=Sun *-*-* 06:20:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=money-recovery-lab.service
+
+[Install]
+WantedBy=timers.target

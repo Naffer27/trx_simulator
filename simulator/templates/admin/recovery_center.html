@@ -1,0 +1,3 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> &rsaquo; Operaciones &rsaquo; Respaldos</div>{% endblock %}
+{% block content %}{% include "simulator/recovery_summary.html" with rc=rc full=True only %}{% endblock %}

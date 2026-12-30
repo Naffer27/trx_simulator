@@ -1,0 +1,41 @@
+{% if rc %}
+<style>
+.mb-rec{--line:#8796ac52;--tint:#829dc410;box-sizing:border-box;margin:14px 0 22px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--tint);text-align:left;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+.mb-rec .rec-top,.mb-rec .rec-line{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.mb-rec .rec-top{margin-bottom:14px}.mb-rec .rec-top strong{font-size:16px}.mb-rec .rec-top a{color:inherit;text-decoration:underline;text-underline-offset:4px}
+.mb-rec .rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
+.mb-rec .rec-card{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--tint)}
+.mb-rec .rec-line{padding:6px 0;border-bottom:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
+.mb-rec .rec-tag{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;font-weight:650}
+.mb-rec .rec-ok{background:#d9f7ec;color:#07503e}.mb-rec .rec-alert{background:#ffe1e2;color:#8f192b}.mb-rec .rec-wait{background:#fff0c2;color:#704712}
+.mb-rec .rec-section{font-size:15px;font-weight:650;margin:18px 0 6px}.mb-rec .rec-info{font-size:12px;opacity:.88;margin-top:8px}
+@media(max-width:430px){.mb-rec{padding:10px}.mb-rec .rec-card{padding:10px}.mb-rec .rec-line{gap:3px 8px}}
+</style>
+<section class="mb-rec" aria-label="Respaldos y recuperación">
+  <div class="rec-top">
+    {% if full %}<strong>Copias diarias · UTC</strong>{% else %}<strong><a href="{% url 'admin:money_recovery_center' %}">Centro de Respaldos y Recuperación</a></strong>{% endif %}
+    <span class="rec-tag {% if rc.alerts %}rec-alert{% else %}rec-ok{% endif %}">{{ rc.alerts }} alerta{{ rc.alerts|pluralize }}</span>
+  </div>
+  <div class="rec-grid">
+  {% for job in rc.rows %}
+    <div class="rec-card">
+      <div class="rec-top"><b>{{ job.name }}</b><span class="rec-tag rec-{{ job.state }}">{{ job.label }}</span></div>
+      <div class="rec-line">Último éxito <span>{{ job.success }}</span></div>
+      <div class="rec-line">Último intento <span>{{ job.attempt }}</span></div>
+      {% if job.note %}<div class="rec-info">{{ job.note }}</div>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="rec-section">Laboratorio semanal · Datos ficticios</div>
+  <div class="rec-line"><b>{{ rc.lab }}</b><span>{{ rc.pending }} controles por acreditar</span></div>
+  {% if full %}
+  <div class="rec-info">El ensayo usa PostgreSQL aislado y simula la transferencia con almacenamiento local. La recuperación desde el destino externo se acredita por separado.</div>
+  {% for run in rc.runs %}<div class="rec-line"><span>{{ run.at }} UTC</span><span>{{ run.duration }} s</span><b>{{ run.passed|yesno:"Correcto,Fallido" }}</b></div>{% endfor %}
+  <div class="rec-section">Protección y recuperación integral</div>
+  <div class="rec-info">Controles documentados en los últimos 90 días. Cada revisión requiere evidencia del responsable de infraestructura.</div>
+  {% for item in rc.controls %}<div class="rec-line"><span>{{ item.label }}</span><span class="rec-tag {% if item.ok %}rec-ok{% else %}rec-wait{% endif %}">{{ item.ok|yesno:"Documentado,Pendiente" }}</span></div>{% endfor %}
+  <div class="rec-info">Si hay una alerta, comprueba el último intento y conserva la última copia válida. Verifica la recuperación en un entorno aislado antes de dar por resuelta la incidencia.</div>
+  {% endif %}
+  <div class="rec-info">Solo lectura · {{ rc.checked }} UTC · Actualiza la página para volver a consultar.</div>
+</section>
+{% endif %}

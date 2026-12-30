@@ -696,16 +696,9 @@ class RealRcloneLocalBackendIntegrationTests(TestCase):
 
 
 # ─────────────────────────────────────────────
-# OPTIONAL — real local PostgreSQL, opt-in only (mirrors O.5d-1's own
-# placeholder — not filled in here either, same rationale).
-# ─────────────────────────────────────────────
-@unittest.skipUnless(_REAL_PG_OPT_IN, "set RESTORE_DRILL_TEST_REAL_PG=1 to run against a real local Postgres")
-class RealPostgresOffsiteIntegrationTests(TestCase):
-
+# Disposable cluster only. Never use credentials from Django settings.
+@unittest.skipUnless(_REAL_PG_OPT_IN, "Requires initdb and rclone in an isolated test host")
+class RealPostgresOffsiteIntegrationTests(unittest.TestCase):
     def test_full_real_offsite_drill_against_real_postgres(self):
-        self.skipTest(
-            "Real-Postgres end-to-end offsite wiring is an operator-provisioned "
-            "manual exercise (see O.5d-2 closing report for the full manual "
-            "smoke-test transcript) — this class exists as the designated "
-            "opt-in slot, not auto-implemented."
-        )
+        from deploy.scripts.recovery_lab import exercise
+        self.assertEqual(exercise(("offsite",)), ["offsite"])

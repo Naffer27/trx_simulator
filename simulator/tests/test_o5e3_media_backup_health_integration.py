@@ -448,6 +448,10 @@ class HealthContractTests(_StaffClientMixin, TestCase):
                 "hostname": "test-host",
             })
             _write_json(d, "media_backup_success.json", _valid_media_metadata(age_seconds=60))
+            # In production a healthy remote must point to the latest verified dump.
+            source = json.loads((Path(d) / "offsite_success.json").read_text())
+            source["integrity_verified"] = True
+            _write_json(d, "backup_success.json", source)
             with override_settings(OFFSITE_CONFIGURED=True, BACKUP_METADATA_PATH=d, APP_ENV="production"):
                 resp = self.client.get(HEALTH_DETAIL_URL)
         data = resp.json()

@@ -1,0 +1,28 @@
+[Unit]
+Description=Money - isolated PostgreSQL recovery exercise (synthetic only)
+
+[Service]
+Type=oneshot
+User=trx_sim
+Group=trx_sim
+ExecStart=/opt/trx_sim/venv/bin/python -IB /opt/trx_sim/deploy/scripts/recovery_lab.py --scheduled
+StateDirectory=money-recovery
+StateDirectoryMode=0750
+UMask=0077
+TimeoutStartSec=600
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/run/postgresql -/run/redis -/var/log/trx_sim -/var/backups/trx_sim -/etc/money-kyc -/etc/trx_sim -/opt/trx_sim/media -/opt/trx_sim/.local -/opt/trx_sim/.env
+CapabilityBoundingSet=
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=512M
+CPUQuota=50%

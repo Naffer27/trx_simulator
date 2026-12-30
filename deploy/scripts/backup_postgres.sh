@@ -66,7 +66,16 @@ _cleanup_tmp() {
     done
     return 0
 }
-trap _cleanup_tmp EXIT
+# Unexpected shell errors also leave evidence without erasing last success.
+_on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ] && [ -z "${REPORTED:-}" ]; then
+        _write_failure_metadata "Unexpected exit $rc" || true
+    fi
+    _cleanup_tmp
+    return "$rc"
+}
+trap _on_exit EXIT
 
 _json_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n'
@@ -111,7 +120,7 @@ JSON
     _write_metadata_atomic "${BACKUP_METADATA_PATH}/backup_failure.json" "$content" 2>/dev/null || true
 }
 
-die()  { log "ERROR: $*"; _write_failure_metadata "$*"; exit 1; }
+die()  { log "ERROR: $*"; REPORTED=1; _write_failure_metadata "$*"; exit 1; }
 
 # O.5b — controlled exit for lock contention. Deliberately separate from
 # die(): another instance already legitimately backing up is not a
@@ -140,6 +149,7 @@ mkdir -p "$BACKUP_METADATA_PATH" || die "Cannot create backup metadata dir: $BAC
 LOCK_FILE="${BACKUP_METADATA_PATH}/.backup.lock"
 exec 200>"$LOCK_FILE"
 flock -n 200 || _exit_lock_contention
+[[ "$KEEP_BACKUPS" =~ ^[1-9][0-9]{0,5}$ ]] || die "Invalid retention"
 
 # ── Create backup dir ─────────────────────────────────────────
 mkdir -p "$BACKUP_DIR" || die "Cannot create backup dir: $BACKUP_DIR"
@@ -171,6 +181,8 @@ log "Integrity check PASSED"
 log "Writing backup durability signal (O.5a)..."
 SIZE_BYTES=$(wc -c < "$FILEPATH" | tr -d ' ')
 TIMESTAMP_UTC=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+SHA256_LOCAL=$(sha256sum "$FILEPATH" | awk '{print $1}') || die "Cannot hash dump"
+[[ "$SHA256_LOCAL" =~ ^[a-f0-9]{64}$ ]] || die "Invalid dump hash"
 HOSTNAME_VAL=$(hostname 2>/dev/null || echo unknown)
 
 SUCCESS_JSON=$(cat <<JSON
@@ -180,6 +192,8 @@ SUCCESS_JSON=$(cat <<JSON
   "database_name": "$(_json_escape "$DB_NAME")",
   "filename": "$(_json_escape "$FILENAME")",
   "size_bytes": $SIZE_BYTES,
+  "sha256": "$SHA256_LOCAL",
+  "keep_backups": $KEEP_BACKUPS,
   "integrity_verified": true,
   "hostname": "$(_json_escape "$HOSTNAME_VAL")"
 }
@@ -202,4 +216,8 @@ fi
 
 REMAINING=$(ls "$BACKUP_DIR"/${DB_NAME}_*.dump 2>/dev/null | wc -l)
 log "Backup retention: $REMAINING / $KEEP_BACKUPS backups kept"
+# Record actual retention after pruning. No names, database contents or credentials.
+INVENTORY=$(printf '{"timestamp_utc":"%s","retained":%s,"limit":%s}' "$TIMESTAMP_UTC" "$REMAINING" "$KEEP_BACKUPS")
+_write_metadata_atomic "${BACKUP_METADATA_PATH}/backup_inventory.json" "$INVENTORY" ||
+    die "Cannot report retention"
 log "=== Backup complete: $FILENAME ==="

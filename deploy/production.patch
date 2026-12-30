@@ -3234,7 +3234,7 @@
   ]
  },
  "simulator/templates/simulator/ops_panel.html": {
-  "source": "01fe27bd7196f8b0055a6ecf1896ecfd64bad888e243c86ce9d8e3e59b3dab06",
+  "source": "2baae992886181466e247c291d50ecf3f0ea851b018993edb3652541d0c5112f",
   "edits": [
    [
     279,
@@ -3511,7 +3511,7 @@
   ]
  },
  "simulator/views.py": {
-  "source": "d3e001c98284e52cfaff94da1f44717e32404a28c819c76ec2a89eabcaa5ddce",
+  "source": "6a4eed9960b11b5b91cc43e1a9e912ed74c3093dbd02a0778f57c4e57297f2ed",
   "edits": [
    [
     238,

@@ -5,7 +5,7 @@ Staff Ops Dashboard — access control, context data, and sidebar visibility.
 Tests:
   1.  Anonymous GET /staff/ops/ redirects to login.
   2.  Normal (non-staff) user GET redirects to login.
-  3.  Staff user GET returns 200.
+  3.  Verified Ops staff GET returns 200.
   4.  Context contains open_tickets_count.
   5.  Context contains kyc_pending_count.
   6.  Context contains withdrawals_pending_count.
@@ -31,6 +31,8 @@ from simulator.models import (
     Deposit, KYCProfile, SupportTicket, WithdrawalRequest,
 )
 from simulator.tests.factories import make_user
+from .test_staff_access import employee
+from .test_staff_2fa_enforcement import _set_2fa_verified, _make_totp_device
 
 OPS_URL = reverse("simulator:ops_panel")
 LOGIN_URL = reverse("simulator:login")
@@ -95,8 +97,9 @@ class OpsAccessControlTests(TestCase):
         self.assertRedirects(response, LOGIN_URL, fetch_redirect_response=False)
 
     def test_staff_user_gets_200(self):
-        staff = make_user(is_staff=True)
+        staff = employee("can_view_ops")
         self.client.force_login(staff)
+        _set_2fa_verified(self.client)
         response = self.client.get(OPS_URL)
         self.assertEqual(response.status_code, 200)
 
@@ -105,8 +108,9 @@ class OpsAccessControlTests(TestCase):
 
 class OpsContextKeysTests(TestCase):
     def setUp(self):
-        self.staff = make_user(is_staff=True)
+        self.staff = employee("can_view_ops")
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
         self.ctx = self.client.get(OPS_URL).context
 
     def test_open_tickets_count_in_context(self):
@@ -130,8 +134,9 @@ class OpsContextKeysTests(TestCase):
 # These fixtures have no trading accounts and belong to the unassigned scope.
 class OpsCountAccuracyTests(TestCase):
     def setUp(self):
-        self.staff = make_user(is_staff=True)
+        self.staff = employee("can_view_ops")
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
 
     def test_open_tickets_count_matches_open_and_pending_only(self):
         user = make_user()
@@ -167,7 +172,9 @@ class OpsCountAccuracyTests(TestCase):
 class OpsListCapTests(TestCase):
     def setUp(self):
         self.staff = make_user(is_staff=True, is_superuser=True)
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
 
     def test_open_tickets_list_capped_at_10(self):
         user = make_user()

@@ -171,7 +171,16 @@ _cleanup_tmp() {
     done
     return 0
 }
-trap _cleanup_tmp EXIT
+# Unexpected shell errors also leave evidence without erasing last success.
+_on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ] && [ -z "${REPORTED:-}" ]; then
+        _write_media_failure "Unexpected exit $rc" || true
+    fi
+    _cleanup_tmp
+    return "$rc"
+}
+trap _on_exit EXIT
 
 _json_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n'
@@ -209,7 +218,7 @@ JSON
 # Reason strings passed to die() are operational/structural only (e.g.
 # "symlink escape detected", "SHA-256 mismatch") — never a filename from
 # inside MEDIA_ROOT. Enforced by convention at every call site below.
-die() { log "ERROR: $*"; _write_media_failure "$*"; exit 1; }
+die() { log "ERROR: $*"; REPORTED=1; _write_media_failure "$*"; exit 1; }
 
 _exit_lock_contention() {
     log "Another backup_media_offsite.sh run is already in progress (lock: $LOCK_FILE) — exiting without touching any metadata."
@@ -311,6 +320,11 @@ if printf '%s\n' "$_LISTING" | grep -q '^/'; then
     die "Archive contains an absolute path entry — refusing to upload"
 fi
 unset _LISTING
+# Count regular entries, without extracting documents or logging their paths.
+ARCHIVED=$(python3 -IB -c 'import sys,tarfile
+with tarfile.open(sys.argv[1], "r:") as t:
+    print(sum(m.isfile() or m.islnk() for m in t))' "$ARCHIVE_PATH") || die "Cannot count archive"
+[ "$ARCHIVED" = "$FILE_COUNT" ] || die "Media inventory mismatch"
 
 # ── Step: SHA-256 of the local archive ──────────────────────────────
 SHA256_LOCAL=$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')
@@ -360,6 +374,20 @@ tar -tf "$RECOVERED_FILE" > /dev/null \
 log "Archive validation PASSED"
 
 # ── Write durable media offsite success signal ──────────────────────
+# Keep the reference across repeated empty or sharply smaller backups.
+REFERENCE_COUNT=$(python3 -IB -c 'import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])
+current=int(sys.argv[2])
+previous=0
+if p.is_file() and p.stat().st_size<=65536:
+    try:
+        d=json.loads(p.read_bytes())
+        previous=d.get("reference_count",d.get("file_count",0))
+    except (ValueError,AttributeError,OSError):
+        previous=0
+if type(previous)!=int or previous<0:
+    previous=0
+print(max(previous,current))' "$BACKUP_METADATA_PATH/media_backup_success.json" "$FILE_COUNT") || die "Media reference"
 TIMESTAMP_UTC=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 HOSTNAME_VAL=$(hostname 2>/dev/null || echo unknown)
 
@@ -371,6 +399,7 @@ SUCCESS_JSON=$(cat <<JSON
   "size_bytes": $SIZE_BYTES,
   "sha256": "$(_json_escape "$SHA256_LOCAL")",
   "file_count": $FILE_COUNT,
+  "reference_count": $REFERENCE_COUNT,
   "remote_target": "$(_json_escape "$REMOTE_TARGET")",
   "hostname": "$(_json_escape "$HOSTNAME_VAL")",
   "integrity_verified": true

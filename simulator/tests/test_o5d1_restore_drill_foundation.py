@@ -807,21 +807,9 @@ class TimeoutTests(TestCase):
 
 
 # ─────────────────────────────────────────────
-# OPTIONAL — real local PostgreSQL, opt-in only
-# ─────────────────────────────────────────────
-@unittest.skipUnless(_REAL_PG_OPT_IN, "set RESTORE_DRILL_TEST_REAL_PG=1 to run against a real local Postgres")
-class RealPostgresIntegrationTests(TestCase):
-    """Requires a real local PostgreSQL server reachable via DB_HOST/
-    DB_PORT with the dedicated trx_sim_drill role already provisioned
-    (RESTORE_DRILL_DB_USER/RESTORE_DRILL_DB_PASSWORD env), and a real
-    dump file producible via pg_dump of some source database. Never
-    auto-provisions or auto-detects — must be explicitly opted into,
-    since standing up real Postgres infrastructure is out of scope for
-    the default `manage.py test` run."""
-
+# Disposable cluster only. Never use credentials from Django settings.
+@unittest.skipUnless(_REAL_PG_OPT_IN, "Requires initdb and rclone in an isolated test host")
+class RealPostgresIntegrationTests(unittest.TestCase):
     def test_full_real_drill_against_real_postgres(self):
-        self.skipTest(
-            "Real-Postgres end-to-end wiring is an operator-provisioned "
-            "manual exercise (see O.5d-1 closing report) — this class "
-            "exists as the designated opt-in slot, not auto-implemented."
-        )
+        from deploy.scripts.recovery_lab import exercise
+        self.assertEqual(exercise(("local",)), ["local"])
