@@ -5,16 +5,9 @@ Microbloque O.4c-6 — LOAD_TEST_MODE Production Guard.
 Covers the guard added to trx_simulator/settings.py that refuses to
 boot when APP_ENV is "production" and LOAD_TEST_MODE=True.
 
-Deliberately DIFFERENT shape from every other O.4c guard: gated on
-APP_ENV == "production" ONLY, never "APP_ENV in {staging, production}".
-MED-3 Fase 0 confirmed this is an intentional, evidence-based
-deviation — simulator/ratelimit.py's own _load_test_mode() docstring
-says "only valid in staging .env files", deploy/.env.staging.template
-documents it as an expected staging workflow, and
-load_tests/run_load_test.sh is designed to run against a staging-like
-deployment. Staging is therefore deliberately EXEMPT from this guard —
-LOAD_TEST_MODE=True in staging is a legitimate, already-documented
-workflow, not a misconfiguration.
+The production startup check is intentionally narrower than the runtime
+rules tested below. A legacy staging setting can still be parsed. The
+offline laboratory does not use this exception or disable rate limits.
 
 Same subprocess-isolation technique as test_o4c1_app_env_sqlite_guard.py
 through test_o4c5_redis_url_production_guard.py — a settings.py guard

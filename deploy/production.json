@@ -135,7 +135,7 @@
   "simulator/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "simulator/account_analytics.py": "3f43f60140234128718e4fa9d4570b0f9b3ca62caef59c859d52a16a661ef913",
   "simulator/address_validators.py": "a45957a1545bb3c0ff02d9bc8a3472780528ac0c576205012404dc8a451614b6",
-  "simulator/admin.py": "e51738a939baf738473de2f70433eddb19c569208293200907f68df4987fc442",
+  "simulator/admin.py": "2c4de3017642b645e0878febfe93ba6031fe3ba02c3f9283cffd2ad867b8dab6",
   "simulator/aml.py": "6962e43123dcc19875d1845a22ebffa372dafa279c9fc15b32edf0907fd8c10f",
   "simulator/aml_admin.py": "21875f97801cddff0681113e824084fb6e17daa480266fce77dad0237859561c",
   "simulator/aml_center.py": "1787b54fe15b5dbe75e3edb6fc5cc3c098b9c4370281656329414b73b3a78a5a",
@@ -842,7 +842,15 @@
   "deploy/systemd/money-disaster-lab.timer": "436b82f68833b0ffc79042a3bddc3b08b7a0b196a8347ccbe1355468e9d46566",
   "simulator/disaster.py": "fc5d67c114bf5b27be0891b6d1474f4ca179a00172111d1416283eb5cad51191",
   "simulator/templates/admin/disaster_lab.html": "8bfc7c2952574e32c8d2b8dc351c9e340fba4f157e4258a081cbd3ec3710c7b3",
-  "deploy/scripts/media_restore_drill.sh": "17c45df5791e771f9b9bd2400e13174c2380c333d3ad5eb396d64b1f8a73d033"
+  "deploy/scripts/media_restore_drill.sh": "17c45df5791e771f9b9bd2400e13174c2380c333d3ad5eb396d64b1f8a73d033",
+  "load_tests/locustfile.py": "074d9a466b764600f29288ccf7e6f3065c7db0a16affa3bf8a65e84a83381d8c",
+  "load_tests/ws_load.py": "074d9a466b764600f29288ccf7e6f3065c7db0a16affa3bf8a65e84a83381d8c",
+  "load_tests/run_load_test.sh": "cbbb6ce7b0f38c930514e937f1fb2466f02740748a37fa58575f24e2bb8cda69",
+  "load_tests/requirements-load-test.txt": "6dd12cdf5dec4d328c141ab24420911828f8f32cea31b3a11463cb863e7f4b57",
+  "simulator/load_center.py": "da4f41d75133950705c1dc94352624f7a9fd114d2d994a5cf7840062688c7729",
+  "simulator/load_evidence.json": "8bb6d09711c3c1b1df5bd8d1903d062e93b322dc4e90bab62dfaeb0324045d39",
+  "simulator/templates/admin/load_center.html": "38fc0707327cc7f3e367f14445399b90abfb408e76ca63cffefbff1757c78a8e",
+  "deploy/CAPACITY.md": "500aff0522bacfeed14943aace73eac214e050443f27b9a56e9ebda9b0e04d62"
  },
  "omitted": [
   "pamm_wallet/account_detail.py",

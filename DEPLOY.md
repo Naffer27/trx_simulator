@@ -784,54 +784,9 @@ cp /var/lib/redis/trx_sim_dump.rdb /var/backups/trx_sim/redis_$(date +%Y%m%d_%H%
 
 ## Load Testing
 
-### Prerequisites
-
-```bash
-pip install -r load_tests/requirements-load-test.txt
-
-# Create test users (run once)
-python manage.py shell -c "
-from django.contrib.auth import get_user_model
-U = get_user_model()
-for i in range(1, 21):
-    u, _ = U.objects.get_or_create(username=f'loadtest_{i}')
-    u.set_password('LoadTest123!')
-    u.save()
-staff, _ = U.objects.get_or_create(username='loadtest_staff')
-staff.set_password('LoadTest123!')
-staff.is_staff = True
-staff.save()
-print('Done')
-"
-
-# Add to .env before running load tests:
-# LOAD_TEST_MODE=True
-# Restart Daphne after adding it.
-```
-
-### Run load tests
-
-```bash
-# HTTP load test (headless, 5 min):
-bash load_tests/run_load_test.sh --type http --headless --users 50 --spawn-rate 5 --run-time 5m
-
-# WebSocket — connect scenario:
-bash load_tests/run_load_test.sh --type ws --scenario connect --users 30 --ticks 30
-
-# WebSocket — sustained (2 min per user):
-bash load_tests/run_load_test.sh --type ws --scenario sustained --users 20 --duration 120
-
-# WebSocket — reconnect storm:
-bash load_tests/run_load_test.sh --type ws --scenario reconnect --users 50 --reconnects 10
-```
-
-### After load tests
-
-```bash
-# Disable LOAD_TEST_MODE in .env and restart Daphne
-# Reset peak metrics:
-python manage.py reset_peaks --confirm
-```
+Use the [offline load laboratory](deploy/CAPACITY.md) in a disposable development
+copy. Keep production rate limits enabled. The Admin center presents aggregate
+results and draft goals. There is no production load-test endpoint.
 
 ---
 

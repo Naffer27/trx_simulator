@@ -6677,8 +6677,12 @@ class MoneyBrokerAdminSite(admin.AdminSite):
         from .ops_history import admin_history
         from .ddos import center as ddos_center
         from .recovery_center import center as recovery_center
+        from . import load_center
         from .disaster import save as save_disaster_targets
         return [
+            path("carga/", self.admin_view(load_center.center), name="money_capacity_center"),
+            path("carga/objetivos/", self.admin_view(load_center.save), name="money_capacity_targets"),
+            path("carga/mediciones.csv", self.admin_view(load_center.export), name="money_capacity_csv"),
             path("respaldos/objetivos/", self.admin_view(save_disaster_targets), name="money_disaster_targets"),
             path("respaldos/", self.admin_view(recovery_center), name="money_recovery_center"),
             path("proteccion-ddos/", self.admin_view(ddos_center), name="money_ddos_center"),
@@ -6823,6 +6827,10 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                     section_models.insert(0, {
                         "name": "Centro de Respaldos y Recuperación", "object_name": "MoneyRecoveryCenter",
                         "admin_url": reverse("admin:money_recovery_center"), "add_url": None, "view_only": True,
+                    })
+                    section_models.insert(0, {
+                        "name": "Centro de Carga y Escalabilidad", "object_name": "MoneyCapacityCenter",
+                        "admin_url": reverse("admin:money_capacity_center"), "add_url": None, "view_only": True,
                     })
             if section_label == "compliance" and request.user.has_perm("simulator.view_privacy_center"):
                 section_models.insert(0, {

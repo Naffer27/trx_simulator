@@ -1,0 +1,100 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> &rsaquo; Operaciones &rsaquo; Carga y escalabilidad</div>
+{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<style>
+#mb44{--ink:var(--body-fg,#1e303f);--paper:var(--body-bg,#fff);--line:var(--hairline-color,#dbe4ec);--soft:var(--darkened-bg,#f4f7fa);color:var(--ink);max-width:1160px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+#mb44 *{box-sizing:border-box}
+#mb44 h1,#mb44 h2,#mb44 p{font-family:inherit;font-weight:inherit;color:inherit;line-height:1.45;margin:0}
+#mb44 h1{font-weight:720;font-size:clamp(21px,3vw,31px);line-height:1.15;color:white;margin:6px 0 12px}
+#mb44 h2{padding:0;text-transform:none;letter-spacing:0;font-weight:690;font-size:18px;background:transparent;margin-bottom:7px}
+#mb44 section,#mb44 .hero{border:1px solid var(--line);border-radius:13px;padding:clamp(12px,2.5vw,24px);margin:0 0 16px}
+#mb44 .hero{background:#102537;color:#ecf5ff;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:18px;border-color:#102537}
+#mb44 .hero strong{color:#ffd54e;font-size:12px;letter-spacing:1.3px}
+#mb44 .hero p{font-size:13px;color:#c2d6e6}
+#mb44 .action{background:#ffcf32;color:#102537;border:0;border-radius:8px;font:650 14px/1.5 system-ui;padding:10px 16px;cursor:pointer;display:inline-block;white-space:normal}
+#mb44 .action:hover{background:#ffe184}
+#mb44 .action:focus-visible,#mb44 summary:focus-visible{outline:3px solid #398ec1;outline-offset:3px}
+#mb44 .cards,#mb44 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(182px,100%),1fr));gap:12px;margin:0 0 16px}
+#mb44 .cards article{min-width:0;border:1px solid var(--line);border-radius:11px;padding:14px 16px}
+#mb44 .cards b{font-size:26px;display:block;margin:.15em 0;font-variant-numeric:tabular-nums}
+#mb44 small{font-size:12px;color:inherit;opacity:.88}
+#mb44 .stage{margin-top:18px;display:grid;grid-template-columns:110px minmax(60px,1fr) 108px;gap:12px;align-items:center}
+#mb44 .track{height:12px;background:var(--soft);border-radius:8px;overflow:hidden}
+#mb44 .track span{display:block;border-radius:8px;height:100%;background:#278780}
+#mb44 .stage b:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#mb44 .note{padding:13px 16px;background:var(--soft);border-left:4px solid #efba19;margin-top:16px}
+#mb44 .scroll{overflow:auto;max-width:100%;margin:8px 0}
+#mb44 table{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse}
+#mb44 td,#mb44 th{text-align:right;white-space:nowrap;padding:9px 11px;vertical-align:middle;font:inherit;border-bottom:1px solid var(--line)}
+#mb44 th{font-weight:630}
+#mb44 td:first-child,#mb44 th:first-child{text-align:left}
+#mb44 thead th{background:var(--soft);color:inherit}
+#mb44 details{border-top:1px solid var(--line);margin-top:12px}
+#mb44 summary{padding:12px 0 2px;font-weight:650;cursor:pointer}
+#mb44 label{display:block;color:inherit;font:inherit;font-weight:580}
+#mb44 input[type=number]{width:100%;min-width:0;margin-top:6px;padding:10px;font-size:16px;border-radius:7px}
+#mb44 .fields{margin-top:14px}
+#mb44 footer{background:transparent;display:block;padding:0;font-size:12px;text-align:left}
+@media(max-width:600px){#mb44 .stage{grid-template-columns:1fr 1fr;gap:5px}#mb44 .track{grid-row:2;grid-column:1/-1}#mb44 td,#mb44 th{font-size:13px;padding:8px}}
+</style>
+<div id="mb44">
+<div class="hero">
+ <div><strong>MONEY BROKER &nbsp; / &nbsp; CARGA 44</strong>
+ <h1>Centro de Carga y Escalabilidad</h1>
+ <p>Datos ficticios · Ensayo local con el perfil del VPS{% if lab %} · {{ lab.at }}{% endif %}</p></div>
+ {% if lab %}<a class="action" href="{% url 'admin:money_capacity_csv' %}">Descargar CSV ↓</a>{% endif %}
+</div>
+{% if invalid %}
+<section role="alert"><h2>Informe no verificable</h2><p>Comprueba el archivo de resultados del laboratorio antes de interpretar la capacidad.</p></section>
+{% else %}
+<div class="cards">
+ <article>Usuarios simultáneos<b>{{ lab.clients }}</b><small>{{ lab.streams }} conexiones de Charts</small></article>
+ <article>Cierres conciliados<b>{{ lab.total }} / {{ lab.total }}</b><small>Un cierre por cuenta</small></article>
+ <article>Errores del ensayo válido<b>0</b><small>{{ lab.total }} reintentos sin duplicados</small></article>
+ <article>Tiempo sostenido<b>{% if lab.minutes %}{{ lab.minutes }} min{% else %}{{ lab.peak.hold }} s{% endif %}</b><small>{{ lab.peak.rounds }} ciclos con {{ lab.clients }} usuarios</small></article>
+</div>
+<section>
+ <h2>Tiempo de apertura por nivel de carga</h2>
+ <p>El 95 % de las aperturas se confirmó en el tiempo indicado o antes. Las barras comparan los tiempos de esta prueba.</p>
+ {% for s in lab.levels %}
+ <div class="stage"><b>{{ s.n }} usuarios</b><div aria-hidden="true" class="track"><span style="width:{{ s.width }}%"></span></div><b>{{ s.metrics.open.2 }} ms</b></div>
+ {% endfor %}
+ <p class="note"><b>{% if lab.full %}75 % de avance interno.{% else %}Ensayo parcial.{% endif %}</b> El límite de clientes en producción sigue pendiente de validación. Falta repetir el recorrido desde otro equipo con navegador, red y servidores comparables, y verificar el margen de capacidad.</p>
+</section>
+<section>
+ <h2>Recorrido y recursos</h2>
+ <p>En cada nivel se abrieron gráficos y listas de precios. Cada cuenta creó y canceló una orden pendiente, abrió una posición y la cerró. El segundo intento de cierre recibió el rechazo esperado. Tras reconectar, el ensayo mantuvo las cotizaciones, las consultas de cartera y las tareas de prueba.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="Recursos por nivel de carga">
+ <table><thead><tr><th>Usuarios</th><th>Cierres</th><th>Precios entregados</th><th>CPU media</th><th>Memoria máx.</th><th>Redis final</th></tr></thead>
+ <tbody>{% for s in lab.levels %}<tr><th scope="row">{{ s.n }}</th><td>{{ s.verified }}</td><td>{{ s.metrics.tick.0 }}</td><td>{{ s.cpu }} %</td><td>{{ s.rss }} MiB</td><td>{{ s.redis }} MiB</td></tr>{% endfor %}</tbody></table>
+ </div>
+ <small>CPU y memoria corresponden al proceso de prueba local. La memoria es el máximo acumulado. Redis es temporal y la tarea de Celery usa una cola en memoria.</small>
+ <p class="note"><b>Conexiones de PostgreSQL.</b> En un intento anterior, dos ensayos simultáneos agotaron las conexiones del laboratorio. Ese intento se descartó. El generador comprueba ahora la disponibilidad y permite un solo ensayo a la vez por usuario local.</p>
+ {% for s in lab.levels %}
+ <details><summary>{{ s.n }} usuarios · {{ s.rounds }} ciclos · Ver tiempos en milisegundos</summary>
+ <div class="scroll" tabindex="0" role="region" aria-label="Tiempos con {{ s.n }} usuarios">
+ <table><thead><tr><th>Etapa</th><th>Muestras</th><th>Mediana</th><th>p95</th><th>p99</th><th>Máximo</th></tr></thead>
+ <tbody>{% for label,count,median,p95,p99,maximum in s.details %}<tr><th scope="row">{{ label }}</th><td>{{ count }}</td><td>{{ median }}</td><td>{{ p95 }}</td><td>{{ p99 }}</td><td>{{ maximum }}</td></tr>{% endfor %}</tbody></table>
+ </div></details>
+ {% endfor %}
+</section>
+{% endif %}
+<section id="objetivos">
+ <h2>Objetivos de prueba · Sin aprobar</h2>{% if revision %}<p>Versión guardada del borrador · {{ revision }}</p>{% endif %}
+ <p>Esta comparación usa el último nivel del ensayo. Guardar un borrador solo cambia la referencia del panel. Las pruebas se ejecutan fuera de Money.</p>
+ {% if draft_error %}<p class="note" role="alert">No se pudo leer el borrador.</p>{% endif %}
+ {% if goals %}<div class="scroll" role="region" aria-label="Comparación de objetivos" tabindex="0">
+ <table><thead><tr><th>Indicador</th><th>Objetivo</th><th>Medición</th><th>Resultado</th></tr></thead>
+ <tbody>{% for name,goal,actual,unit,status in goals %}<tr><th scope="row">{{ name }}</th><td>{% if goal %}{{ goal }}{{ unit }}{% else %}—{% endif %}</td><td>{{ actual }}{{ unit }}</td><td>{{ status }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+ {% if form %}
+ <form method="post" action="{% url 'admin:money_capacity_targets' %}">{% csrf_token %}{{ form.revision }}
+ <div class="fields">{% for field in form.visible_fields %}<div>{{ field.label_tag }}{{ field }}</div>{% endfor %}</div>
+ <button class="action" type="submit">Guardar borrador</button></form>
+ {% endif %}
+</section>
+{% if lab %}<footer>Ensayo {{ lab.digest }} · Generador {{ lab.driver }} · Accesos ficticios con contraseña de prueba simplificada · Sin pagos, correo ni liquidez externa</footer>{% endif %}
+</div>
+{% endblock %}
