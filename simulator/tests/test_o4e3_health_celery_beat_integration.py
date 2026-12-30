@@ -53,7 +53,11 @@ class _StaffClientMixin:
         self.staff = make_user(username=f"o4e3_staff_{id(self)}")
         self.staff.is_staff = True
         self.staff.save()
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        self.staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
         super().setUp()
 
 
@@ -253,13 +257,21 @@ class AuthRegressionTests(TestCase):
 
     def test_staff_still_allowed(self):
         staff = make_user(username="o4e3_staff_regress", is_staff=True)
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(staff)
         self.client.force_login(staff)
+        _set_2fa_verified(self.client)
         resp = self.client.get(HEALTH_DETAIL_URL)
         self.assertIn(resp.status_code, (200, 503))
 
     def test_db_and_redis_keys_still_present(self):
         staff = make_user(username="o4e3_staff_keys", is_staff=True)
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(staff)
         self.client.force_login(staff)
+        _set_2fa_verified(self.client)
         data = self.client.get(HEALTH_DETAIL_URL).json()
         self.assertIn("db", data)
         self.assertIn("redis", data)

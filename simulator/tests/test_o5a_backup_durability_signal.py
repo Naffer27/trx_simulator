@@ -273,7 +273,11 @@ class _StaffClientMixin:
         self.staff = make_user(username=f"o5a_staff_{id(self)}")
         self.staff.is_staff = True
         self.staff.save()
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        self.staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
         super().setUp()
 
 

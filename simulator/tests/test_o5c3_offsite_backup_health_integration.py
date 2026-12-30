@@ -394,7 +394,11 @@ class _StaffClientMixin:
         self.staff = make_user(username=f"o5c3_staff_{id(self)}")
         self.staff.is_staff = True
         self.staff.save()
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        self.staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
         super().setUp()
 
 
@@ -681,6 +685,8 @@ class AuthRegressionTests(TestCase):
         # health_detail_view only checks .filter(confirmed=True).exists()
         # for this gate — it never decrypts .secret, so a raw placeholder
         # value is sufficient here.
+        from simulator.tests.test_staff_access import perm
+        user.user_permissions.add(perm("can_view_ops"))
         TOTPDevice.objects.create(user=user, confirmed=True, secret="placeholder")
         self.client.force_login(user)
 

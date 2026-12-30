@@ -408,7 +408,11 @@ class _StaffClientMixin:
         self.staff = make_user(username=f"o5e3_staff_{id(self)}")
         self.staff.is_staff = True
         self.staff.save()
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        self.staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
         super().setUp()
 
 
@@ -714,6 +718,8 @@ class AuthRegressionTests(TestCase):
         user = make_user(username="o5e3_totp_staff")
         user.is_staff = True
         user.save()
+        from simulator.tests.test_staff_access import perm
+        user.user_permissions.add(perm("can_view_ops"))
         TOTPDevice.objects.create(user=user, confirmed=True, secret="placeholder")
         self.client.force_login(user)
 

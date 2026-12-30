@@ -1,0 +1,3570 @@
+{
+ "mt5_bridge/__init__.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Puente Money Broker <-> MT5. Ver contracts.py y factory.py.\"\"\"\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/admin.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "from django.contrib import admin\n",
+     "\n",
+     "from .models import Mt5Account\n",
+     "\n",
+     "\n",
+     "@admin.register(Mt5Account)\n",
+     "class Mt5AccountAdmin(admin.ModelAdmin):\n",
+     "    list_display = (\"login\", \"user\", \"is_demo\", \"group\", \"leverage\", \"status\",\n",
+     "                    \"last_balance\", \"last_equity\", \"last_synced_at\")\n",
+     "    list_filter = (\"is_demo\", \"status\")\n",
+     "    search_fields = (\"login\", \"user__username\", \"user__email\")\n",
+     "    readonly_fields = (\"user\", \"login\", \"server\", \"group\", \"leverage\", \"is_demo\",\n",
+     "                       \"request_id\", \"last_balance\", \"last_equity\", \"last_synced_at\",\n",
+     "                       \"created_at\", \"updated_at\")\n",
+     "\n",
+     "    def has_add_permission(self, request):\n",
+     "        return False  # las cuentas se abren desde el flujo, no a mano\n",
+     "\n",
+     "    def has_delete_permission(self, request, obj=None):\n",
+     "        return False\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/apps.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "from django.apps import AppConfig\n",
+     "\n",
+     "\n",
+     "class Mt5BridgeConfig(AppConfig):\n",
+     "    default_auto_field = \"django.db.models.BigAutoField\"\n",
+     "    name = \"mt5_bridge\"\n",
+     "    verbose_name = \"MT5\"\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/contracts.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Contrato unico entre Money Broker y un servidor MT5.\n",
+     "\n",
+     "Todo el codigo de Money Broker habla SOLO con `Mt5Adapter`. Hoy la\n",
+     "implementacion es `SimulatedMt5`; cuando exista un servidor MT5 real\n",
+     "(proveedor o licencia propia) se escribe otro adaptador con estos mismos\n",
+     "metodos y no se cambia nada mas.\n",
+     "\n",
+     "Reglas de diseno:\n",
+     "- Dinero siempre en Decimal.\n",
+     "- Los rechazos de trading (sin margen, simbolo invalido) se devuelven como\n",
+     "  OrderResult(ok=False, retcode=...), igual que MT5. Los errores de uso\n",
+     "  (cuenta inexistente) lanzan excepcion.\n",
+     "- Las operaciones que mueven dinero o abren posiciones aceptan\n",
+     "  `request_id`: repetir el mismo id devuelve el resultado original y nunca\n",
+     "  duplica la operacion (reintentos seguros).\n",
+     "\"\"\"\n",
+     "from __future__ import annotations\n",
+     "\n",
+     "from dataclasses import dataclass\n",
+     "from datetime import datetime\n",
+     "from decimal import Decimal\n",
+     "from enum import Enum\n",
+     "from typing import Optional, Protocol, Sequence, runtime_checkable\n",
+     "\n",
+     "# Codigos de retorno con el mismo significado que MT5.\n",
+     "RET_OK = 10009\n",
+     "RET_INVALID = 10013\n",
+     "RET_NO_MONEY = 10019\n",
+     "RET_INVALID_VOLUME = 10014\n",
+     "RET_NO_POSITION = 10036\n",
+     "\n",
+     "\n",
+     "class Mt5Error(Exception):\n",
+     "    code = \"mt5_error\"\n",
+     "\n",
+     "\n",
+     "class Mt5NotConfigured(Mt5Error):\n",
+     "    code = \"mt5_not_configured\"\n",
+     "\n",
+     "\n",
+     "class Mt5Unavailable(Mt5Error):\n",
+     "    code = \"mt5_unavailable\"\n",
+     "\n",
+     "\n",
+     "class Mt5AccountNotFound(Mt5Error):\n",
+     "    code = \"mt5_account_not_found\"\n",
+     "\n",
+     "\n",
+     "class Mt5InvalidRequest(Mt5Error):\n",
+     "    code = \"mt5_invalid_request\"\n",
+     "\n",
+     "\n",
+     "class Side(str, Enum):\n",
+     "    BUY = \"buy\"\n",
+     "    SELL = \"sell\"\n",
+     "\n",
+     "\n",
+     "@dataclass(frozen=True)\n",
+     "class Mt5Account:\n",
+     "    login: int\n",
+     "    name: str\n",
+     "    email: str\n",
+     "    group: str\n",
+     "    leverage: int\n",
+     "    currency: str\n",
+     "    is_demo: bool\n",
+     "    balance: Decimal\n",
+     "    equity: Decimal\n",
+     "    margin: Decimal\n",
+     "    free_margin: Decimal\n",
+     "\n",
+     "\n",
+     "@dataclass(frozen=True)\n",
+     "class Mt5Position:\n",
+     "    ticket: int\n",
+     "    login: int\n",
+     "    symbol: str\n",
+     "    side: Side\n",
+     "    volume: Decimal\n",
+     "    open_price: Decimal\n",
+     "    current_price: Decimal\n",
+     "    profit: Decimal\n",
+     "    sl: Optional[Decimal]\n",
+     "    tp: Optional[Decimal]\n",
+     "    opened_at: datetime\n",
+     "\n",
+     "\n",
+     "@dataclass(frozen=True)\n",
+     "class Mt5Deal:\n",
+     "    ticket: int\n",
+     "    login: int\n",
+     "    kind: str  # \"buy\" | \"sell\" | \"balance\"\n",
+     "    symbol: str\n",
+     "    volume: Decimal\n",
+     "    price: Decimal\n",
+     "    profit: Decimal\n",
+     "    amount: Decimal  # solo para kind == \"balance\"\n",
+     "    comment: str\n",
+     "    time: datetime\n",
+     "    position_ticket: Optional[int] = None\n",
+     "\n",
+     "\n",
+     "@dataclass(frozen=True)\n",
+     "class OrderResult:\n",
+     "    ok: bool\n",
+     "    retcode: int\n",
+     "    message: str\n",
+     "    position_ticket: Optional[int] = None\n",
+     "    deal_ticket: Optional[int] = None\n",
+     "    price: Optional[Decimal] = None\n",
+     "\n",
+     "\n",
+     "@runtime_checkable\n",
+     "class Mt5Adapter(Protocol):\n",
+     "    def create_account(\n",
+     "        self, *, name: str, email: str, group: str, leverage: int,\n",
+     "        is_demo: bool, password: str, request_id: Optional[str] = None,\n",
+     "    ) -> Mt5Account: ...\n",
+     "\n",
+     "    def set_password(\n",
+     "        self, *, login: int, new_password: str,\n",
+     "    ) -> None: ...\n",
+     "\n",
+     "    def get_account(self, login: int) -> Mt5Account: ...\n",
+     "\n",
+     "    def list_positions(self, login: int) -> Sequence[Mt5Position]: ...\n",
+     "\n",
+     "    def list_deals(\n",
+     "        self, login: int, since: Optional[datetime] = None,\n",
+     "    ) -> Sequence[Mt5Deal]: ...\n",
+     "\n",
+     "    def place_order(\n",
+     "        self, *, login: int, symbol: str, side: Side, volume: Decimal,\n",
+     "        sl: Optional[Decimal] = None, tp: Optional[Decimal] = None,\n",
+     "        comment: str = \"\", request_id: Optional[str] = None,\n",
+     "    ) -> OrderResult: ...\n",
+     "\n",
+     "    def close_position(\n",
+     "        self, *, login: int, ticket: int, volume: Optional[Decimal] = None,\n",
+     "        request_id: Optional[str] = None,\n",
+     "    ) -> OrderResult: ...\n",
+     "\n",
+     "    def balance_operation(\n",
+     "        self, *, login: int, amount: Decimal, comment: str,\n",
+     "        request_id: Optional[str] = None,\n",
+     "    ) -> OrderResult: ...\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/factory.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Punto unico para obtener el adaptador MT5.\n",
+     "\n",
+     "Ajustes (settings de Django o variables de entorno):\n",
+     "- MT5_ENABLED  (default False): interruptor general. Apagado = nada de MT5.\n",
+     "- MT5_ADAPTER  (default \"simulated\"): \"simulated\" hoy; \"real\" cuando exista.\n",
+     "\"\"\"\n",
+     "from __future__ import annotations\n",
+     "\n",
+     "import os\n",
+     "import threading\n",
+     "from typing import Optional\n",
+     "\n",
+     "from .contracts import Mt5Adapter, Mt5NotConfigured\n",
+     "from .simulated import SimulatedMt5\n",
+     "\n",
+     "_lock = threading.Lock()\n",
+     "_instance: Optional[Mt5Adapter] = None\n",
+     "\n",
+     "\n",
+     "def _setting(name: str, default: str) -> str:\n",
+     "    try:\n",
+     "        from django.conf import settings\n",
+     "        value = getattr(settings, name, None)\n",
+     "        if value is not None:\n",
+     "            return str(value)\n",
+     "    except Exception:  # sin Django configurado (tests sueltos)\n",
+     "        pass\n",
+     "    return os.environ.get(name, default)\n",
+     "\n",
+     "\n",
+     "def enabled() -> bool:\n",
+     "    return _setting(\"MT5_ENABLED\", \"false\").strip().lower() in {\"1\", \"true\", \"yes\", \"on\"}\n",
+     "\n",
+     "\n",
+     "def get_adapter() -> Mt5Adapter:\n",
+     "    global _instance\n",
+     "    with _lock:\n",
+     "        if _instance is None:\n",
+     "            kind = _setting(\"MT5_ADAPTER\", \"simulated\").strip().lower()\n",
+     "            if kind == \"simulated\":\n",
+     "                _instance = SimulatedMt5()\n",
+     "            else:\n",
+     "                raise Mt5NotConfigured(\n",
+     "                    f\"adaptador MT5 '{kind}' no esta disponible todavia\")\n",
+     "        return _instance\n",
+     "\n",
+     "\n",
+     "def reset_adapter() -> None:\n",
+     "    \"\"\"Solo para tests: descarta el adaptador y su estado.\"\"\"\n",
+     "    global _instance\n",
+     "    with _lock:\n",
+     "        _instance = None\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/migrations/0001_initial.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "# Generated by Django 5.2.20 on 2026-12-04 14:36\n",
+     "\n",
+     "import django.db.models.deletion\n",
+     "from django.conf import settings\n",
+     "from django.db import migrations, models\n",
+     "\n",
+     "\n",
+     "class Migration(migrations.Migration):\n",
+     "\n",
+     "    initial = True\n",
+     "\n",
+     "    dependencies = [\n",
+     "        migrations.swappable_dependency(settings.AUTH_USER_MODEL),\n",
+     "    ]\n",
+     "\n",
+     "    operations = [\n",
+     "        migrations.CreateModel(\n",
+     "            name='Mt5Account',\n",
+     "            fields=[\n",
+     "                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),\n",
+     "                ('login', models.BigIntegerField(help_text='Numero de cuenta en el servidor MT5', unique=True)),\n",
+     "                ('server', models.CharField(blank=True, default='', max_length=80)),\n",
+     "                ('group', models.CharField(max_length=80)),\n",
+     "                ('leverage', models.PositiveIntegerField()),\n",
+     "                ('is_demo', models.BooleanField(default=True)),\n",
+     "                ('status', models.CharField(choices=[('active', 'Activa'), ('disabled', 'Desactivada')], default='active', max_length=12)),\n",
+     "                ('request_id', models.CharField(max_length=64, unique=True)),\n",
+     "                ('last_balance', models.DecimalField(blank=True, decimal_places=2, max_digits=18, null=True)),\n",
+     "                ('last_equity', models.DecimalField(blank=True, decimal_places=2, max_digits=18, null=True)),\n",
+     "                ('last_synced_at', models.DateTimeField(blank=True, null=True)),\n",
+     "                ('created_at', models.DateTimeField(auto_now_add=True)),\n",
+     "                ('updated_at', models.DateTimeField(auto_now=True)),\n",
+     "                ('user', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='mt5_accounts', to=settings.AUTH_USER_MODEL)),\n",
+     "            ],\n",
+     "            options={\n",
+     "                'ordering': ['-created_at'],\n",
+     "                'indexes': [models.Index(fields=['user', 'status'], name='mt5_acct_user_status_idx')],\n",
+     "            },\n",
+     "        ),\n",
+     "    ]\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/migrations/0002_mt5account_mb_account_id.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "from django.db import migrations, models\n",
+     "\n",
+     "\n",
+     "class Migration(migrations.Migration):\n",
+     "\n",
+     "    dependencies = [\n",
+     "        (\"mt5_bridge\", \"0001_initial\"),\n",
+     "    ]\n",
+     "\n",
+     "    operations = [\n",
+     "        migrations.AddField(\n",
+     "            model_name=\"mt5account\",\n",
+     "            name=\"mb_account_id\",\n",
+     "            field=models.PositiveIntegerField(\n",
+     "                blank=True, null=True, unique=True,\n",
+     "                help_text=\"ID de la cuenta MB vinculada (vacio si es una cuenta MT5 suelta)\",\n",
+     "            ),\n",
+     "        ),\n",
+     "    ]\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/migrations/__init__.py": {
+  "source": null,
+  "edits": []
+ },
+ "mt5_bridge/models.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Vinculo entre un cliente de Money Broker y sus cuentas en el servidor MT5.\n",
+     "\n",
+     "Un cliente puede tener VARIAS cuentas MT5 (por eso es FK, no OneToOne): el\n",
+     "CRM se organiza por cliente y cada login MT5 es solo una cuenta mas.\n",
+     "\n",
+     "Esta tabla NO guarda dinero de verdad: `last_balance`/`last_equity` son una\n",
+     "copia de lectura para mostrar en el CRM. La fuente de verdad del saldo MT5 es\n",
+     "el servidor MT5. No toca Wallet, TradingAccount ni el ledger.\n",
+     "\"\"\"\n",
+     "from django.conf import settings\n",
+     "from django.db import models\n",
+     "\n",
+     "\n",
+     "class Mt5Account(models.Model):\n",
+     "    STATUS_ACTIVE = \"active\"\n",
+     "    STATUS_DISABLED = \"disabled\"\n",
+     "    STATUS_CHOICES = [\n",
+     "        (STATUS_ACTIVE, \"Activa\"),\n",
+     "        (STATUS_DISABLED, \"Desactivada\"),\n",
+     "    ]\n",
+     "\n",
+     "    user = models.ForeignKey(\n",
+     "        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name=\"mt5_accounts\",\n",
+     "    )\n",
+     "    login = models.BigIntegerField(unique=True, help_text=\"Numero de cuenta en el servidor MT5\")\n",
+     "    server = models.CharField(max_length=80, blank=True, default=\"\")\n",
+     "    group = models.CharField(max_length=80)\n",
+     "    leverage = models.PositiveIntegerField()\n",
+     "    is_demo = models.BooleanField(default=True)\n",
+     "    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ACTIVE)\n",
+     "\n",
+     "    # Cuenta MB (simulator.TradingAccount) a la que da acceso este login: una\n",
+     "    # cuenta, dos puertas (MB Charts y MT5). Es solo el numero de la cuenta, sin\n",
+     "    # llave foranea a otra app, para no acoplar migraciones ni tocar su tabla.\n",
+     "    mb_account_id = models.PositiveIntegerField(\n",
+     "        null=True, blank=True, unique=True,\n",
+     "        help_text=\"ID de la cuenta MB vinculada (vacio si es una cuenta MT5 suelta)\",\n",
+     "    )\n",
+     "\n",
+     "    # Clave de idempotencia de la creacion: repetir la misma solicitud no\n",
+     "    # crea otra cuenta (ni aqui ni en MT5).\n",
+     "    request_id = models.CharField(max_length=64, unique=True)\n",
+     "\n",
+     "    # Copia de lectura (no es fuente de verdad).\n",
+     "    last_balance = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)\n",
+     "    last_equity = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)\n",
+     "    last_synced_at = models.DateTimeField(null=True, blank=True)\n",
+     "\n",
+     "    created_at = models.DateTimeField(auto_now_add=True)\n",
+     "    updated_at = models.DateTimeField(auto_now=True)\n",
+     "\n",
+     "    class Meta:\n",
+     "        ordering = [\"-created_at\"]\n",
+     "        indexes = [models.Index(fields=[\"user\", \"status\"], name=\"mt5_acct_user_status_idx\")]\n",
+     "\n",
+     "    def __str__(self):\n",
+     "        kind = \"demo\" if self.is_demo else \"real\"\n",
+     "        return f\"MT5 {self.login} ({kind}) user={self.user_id}\"\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/passwords.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Reglas de contrasena para cuentas MT5.\n",
+     "\n",
+     "La contrasena la elige el cliente. Money Broker NUNCA la guarda, la registra\n",
+     "ni la envia por correo: solo la pasa al servidor MT5 en el momento de crear\n",
+     "la cuenta o de restablecerla. Estas reglas son conservadoras; el servidor MT5\n",
+     "real aplica las suyas y puede rechazar mas.\n",
+     "\"\"\"\n",
+     "from __future__ import annotations\n",
+     "\n",
+     "from .contracts import Mt5InvalidRequest\n",
+     "\n",
+     "MIN_LEN = 8\n",
+     "MAX_LEN = 16\n",
+     "MIN_CLASSES = 3  # de: mayuscula, minuscula, digito, simbolo\n",
+     "\n",
+     "\n",
+     "def validate_password(password: str) -> None:\n",
+     "    if not isinstance(password, str) or not (MIN_LEN <= len(password) <= MAX_LEN):\n",
+     "        raise Mt5InvalidRequest(f\"La contraseña debe tener entre {MIN_LEN} y {MAX_LEN} caracteres.\")\n",
+     "    if any(ch.isspace() for ch in password):\n",
+     "        raise Mt5InvalidRequest(\"La contraseña no puede tener espacios.\")\n",
+     "    classes = sum([\n",
+     "        any(c.isupper() for c in password),\n",
+     "        any(c.islower() for c in password),\n",
+     "        any(c.isdigit() for c in password),\n",
+     "        any(not c.isalnum() for c in password),\n",
+     "    ])\n",
+     "    if classes < MIN_CLASSES:\n",
+     "        raise Mt5InvalidRequest(\n",
+     "            \"Usa al menos 3 tipos: mayúscula, minúscula, número y símbolo.\")\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/services.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Casos de uso del CRM sobre MT5. Todo pasa por el adaptador (factory).\"\"\"\n",
+     "from __future__ import annotations\n",
+     "\n",
+     "from decimal import Decimal\n",
+     "from typing import Iterable, Optional\n",
+     "\n",
+     "from django.contrib.auth import get_user_model\n",
+     "from django.db import IntegrityError, transaction\n",
+     "from django.utils import timezone\n",
+     "\n",
+     "from . import factory\n",
+     "from .contracts import Mt5InvalidRequest, Mt5NotConfigured\n",
+     "from .passwords import validate_password\n",
+     "from .models import Mt5Account\n",
+     "\n",
+     "User = get_user_model()\n",
+     "\n",
+     "\n",
+     "def _require_enabled() -> None:\n",
+     "    if not factory.enabled():\n",
+     "        raise Mt5NotConfigured(\"MT5 esta apagado (MT5_ENABLED=false)\")\n",
+     "\n",
+     "\n",
+     "def open_account(*, user, group: str, leverage: int, is_demo: bool, password: str,\n",
+     "                 request_id: str) -> Mt5Account:\n",
+     "    \"\"\"Abre una cuenta MT5 para `user` y la vincula en el CRM.\n",
+     "\n",
+     "    `password` la elige el cliente: se valida, se entrega al servidor MT5 y\n",
+     "    NO se guarda ni se registra en ningun lado de Money Broker.\n",
+     "\n",
+     "    Es idempotente por `request_id`: repetir la llamada devuelve la misma\n",
+     "    cuenta. Si la cuenta se crea en MT5 pero falla el guardado local, el\n",
+     "    reintento con el mismo `request_id` la recupera (el adaptador tambien es\n",
+     "    idempotente), asi no quedan cuentas huerfanas.\n",
+     "    \"\"\"\n",
+     "    _require_enabled()\n",
+     "    if not request_id:\n",
+     "        raise Mt5InvalidRequest(\"request_id es obligatorio\")\n",
+     "\n",
+     "    existing = Mt5Account.objects.filter(request_id=request_id).first()\n",
+     "    if existing is not None:\n",
+     "        if existing.user_id != user.pk:\n",
+     "            raise Mt5InvalidRequest(\"request_id ya pertenece a otro cliente\")\n",
+     "        return existing\n",
+     "    validate_password(password)\n",
+     "\n",
+     "    name = (user.get_full_name() or user.get_username()).strip()\n",
+     "    snap = factory.get_adapter().create_account(\n",
+     "        name=name, email=(user.email or \"\").strip(), group=group,\n",
+     "        leverage=leverage, is_demo=is_demo, password=password, request_id=request_id,\n",
+     "    )\n",
+     "    try:\n",
+     "        with transaction.atomic():\n",
+     "            return Mt5Account.objects.create(\n",
+     "                user=user, login=snap.login, group=snap.group, leverage=snap.leverage,\n",
+     "                is_demo=snap.is_demo, request_id=request_id,\n",
+     "                last_balance=snap.balance, last_equity=snap.equity,\n",
+     "                last_synced_at=timezone.now(),\n",
+     "            )\n",
+     "    except IntegrityError:\n",
+     "        return Mt5Account.objects.get(request_id=request_id)\n",
+     "\n",
+     "\n",
+     "def enable_for_mb_account(*, user, mb_account_id: int, mb_balance, group: str, leverage: int,\n",
+     "                          is_demo: bool, password: str, request_id: str) -> Mt5Account:\n",
+     "    \"\"\"Da acceso MT5 a una cuenta MB existente (una cuenta, dos puertas).\n",
+     "\n",
+     "    La vista debe haber comprobado ANTES que la cuenta MB es del cliente.\n",
+     "    Es idempotente: si la cuenta MB ya tiene login MT5, devuelve ese mismo\n",
+     "    (no se crea otro). En demo, el saldo MT5 arranca igual al saldo MB.\n",
+     "    \"\"\"\n",
+     "    _require_enabled()\n",
+     "    linked = Mt5Account.objects.filter(mb_account_id=mb_account_id).first()\n",
+     "    if linked is not None:\n",
+     "        if linked.user_id != user.pk:\n",
+     "            raise Mt5InvalidRequest(\"esa cuenta ya esta vinculada a otro cliente\")\n",
+     "        return linked\n",
+     "\n",
+     "    account = open_account(\n",
+     "        user=user, group=group, leverage=leverage, is_demo=is_demo,\n",
+     "        password=password, request_id=request_id,\n",
+     "    )\n",
+     "    if account.mb_account_id is not None and account.mb_account_id != mb_account_id:\n",
+     "        raise Mt5InvalidRequest(\"request_id ya se uso con otra cuenta\")\n",
+     "    if account.mb_account_id is None:\n",
+     "        account.mb_account_id = mb_account_id\n",
+     "        account.save(update_fields=[\"mb_account_id\", \"updated_at\"])\n",
+     "        if is_demo and Decimal(str(mb_balance or 0)) > 0:\n",
+     "            factory.get_adapter().balance_operation(\n",
+     "                login=account.login, amount=Decimal(str(mb_balance)),\n",
+     "                comment=f\"Saldo inicial cuenta MB #{mb_account_id}\",\n",
+     "                request_id=f\"mbseed-{mb_account_id}\",\n",
+     "            )\n",
+     "            sync_account(account)\n",
+     "    return account\n",
+     "\n",
+     "\n",
+     "def sync_account(account: Mt5Account) -> Mt5Account:\n",
+     "    \"\"\"Copia saldo y equity actuales del servidor MT5 al CRM (solo lectura).\"\"\"\n",
+     "    _require_enabled()\n",
+     "    snap = factory.get_adapter().get_account(account.login)\n",
+     "    account.last_balance = snap.balance\n",
+     "    account.last_equity = snap.equity\n",
+     "    account.last_synced_at = timezone.now()\n",
+     "    account.save(update_fields=[\"last_balance\", \"last_equity\", \"last_synced_at\", \"updated_at\"])\n",
+     "    return account\n",
+     "\n",
+     "\n",
+     "def sync_all(user: Optional[object] = None) -> int:\n",
+     "    \"\"\"Sincroniza todas las cuentas activas (o las de un cliente). Devuelve cuantas.\"\"\"\n",
+     "    qs: Iterable[Mt5Account] = Mt5Account.objects.filter(status=Mt5Account.STATUS_ACTIVE)\n",
+     "    if user is not None:\n",
+     "        qs = qs.filter(user=user)\n",
+     "    n = 0\n",
+     "    for acct in qs:\n",
+     "        sync_account(acct)\n",
+     "        n += 1\n",
+     "    return n\n",
+     "\n",
+     "\n",
+     "def reset_password(account: Mt5Account, new_password: str) -> None:\n",
+     "    \"\"\"Pone una contrasena nueva elegida por el cliente.\n",
+     "\n",
+     "    Quien llama (la vista) debe haber verificado ANTES el codigo Authy del\n",
+     "    cliente; este servicio no decide eso. La contrasena no se guarda.\n",
+     "    \"\"\"\n",
+     "    _require_enabled()\n",
+     "    if account.status != Mt5Account.STATUS_ACTIVE:\n",
+     "        raise Mt5InvalidRequest(\"la cuenta no esta activa\")\n",
+     "    validate_password(new_password)\n",
+     "    factory.get_adapter().set_password(login=account.login, new_password=new_password)\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/simulated.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"MT5 simulado en memoria: sirve para desarrollar y probar todo el lado de\n",
+     "Money Broker sin servidor MT5 real. No guarda nada en disco ni en la base.\n",
+     "\n",
+     "Limitacion conocida (version 1): la ganancia se calcula como\n",
+     "(diferencia de precio) x volumen x tamano de contrato, es decir, asume\n",
+     "simbolos cotizados en USD. Suficiente para flujo, sincronizacion y\n",
+     "conciliacion; el adaptador real usa los calculos del servidor.\n",
+     "\"\"\"\n",
+     "from __future__ import annotations\n",
+     "\n",
+     "import hashlib\n",
+     "import threading\n",
+     "from datetime import datetime, timezone\n",
+     "from decimal import Decimal\n",
+     "from typing import Callable, Dict, List, Optional, Sequence, Tuple\n",
+     "\n",
+     "from .contracts import (\n",
+     "    RET_INVALID, RET_INVALID_VOLUME, RET_NO_MONEY, RET_NO_POSITION, RET_OK,\n",
+     "    Mt5Account, Mt5AccountNotFound, Mt5Deal, Mt5InvalidRequest, Mt5Position,\n",
+     "    OrderResult, Side,\n",
+     ")\n",
+     "\n",
+     "D = Decimal\n",
+     "CONTRACT_SIZE = {\n",
+     "    \"EURUSD\": D(\"100000\"), \"GBPUSD\": D(\"100000\"), \"AUDUSD\": D(\"100000\"),\n",
+     "    \"XAUUSD\": D(\"100\"), \"BTCUSD\": D(\"1\"), \"ETHUSD\": D(\"1\"),\n",
+     "}\n",
+     "DEFAULT_QUOTES: Dict[str, Tuple[Decimal, Decimal]] = {\n",
+     "    \"EURUSD\": (D(\"1.08500\"), D(\"1.08510\")),\n",
+     "    \"GBPUSD\": (D(\"1.27000\"), D(\"1.27012\")),\n",
+     "    \"AUDUSD\": (D(\"0.66000\"), D(\"0.66010\")),\n",
+     "    \"XAUUSD\": (D(\"2650.00\"), D(\"2650.40\")),\n",
+     "    \"BTCUSD\": (D(\"65000.00\"), D(\"65010.00\")),\n",
+     "    \"ETHUSD\": (D(\"3400.00\"), D(\"3401.00\")),\n",
+     "}\n",
+     "QuoteFn = Callable[[str], Optional[Tuple[Decimal, Decimal]]]\n",
+     "\n",
+     "\n",
+     "def _now() -> datetime:\n",
+     "    return datetime.now(timezone.utc)\n",
+     "\n",
+     "\n",
+     "class _Acct:\n",
+     "    def __init__(self, login, name, email, group, leverage, is_demo):\n",
+     "        self.login, self.name, self.email = login, name, email\n",
+     "        self.group, self.leverage, self.is_demo = group, leverage, is_demo\n",
+     "        self.balance = D(\"0\")\n",
+     "        self.pw_hash = \"\"\n",
+     "\n",
+     "\n",
+     "class SimulatedMt5:\n",
+     "    \"\"\"Implementa `Mt5Adapter` en memoria. Hilo-seguro.\"\"\"\n",
+     "\n",
+     "    def __init__(self, quote_fn: Optional[QuoteFn] = None, first_login: int = 10_000_001):\n",
+     "        self._lock = threading.RLock()\n",
+     "        self._quote_fn = quote_fn\n",
+     "        self._next_login = first_login\n",
+     "        self._next_ticket = 1\n",
+     "        self._accounts: Dict[int, _Acct] = {}\n",
+     "        self._positions: Dict[int, dict] = {}\n",
+     "        self._deals: List[Mt5Deal] = []\n",
+     "        self._requests: Dict[str, object] = {}\n",
+     "        self._quotes = dict(DEFAULT_QUOTES)\n",
+     "\n",
+     "    # -- precios -------------------------------------------------------\n",
+     "    def set_quote(self, symbol: str, bid: Decimal, ask: Decimal) -> None:\n",
+     "        with self._lock:\n",
+     "            self._quotes[symbol] = (D(bid), D(ask))\n",
+     "\n",
+     "    def _quote(self, symbol: str) -> Optional[Tuple[Decimal, Decimal]]:\n",
+     "        if self._quote_fn is not None:\n",
+     "            q = self._quote_fn(symbol)\n",
+     "            if q:\n",
+     "                return q\n",
+     "        return self._quotes.get(symbol)\n",
+     "\n",
+     "    # -- utilidades internas -------------------------------------------\n",
+     "    def _ticket(self) -> int:\n",
+     "        t = self._next_ticket\n",
+     "        self._next_ticket += 1\n",
+     "        return t\n",
+     "\n",
+     "    def _acct(self, login: int) -> _Acct:\n",
+     "        a = self._accounts.get(login)\n",
+     "        if a is None:\n",
+     "            raise Mt5AccountNotFound(f\"cuenta {login} no existe\")\n",
+     "        return a\n",
+     "\n",
+     "    def _remembered(self, request_id: Optional[str]):\n",
+     "        return self._requests.get(request_id) if request_id else None\n",
+     "\n",
+     "    def _remember(self, request_id: Optional[str], result):\n",
+     "        if request_id:\n",
+     "            self._requests[request_id] = result\n",
+     "        return result\n",
+     "\n",
+     "    def _price_now(self, symbol: str, side: Side) -> Decimal:\n",
+     "        bid, ask = self._quote(symbol)\n",
+     "        # una posicion BUY se valora al bid (precio de cierre), SELL al ask\n",
+     "        return bid if side == Side.BUY else ask\n",
+     "\n",
+     "    def _float_profit(self, pos: dict) -> Decimal:\n",
+     "        cur = self._price_now(pos[\"symbol\"], pos[\"side\"])\n",
+     "        diff = (cur - pos[\"open_price\"]) if pos[\"side\"] == Side.BUY else (pos[\"open_price\"] - cur)\n",
+     "        return diff * pos[\"volume\"] * CONTRACT_SIZE[pos[\"symbol\"]]\n",
+     "\n",
+     "    def _margin_of(self, pos: dict, leverage: int) -> Decimal:\n",
+     "        return pos[\"open_price\"] * pos[\"volume\"] * CONTRACT_SIZE[pos[\"symbol\"]] / D(leverage)\n",
+     "\n",
+     "    def _snapshot(self, a: _Acct) -> Mt5Account:\n",
+     "        mine = [p for p in self._positions.values() if p[\"login\"] == a.login]\n",
+     "        floating = sum((self._float_profit(p) for p in mine), D(\"0\"))\n",
+     "        margin = sum((self._margin_of(p, a.leverage) for p in mine), D(\"0\"))\n",
+     "        equity = a.balance + floating\n",
+     "        return Mt5Account(\n",
+     "            login=a.login, name=a.name, email=a.email, group=a.group,\n",
+     "            leverage=a.leverage, currency=\"USD\", is_demo=a.is_demo,\n",
+     "            balance=a.balance, equity=equity, margin=margin,\n",
+     "            free_margin=equity - margin,\n",
+     "        )\n",
+     "\n",
+     "    def _view(self, p: dict) -> Mt5Position:\n",
+     "        return Mt5Position(\n",
+     "            ticket=p[\"ticket\"], login=p[\"login\"], symbol=p[\"symbol\"], side=p[\"side\"],\n",
+     "            volume=p[\"volume\"], open_price=p[\"open_price\"],\n",
+     "            current_price=self._price_now(p[\"symbol\"], p[\"side\"]),\n",
+     "            profit=self._float_profit(p), sl=p[\"sl\"], tp=p[\"tp\"], opened_at=p[\"opened_at\"],\n",
+     "        )\n",
+     "\n",
+     "    def _deal(self, **kw) -> Mt5Deal:\n",
+     "        d = Mt5Deal(ticket=self._ticket(), time=_now(), **kw)\n",
+     "        self._deals.append(d)\n",
+     "        return d\n",
+     "\n",
+     "    # -- API del adaptador ---------------------------------------------\n",
+     "    @staticmethod\n",
+     "    def _hash(login: int, password: str) -> str:\n",
+     "        return hashlib.sha256(f\"{login}:{password}\".encode()).hexdigest()\n",
+     "\n",
+     "    def verify_password(self, login: int, password: str) -> bool:\n",
+     "        \"\"\"Solo para tests del simulador: el MT5 real no expone esto.\"\"\"\n",
+     "        with self._lock:\n",
+     "            return self._acct(login).pw_hash == self._hash(login, password)\n",
+     "\n",
+     "    def set_password(self, *, login, new_password) -> None:\n",
+     "        with self._lock:\n",
+     "            if not new_password:\n",
+     "                raise Mt5InvalidRequest(\"contrasena vacia\")\n",
+     "            self._acct(login).pw_hash = self._hash(login, new_password)\n",
+     "\n",
+     "    def create_account(self, *, name, email, group, leverage, is_demo, password, request_id=None):\n",
+     "        with self._lock:\n",
+     "            prev = self._remembered(request_id)\n",
+     "            if prev is not None:\n",
+     "                return prev\n",
+     "            if leverage <= 0 or not name or not email or not password:\n",
+     "                raise Mt5InvalidRequest(\"nombre, correo, apalancamiento y contrasena son obligatorios\")\n",
+     "            a = _Acct(self._next_login, name, email, group, int(leverage), bool(is_demo))\n",
+     "            a.pw_hash = self._hash(a.login, password)\n",
+     "            self._next_login += 1\n",
+     "            self._accounts[a.login] = a\n",
+     "            return self._remember(request_id, self._snapshot(a))\n",
+     "\n",
+     "    def get_account(self, login):\n",
+     "        with self._lock:\n",
+     "            return self._snapshot(self._acct(login))\n",
+     "\n",
+     "    def list_positions(self, login) -> Sequence[Mt5Position]:\n",
+     "        with self._lock:\n",
+     "            self._acct(login)\n",
+     "            return [self._view(p) for p in self._positions.values() if p[\"login\"] == login]\n",
+     "\n",
+     "    def list_deals(self, login, since=None) -> Sequence[Mt5Deal]:\n",
+     "        with self._lock:\n",
+     "            self._acct(login)\n",
+     "            return [d for d in self._deals\n",
+     "                    if d.login == login and (since is None or d.time >= since)]\n",
+     "\n",
+     "    def place_order(self, *, login, symbol, side, volume, sl=None, tp=None,\n",
+     "                    comment=\"\", request_id=None) -> OrderResult:\n",
+     "        with self._lock:\n",
+     "            prev = self._remembered(request_id)\n",
+     "            if prev is not None:\n",
+     "                return prev\n",
+     "            a = self._acct(login)\n",
+     "            volume = D(volume)\n",
+     "            if volume <= 0:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_INVALID_VOLUME, \"volumen invalido\"))\n",
+     "            if symbol not in CONTRACT_SIZE or self._quote(symbol) is None:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_INVALID, \"simbolo no disponible\"))\n",
+     "            bid, ask = self._quote(symbol)\n",
+     "            price = ask if side == Side.BUY else bid\n",
+     "            needed = price * volume * CONTRACT_SIZE[symbol] / D(a.leverage)\n",
+     "            if self._snapshot(a).free_margin < needed:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_NO_MONEY, \"margen insuficiente\"))\n",
+     "            pos = {\n",
+     "                \"ticket\": self._ticket(), \"login\": login, \"symbol\": symbol, \"side\": side,\n",
+     "                \"volume\": volume, \"open_price\": price,\n",
+     "                \"sl\": D(sl) if sl is not None else None,\n",
+     "                \"tp\": D(tp) if tp is not None else None, \"opened_at\": _now(),\n",
+     "            }\n",
+     "            self._positions[pos[\"ticket\"]] = pos\n",
+     "            deal = self._deal(login=login, kind=side.value, symbol=symbol, volume=volume,\n",
+     "                              price=price, profit=D(\"0\"), amount=D(\"0\"), comment=comment,\n",
+     "                              position_ticket=pos[\"ticket\"])\n",
+     "            return self._remember(request_id, OrderResult(\n",
+     "                True, RET_OK, \"ejecutada\", pos[\"ticket\"], deal.ticket, price))\n",
+     "\n",
+     "    def close_position(self, *, login, ticket, volume=None, request_id=None) -> OrderResult:\n",
+     "        with self._lock:\n",
+     "            prev = self._remembered(request_id)\n",
+     "            if prev is not None:\n",
+     "                return prev\n",
+     "            a = self._acct(login)\n",
+     "            pos = self._positions.get(ticket)\n",
+     "            if pos is None or pos[\"login\"] != login:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_NO_POSITION, \"posicion no existe\"))\n",
+     "            vol = pos[\"volume\"] if volume is None else D(volume)\n",
+     "            if vol <= 0 or vol > pos[\"volume\"]:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_INVALID_VOLUME, \"volumen invalido\"))\n",
+     "            close_price = self._price_now(pos[\"symbol\"], pos[\"side\"])\n",
+     "            diff = (close_price - pos[\"open_price\"]) if pos[\"side\"] == Side.BUY else (pos[\"open_price\"] - close_price)\n",
+     "            profit = diff * vol * CONTRACT_SIZE[pos[\"symbol\"]]\n",
+     "            a.balance += profit\n",
+     "            closing_side = Side.SELL if pos[\"side\"] == Side.BUY else Side.BUY\n",
+     "            deal = self._deal(login=login, kind=closing_side.value, symbol=pos[\"symbol\"],\n",
+     "                              volume=vol, price=close_price, profit=profit, amount=D(\"0\"),\n",
+     "                              comment=\"cierre\", position_ticket=ticket)\n",
+     "            if vol == pos[\"volume\"]:\n",
+     "                del self._positions[ticket]\n",
+     "            else:\n",
+     "                pos[\"volume\"] -= vol\n",
+     "            return self._remember(request_id, OrderResult(True, RET_OK, \"cerrada\", ticket, deal.ticket, close_price))\n",
+     "\n",
+     "    def balance_operation(self, *, login, amount, comment, request_id=None) -> OrderResult:\n",
+     "        with self._lock:\n",
+     "            prev = self._remembered(request_id)\n",
+     "            if prev is not None:\n",
+     "                return prev\n",
+     "            a = self._acct(login)\n",
+     "            amount = D(amount)\n",
+     "            if amount == 0:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_INVALID, \"monto cero\"))\n",
+     "            if amount < 0 and self._snapshot(a).free_margin < -amount:\n",
+     "                return self._remember(request_id, OrderResult(False, RET_NO_MONEY, \"fondos libres insuficientes\"))\n",
+     "            a.balance += amount\n",
+     "            deal = self._deal(login=login, kind=\"balance\", symbol=\"\", volume=D(\"0\"),\n",
+     "                              price=D(\"0\"), profit=D(\"0\"), amount=amount, comment=comment)\n",
+     "            return self._remember(request_id, OrderResult(True, RET_OK, \"balance actualizado\", None, deal.ticket))\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/templates/mt5_bridge/accounts.html": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "<!DOCTYPE html>\n",
+     "<html lang=\"es\">\n",
+     "<head>\n",
+     "<meta charset=\"UTF-8\">\n",
+     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n",
+     "<title>Mis cuentas — Money Broker</title>\n",
+     "<style>\n",
+     "  * { box-sizing: border-box; margin: 0; padding: 0; }\n",
+     "  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0B0E13; color: #C3CAD6; min-height: 100vh; padding: 20px 16px 48px; }\n",
+     "  .wrap { max-width: 880px; margin: 0 auto; }\n",
+     "  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }\n",
+     "  .brand { display: flex; align-items: center; gap: 10px; }\n",
+     "  .logo { width: 38px; height: 38px; border-radius: 10px; background: #F5C518; color: #0B0E13; font-weight: 700; display: flex; align-items: center; justify-content: center; }\n",
+     "  h1 { color: #E8ECF2; font-size: 20px; font-weight: 600; }\n",
+     "  .sub { color: #8A94A6; font-size: 13px; }\n",
+     "  a { color: #8A94A6; text-decoration: none; font-size: 13px; }\n",
+     "  a:hover { color: #C3CAD6; }\n",
+     "  .msg { padding: 11px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; border: 1px solid; }\n",
+     "  .msg.error { color: #F6465D; background: rgba(246,70,93,.08); border-color: rgba(246,70,93,.35); }\n",
+     "  .msg.success { color: #2EBD85; background: rgba(46,189,133,.08); border-color: rgba(46,189,133,.35); }\n",
+     "  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 20px; }\n",
+     "  .card { background: #11161E; border: 1px solid #1F2632; border-radius: 14px; padding: 18px; }\n",
+     "  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }\n",
+     "  .name { color: #E8ECF2; font-weight: 600; font-size: 15px; }\n",
+     "  .tag { font-size: 11px; padding: 3px 9px; border-radius: 8px; background: #1A2130; color: #8A94A6; white-space: nowrap; }\n",
+     "  .tag.mt5 { background: rgba(245,197,24,.12); color: #F5C518; }\n",
+     "  .big { color: #fff; font-size: 26px; font-weight: 600; margin: 12px 0 2px; }\n",
+     "  .meta { color: #8A94A6; font-size: 12px; margin-bottom: 14px; }\n",
+     "  .btns { display: flex; gap: 8px; flex-wrap: wrap; }\n",
+     "  button, .btn { display: inline-block; border: 1px solid #2C3442; background: transparent; color: #E8ECF2; border-radius: 10px; padding: 10px 14px; font-size: 13px; cursor: pointer; text-align: center; }\n",
+     "  button:hover, .btn:hover { border-color: #F5C518; color: #fff; }\n",
+     "  .primary { background: #F5C518; border-color: #F5C518; color: #0B0E13; font-weight: 600; }\n",
+     "  .primary:hover { background: #FFD43B; color: #0B0E13; }\n",
+     "  .soon { font-size: 12px; color: #5F6672; padding: 10px 4px; }\n",
+     "  details { margin-top: 12px; border-top: 1px solid #1F2632; padding-top: 10px; }\n",
+     "  summary { cursor: pointer; color: #C3CAD6; font-size: 13px; }\n",
+     "  .kv { width: 100%; font-size: 13px; margin: 10px 0; border-collapse: collapse; }\n",
+     "  .kv td { padding: 5px 0; color: #8A94A6; } .kv td + td { text-align: right; color: #E8ECF2; }\n",
+     "  label { display: block; color: #8A94A6; font-size: 12px; margin: 10px 0 5px; }\n",
+     "  input, select { width: 100%; background: #0B0E13; border: 1px solid #2C3442; border-radius: 10px; padding: 10px 12px; color: #fff; font-size: 14px; }\n",
+     "  input:focus, select:focus { outline: none; border-color: #F5C518; }\n",
+     "  .hint { color: #5F6672; font-size: 12px; margin-top: 6px; line-height: 1.5; }\n",
+     "  h2 { color: #E8ECF2; font-size: 15px; font-weight: 600; margin-bottom: 4px; }\n",
+     "  .section { color: #8A94A6; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 10px; }\n",
+     "  .empty { color: #8A94A6; font-size: 13px; padding: 6px 0 2px; }\n",
+     "</style>\n",
+     "</head>\n",
+     "<body>\n",
+     "<div class=\"wrap\">\n",
+     "  <div class=\"top\">\n",
+     "    <div class=\"brand\">\n",
+     "      <span class=\"logo\">MB</span>\n",
+     "      <div><h1>Mis cuentas</h1>\n",
+     "        <div class=\"sub\">{% if wallet_balance is not None %}Billetera: ${{ wallet_balance }}{% else %}Money Broker{% endif %}</div></div>\n",
+     "    </div>\n",
+     "    <a href=\"{{ dashboard_url }}\">&larr; Volver al dashboard</a>\n",
+     "  </div>\n",
+     "\n",
+     "  {% for m in messages %}<div class=\"msg {{ m.tags }}\">{{ m }}</div>{% endfor %}\n",
+     "\n",
+     "  <div class=\"section\">Tus cuentas · cada una se opera en MB Charts o en MetaTrader 5</div>\n",
+     "  <div class=\"grid\">\n",
+     "    {% for a in mb_accounts %}\n",
+     "    <div class=\"card\" id=\"mb-{{ a.id }}\">\n",
+     "      <div class=\"row\"><span class=\"name\">Cuenta MB #{{ a.id }}</span>\n",
+     "        <span>{% if a.mt5 %}<span class=\"tag mt5\">MT5 activo</span> {% endif %}<span class=\"tag\">{{ a.account_type }}</span></span></div>\n",
+     "      <div class=\"big\">${{ a.balance }}</div>\n",
+     "      <div class=\"meta\">Equity ${{ a.equity }}{% if a.mt5 %} · Apalancamiento 1:{{ a.mt5.leverage }}{% endif %}</div>\n",
+     "      <div class=\"btns\"><a class=\"btn\" href=\"{{ dashboard_url }}\">Abrir en MB Charts</a></div>\n",
+     "\n",
+     "      {% if a.mt5 %}\n",
+     "      <details>\n",
+     "        <summary>Usar en MetaTrader 5</summary>\n",
+     "        <table class=\"kv\">\n",
+     "          <tr><td>Login</td><td>{{ a.mt5.login }}</td></tr>\n",
+     "          <tr><td>Servidor</td><td>{{ server_name }}</td></tr>\n",
+     "          <tr><td>Contraseña</td><td>La que elegiste al activar MT5</td></tr>\n",
+     "        </table>\n",
+     "        <a class=\"btn\" href=\"https://www.metatrader5.com/es/download\" target=\"_blank\" rel=\"noopener\">Descargar MetaTrader 5</a>\n",
+     "      </details>\n",
+     "      <details>\n",
+     "        <summary>Restablecer contraseña MT5</summary>\n",
+     "        <form method=\"post\" action=\"{% url 'mt5:reset_password' a.mt5.pk %}\">\n",
+     "          {% csrf_token %}\n",
+     "          <label>Código de Authy</label>\n",
+     "          <input name=\"code\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"one-time-code\" placeholder=\"000000\" required>\n",
+     "          <label>Contraseña nueva</label>\n",
+     "          <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required>\n",
+     "          <label>Repite la contraseña</label>\n",
+     "          <input type=\"password\" name=\"password2\" autocomplete=\"new-password\" required>\n",
+     "          <div class=\"hint\">8 a 16 caracteres, sin espacios, con al menos 3 tipos: mayúscula, minúscula, número y símbolo.</div>\n",
+     "          <div class=\"btns\" style=\"margin-top:12px\"><button class=\"primary\" type=\"submit\">Guardar contraseña</button></div>\n",
+     "        </form>\n",
+     "      </details>\n",
+     "      {% else %}\n",
+     "      <details>\n",
+     "        <summary>Usar en MetaTrader 5</summary>\n",
+     "        {% if not has_email %}\n",
+     "          <div class=\"msg error\" style=\"margin-top:10px\">Agrega un correo a tu perfil antes de activar MT5.</div>\n",
+     "        {% else %}\n",
+     "        <div class=\"hint\">Misma cuenta, otra puerta. Elige la contraseña con la que entrarás desde la app MT5: no la guardamos ni la enviamos por correo.</div>\n",
+     "        <form method=\"post\" action=\"{% url 'mt5:enable' a.id %}\">\n",
+     "          {% csrf_token %}\n",
+     "          <label>Apalancamiento</label>\n",
+     "          <select name=\"leverage\">{% for l in leverages %}<option value=\"{{ l }}\"{% if l == 100 %} selected{% endif %}>1:{{ l }}</option>{% endfor %}</select>\n",
+     "          <label>Contraseña MT5</label>\n",
+     "          <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required>\n",
+     "          <label>Repite la contraseña</label>\n",
+     "          <input type=\"password\" name=\"password2\" autocomplete=\"new-password\" required>\n",
+     "          <div class=\"hint\">8 a 16 caracteres, sin espacios, con al menos 3 tipos: mayúscula, minúscula, número y símbolo.</div>\n",
+     "          <div class=\"btns\" style=\"margin-top:12px\"><button class=\"primary\" type=\"submit\">Activar MT5</button></div>\n",
+     "        </form>\n",
+     "        {% endif %}\n",
+     "      </details>\n",
+     "      {% endif %}\n",
+     "    </div>\n",
+     "    {% empty %}\n",
+     "    <div class=\"card\"><div class=\"empty\">Todavía no tienes cuentas.</div></div>\n",
+     "    {% endfor %}\n",
+     "  </div>\n",
+     "\n",
+     "  {% if accounts %}\n",
+     "  <div class=\"section\">Cuentas MT5 sueltas</div>\n",
+     "  <div class=\"grid\">\n",
+     "    {% for a in accounts %}\n",
+     "    <div class=\"card\">\n",
+     "      <div class=\"row\"><span class=\"name\">MT5 · {{ a.login }}</span><span class=\"tag mt5\">{% if a.is_demo %}Demo{% else %}Real{% endif %}</span></div>\n",
+     "      <div class=\"big\">{% if a.last_balance is not None %}${{ a.last_balance }}{% else %}—{% endif %}</div>\n",
+     "      <div class=\"meta\">Apalancamiento 1:{{ a.leverage }} · Servidor {{ server_name }}</div>\n",
+     "    </div>\n",
+     "    {% endfor %}\n",
+     "  </div>\n",
+     "  {% endif %}\n",
+     "\n",
+     "  {% if mb_accounts %}\n",
+     "  <form method=\"post\" action=\"{% url 'mt5:sync' %}\" style=\"margin-bottom:20px\">{% csrf_token %}<button type=\"submit\">Actualizar saldos MT5</button></form>\n",
+     "  {% endif %}\n",
+     "</div>\n",
+     "<script>\n",
+     "  (function () {\n",
+     "    var m = location.hash.match(/^#mb-(\\d+)$/);\n",
+     "    if (!m) return;\n",
+     "    var card = document.getElementById('mb-' + m[1]);\n",
+     "    if (!card) return;\n",
+     "    var d = card.querySelector('details');\n",
+     "    if (d) d.open = true;\n",
+     "    card.scrollIntoView({ block: 'center' });\n",
+     "    card.style.borderColor = '#F5C518';\n",
+     "  })();\n",
+     "</script>\n",
+     "</body>\n",
+     "</html>\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/templatetags/__init__.py": {
+  "source": null,
+  "edits": []
+ },
+ "mt5_bridge/templatetags/mt5_tags.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Etiqueta para que el Panel muestre el boton MT5 solo si MT5 esta encendido.\"\"\"\n",
+     "from django import template\n",
+     "from django.urls import NoReverseMatch, reverse\n",
+     "\n",
+     "register = template.Library()\n",
+     "\n",
+     "\n",
+     "@register.simple_tag\n",
+     "def mt5_url(account):\n",
+     "    \"\"\"URL de la cuenta en la pantalla MT5, o '' si MT5 esta apagado (no se muestra nada).\"\"\"\n",
+     "    try:\n",
+     "        from mt5_bridge import factory\n",
+     "        if not factory.enabled() or account is None:\n",
+     "            return \"\"\n",
+     "        return f\"{reverse('mt5:accounts')}#mb-{account.pk}\"\n",
+     "    except (NoReverseMatch, Exception):\n",
+     "        return \"\"\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/urls.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "from django.urls import path\n",
+     "\n",
+     "from . import views\n",
+     "\n",
+     "app_name = \"mt5\"\n",
+     "\n",
+     "urlpatterns = [\n",
+     "    path(\"\", views.accounts_view, name=\"accounts\"),\n",
+     "    path(\"abrir/\", views.open_view, name=\"open\"),\n",
+     "    path(\"cuenta/<int:mb_id>/activar/\", views.enable_view, name=\"enable\"),\n",
+     "    path(\"actualizar/\", views.sync_view, name=\"sync\"),\n",
+     "    path(\"<int:pk>/contrasena/\", views.reset_password_view, name=\"reset_password\"),\n",
+     "]\n"
+    ]
+   ]
+  ]
+ },
+ "mt5_bridge/views.py": {
+  "source": null,
+  "edits": [
+   [
+    0,
+    0,
+    [
+     "\"\"\"Pantalla \"Mis cuentas MT5\" del trader. Invisible (404) si MT5 esta apagado.\"\"\"\n",
+     "from __future__ import annotations\n",
+     "\n",
+     "import uuid\n",
+     "from decimal import Decimal\n",
+     "\n",
+     "from django.apps import apps\n",
+     "from django.conf import settings\n",
+     "from django.contrib import messages\n",
+     "from django.contrib.auth.decorators import login_required\n",
+     "from django.core.cache import cache\n",
+     "from django.http import Http404\n",
+     "from django.shortcuts import get_object_or_404, redirect, render\n",
+     "from django.urls import NoReverseMatch, reverse\n",
+     "from django.views.decorators.http import require_POST\n",
+     "\n",
+     "from . import factory, services\n",
+     "from .contracts import Mt5Error\n",
+     "from .models import Mt5Account\n",
+     "\n",
+     "RESET_MAX_FAILS = 5\n",
+     "RESET_LOCK_SECONDS = 300\n",
+     "CODE_REPLAY_SECONDS = 90\n",
+     "\n",
+     "\n",
+     "def _cfg(name, default):\n",
+     "    return getattr(settings, name, default)\n",
+     "\n",
+     "\n",
+     "def _verify_totp(user, code: str) -> bool:\n",
+     "    from simulator.two_factor import verify_totp  # import perezoso\n",
+     "    return verify_totp(user, code)\n",
+     "\n",
+     "\n",
+     "def _guard(view):\n",
+     "    \"\"\"Login obligatorio y 404 si MT5 esta apagado.\"\"\"\n",
+     "    @login_required\n",
+     "    def wrapper(request, *args, **kwargs):\n",
+     "        if not factory.enabled():\n",
+     "            raise Http404()\n",
+     "        return view(request, *args, **kwargs)\n",
+     "    wrapper.__name__ = view.__name__\n",
+     "    return wrapper\n",
+     "\n",
+     "\n",
+     "def _dashboard_url() -> str:\n",
+     "    try:\n",
+     "        return reverse(\"simulator:dashboard_v2\")\n",
+     "    except NoReverseMatch:\n",
+     "        return \"/\"\n",
+     "\n",
+     "\n",
+     "def _wallet_balance(user):\n",
+     "    try:\n",
+     "        wallet = apps.get_model(\"simulator\", \"Wallet\").objects.filter(user=user).first()\n",
+     "    except LookupError:\n",
+     "        return None\n",
+     "    return wallet.available_balance if wallet else None\n",
+     "\n",
+     "\n",
+     "def _mb_model():\n",
+     "    try:\n",
+     "        return apps.get_model(\"simulator\", \"TradingAccount\")\n",
+     "    except LookupError:\n",
+     "        return None\n",
+     "\n",
+     "\n",
+     "def _mb_accounts(user):\n",
+     "    model = _mb_model()\n",
+     "    if model is None:\n",
+     "        return []\n",
+     "    return list(model.objects.filter(user=user).order_by(\"-id\")[:12])\n",
+     "\n",
+     "\n",
+     "def _get_mb_account(user, pk):\n",
+     "    \"\"\"Cuenta MB del cliente, o None. Nunca devuelve la de otra persona.\"\"\"\n",
+     "    model = _mb_model()\n",
+     "    if model is None:\n",
+     "        return None\n",
+     "    return model.objects.filter(user=user, pk=pk).first()\n",
+     "\n",
+     "\n",
+     "def _leverages():\n",
+     "    return list(_cfg(\"MT5_LEVERAGES\", [50, 100, 200]))\n",
+     "\n",
+     "\n",
+     "@_guard\n",
+     "def accounts_view(request):\n",
+     "    accounts = list(request.user.mt5_accounts.all())\n",
+     "    by_mb = {a.mb_account_id: a for a in accounts if a.mb_account_id is not None}\n",
+     "    mb_accounts = _mb_accounts(request.user)\n",
+     "    for mb in mb_accounts:\n",
+     "        mb.mt5 = by_mb.get(mb.pk)  # su puerta MT5, si ya la activo\n",
+     "    ctx = {\n",
+     "        \"accounts\": [a for a in accounts if a.mb_account_id is None],  # sueltas\n",
+     "        \"mb_accounts\": mb_accounts,\n",
+     "        \"wallet_balance\": _wallet_balance(request.user),\n",
+     "        \"leverages\": _leverages(),\n",
+     "        \"allow_real\": bool(_cfg(\"MT5_ALLOW_REAL\", False)),\n",
+     "        \"max_accounts\": int(_cfg(\"MT5_MAX_ACCOUNTS\", 5)),\n",
+     "        \"can_open\": len(accounts) < int(_cfg(\"MT5_MAX_ACCOUNTS\", 5)),\n",
+     "        \"server_name\": _cfg(\"MT5_SERVER_NAME\", \"MoneyBroker-Demo\"),\n",
+     "        \"request_id\": uuid.uuid4().hex,\n",
+     "        \"dashboard_url\": _dashboard_url(),\n",
+     "        \"has_email\": bool((request.user.email or \"\").strip()),\n",
+     "    }\n",
+     "    return render(request, \"mt5_bridge/accounts.html\", ctx)\n",
+     "\n",
+     "\n",
+     "@_guard\n",
+     "@require_POST\n",
+     "def open_view(request):\n",
+     "    rid = (request.POST.get(\"request_id\") or \"\").strip()[:64]\n",
+     "    if Mt5Account.objects.filter(request_id=rid, user=request.user).exists():\n",
+     "        return redirect(\"mt5:accounts\")  # doble clic: ya existe, no se repite\n",
+     "\n",
+     "    if not (request.user.email or \"\").strip():\n",
+     "        messages.error(request, \"Agrega un correo a tu perfil antes de abrir una cuenta MT5.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    if request.user.mt5_accounts.count() >= int(_cfg(\"MT5_MAX_ACCOUNTS\", 5)):\n",
+     "        messages.error(request, \"Llegaste al máximo de cuentas MT5.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "    is_demo = request.POST.get(\"kind\", \"demo\") != \"real\"\n",
+     "    if not is_demo and not _cfg(\"MT5_ALLOW_REAL\", False):\n",
+     "        messages.error(request, \"Las cuentas reales de MT5 todavía no están disponibles.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    try:\n",
+     "        leverage = int(request.POST.get(\"leverage\", \"\"))\n",
+     "    except ValueError:\n",
+     "        leverage = 0\n",
+     "    if leverage not in _leverages():\n",
+     "        messages.error(request, \"Elige un apalancamiento de la lista.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "    password = request.POST.get(\"password\", \"\")\n",
+     "    if password != request.POST.get(\"password2\", \"\"):\n",
+     "        messages.error(request, \"Las contraseñas no coinciden.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "    group = _cfg(\"MT5_GROUP_DEMO\", \"demo\\\\mb\") if is_demo else _cfg(\"MT5_GROUP_REAL\", \"real\\\\mb\")\n",
+     "    try:\n",
+     "        account = services.open_account(\n",
+     "            user=request.user, group=group, leverage=leverage,\n",
+     "            is_demo=is_demo, password=password, request_id=rid,\n",
+     "        )\n",
+     "    except Mt5Error as exc:\n",
+     "        messages.error(request, str(exc))\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    messages.success(request, f\"Cuenta MT5 {account.login} creada. Entra con la contraseña que elegiste.\")\n",
+     "    return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "\n",
+     "@_guard\n",
+     "@require_POST\n",
+     "def enable_view(request, mb_id):\n",
+     "    \"\"\"Activa MT5 en una cuenta MB existente (misma cuenta, dos puertas).\"\"\"\n",
+     "    mb = _get_mb_account(request.user, mb_id)\n",
+     "    if mb is None:\n",
+     "        raise Http404()\n",
+     "    if request.user.mt5_accounts.filter(mb_account_id=mb.pk).exists():\n",
+     "        return redirect(\"mt5:accounts\")  # ya activada: no se repite\n",
+     "\n",
+     "    if not (request.user.email or \"\").strip():\n",
+     "        messages.error(request, \"Agrega un correo a tu perfil antes de activar MT5.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    is_demo = str(getattr(mb, \"account_type\", \"\")).upper() == \"DEMO\"\n",
+     "    if not is_demo and not _cfg(\"MT5_ALLOW_REAL\", False):\n",
+     "        messages.error(request, \"MT5 en cuentas con dinero real llega cuando conectemos el servidor MT5 real. Por ahora solo cuentas demo.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    try:\n",
+     "        leverage = int(request.POST.get(\"leverage\", \"\"))\n",
+     "    except ValueError:\n",
+     "        leverage = 0\n",
+     "    if leverage not in _leverages():\n",
+     "        messages.error(request, \"Elige un apalancamiento de la lista.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    password = request.POST.get(\"password\", \"\")\n",
+     "    if password != request.POST.get(\"password2\", \"\"):\n",
+     "        messages.error(request, \"Las contraseñas no coinciden.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "    group = _cfg(\"MT5_GROUP_DEMO\", \"demo\\\\mb\") if is_demo else _cfg(\"MT5_GROUP_REAL\", \"real\\\\mb\")\n",
+     "    try:\n",
+     "        account = services.enable_for_mb_account(\n",
+     "            user=request.user, mb_account_id=mb.pk, mb_balance=getattr(mb, \"balance\", 0),\n",
+     "            group=group, leverage=leverage, is_demo=is_demo, password=password,\n",
+     "            request_id=f\"mbacct-{mb.pk}\",\n",
+     "        )\n",
+     "    except Mt5Error as exc:\n",
+     "        messages.error(request, str(exc))\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    messages.success(request, f\"MT5 activado en la cuenta MB #{mb.pk}. Login {account.login}: entra con la contraseña que elegiste.\")\n",
+     "    return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "\n",
+     "@_guard\n",
+     "@require_POST\n",
+     "def sync_view(request):\n",
+     "    done = 0\n",
+     "    for acct in request.user.mt5_accounts.filter(status=Mt5Account.STATUS_ACTIVE):\n",
+     "        try:\n",
+     "            services.sync_account(acct)\n",
+     "            done += 1\n",
+     "        except Mt5Error:\n",
+     "            continue  # una cuenta con problema no frena a las demas\n",
+     "    messages.success(request, \"Saldos actualizados.\" if done else \"No hay cuentas para actualizar.\")\n",
+     "    return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "\n",
+     "@_guard\n",
+     "@require_POST\n",
+     "def reset_password_view(request, pk):\n",
+     "    account = get_object_or_404(Mt5Account, pk=pk, user=request.user)\n",
+     "    lock_key = f\"mt5reset:fails:{request.user.pk}\"\n",
+     "    if cache.get(lock_key, 0) >= RESET_MAX_FAILS:\n",
+     "        messages.error(request, \"Demasiados intentos. Espera cinco minutos.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "\n",
+     "    code = (request.POST.get(\"code\") or \"\").strip()\n",
+     "    replay_key = f\"mt5reset:code:{request.user.pk}:{code}\"\n",
+     "    ok = bool(code) and cache.get(replay_key) is None and _verify_totp(request.user, code)\n",
+     "    if not ok:\n",
+     "        try:\n",
+     "            cache.add(lock_key, 0, RESET_LOCK_SECONDS)\n",
+     "            cache.incr(lock_key)\n",
+     "        except Exception:\n",
+     "            pass\n",
+     "        messages.error(request, \"Código Authy incorrecto.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    cache.set(replay_key, 1, CODE_REPLAY_SECONDS)  # un codigo no se usa dos veces\n",
+     "\n",
+     "    new_password = request.POST.get(\"password\", \"\")\n",
+     "    if new_password != request.POST.get(\"password2\", \"\"):\n",
+     "        messages.error(request, \"Las contraseñas no coinciden.\")\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    try:\n",
+     "        services.reset_password(account, new_password)\n",
+     "    except Mt5Error as exc:\n",
+     "        messages.error(request, str(exc))\n",
+     "        return redirect(\"mt5:accounts\")\n",
+     "    cache.delete(lock_key)\n",
+     "    messages.success(request, f\"Contraseña de la cuenta {account.login} actualizada.\")\n",
+     "    return redirect(\"mt5:accounts\")\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/__main__.py": {
+  "source": "61d0fbab1d0c0a414b04419d14595cf9fe1578a4661667f254d39e09feed7649",
+  "edits": [
+   [
+    59,
+    60,
+    [
+     "                       const=Path.home() / \"Library/Application Support/Money Broker/PAMM pruebas\",\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/certification.py": {
+  "source": "84c15dc67a0e6e5a5a2ffed74d2c500fe207058c1441f428d7a31d0d831ac755",
+  "edits": [
+   [
+    7,
+    9,
+    []
+   ],
+   [
+    13,
+    16,
+    []
+   ],
+   [
+    54,
+    66,
+    []
+   ],
+   [
+    67,
+    75,
+    [
+     "        valuation, costs, executions = reconcile_provider_cutoff(venue, pool.execution_account, number, pool.equity)\n"
+    ]
+   ],
+   [
+    94,
+    109,
+    []
+   ],
+   [
+    115,
+    121,
+    [
+     "    for ticket in pool.instructions.filter(period=number):\n"
+    ]
+   ],
+   [
+    122,
+    124,
+    [
+     "        if (ticket.adapter != receipt[\"adapter\"] or not event or event[\"side\"] != ticket.side\n"
+    ]
+   ],
+   [
+    129,
+    132,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/deploy/export_owner_report.py": {
+  "source": "fb92c19b8269561985408af5a8f1f6451022254f2730592ef7c9a8efa97ac044",
+  "edits": [
+   [
+    61,
+    62,
+    []
+   ],
+   [
+    64,
+    68,
+    [
+     "            rate = rate_by_id.get(r[\"fee_version_id\"],20) if \"fee_version_id\" in r.keys() else 20\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/deploy/interrupt_close.py": {
+  "source": "e1eb4f926d107be7a4190c4b441c4948c282e8f53d6e8429dbe9dbccd6f7ca5f",
+  "edits": [
+   [
+    88,
+    89,
+    [
+     "    external = (Deposit, TrialPayment, WithdrawalRequest, PayoutAttempt, PayoutWebhookEvent, BrokerLedger)\n"
+    ]
+   ],
+   [
+    96,
+    98,
+    []
+   ],
+   [
+    134,
+    135,
+    [
+     "    from simulator.models import WalletTransaction\n"
+    ]
+   ],
+   [
+    163,
+    172,
+    [
+     "    fee = Decimal(report[\"fee\"])\n"
+    ]
+   ],
+   [
+    200,
+    201,
+    [
+     "    pending_credits = sum(Decimal(v) > 0 for v in report[\"payouts\"].values()) + (Decimal(report[\"fee\"]) > 0)\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/fictitious_venue.py": {
+  "source": "fac98d5427eafa490b7d830719895df68fc7c73ea1cef1bde66e8d91da082d1a",
+  "edits": [
+   [
+    9,
+    10,
+    []
+   ],
+   [
+    100,
+    101,
+    [
+     "    if context.scenario in (\"partial_outage\", \"delayed_ack\"):\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/master_orders.py": {
+  "source": "7ca5dae40796de1cd5058f4a39686fb3ce5704f04e4275ae62610fef140eec30",
+  "edits": [
+   [
+    6,
+    8,
+    [
+     "from . import certification, services\n"
+    ]
+   ],
+   [
+    22,
+    23,
+    [
+     "def reserve(pool_id, actor, number, key, symbol, side, amount, path):\n"
+    ]
+   ],
+   [
+    28,
+    52,
+    [
+     "    if not path or path != certification.adapter_path(pool):\n",
+     "        raise ValueError(\"El conector asignado al fondo cambió.\")\n",
+     "    if (not pool.instructions.filter(key=key).exists()\n",
+     "            and pool.instructions.filter(period=number, status__in=[\"unknown\", \"not_found\"]).exists()):\n"
+    ]
+   ],
+   [
+    53,
+    67,
+    [
+     "    ticket, created = MasterInstruction.objects.get_or_create(\n",
+     "        key=key, defaults=dict(pool=pool, actor=actor, period=number, adapter=path, symbol=symbol, side=side, quantity=amount))\n",
+     "    if (ticket.pool_id, ticket.period, ticket.actor_id, ticket.adapter, ticket.symbol, ticket.side, ticket.quantity) != (\n",
+     "            pool.pk, number, actor.pk, path, symbol, side, amount):\n",
+     "        raise ValueError(\"Esta referencia ya identifica otra instrucción.\")\n",
+     "    return ticket, created\n"
+    ]
+   ],
+   [
+    124,
+    125,
+    [
+     "    venue = certification.connect(pool)\n",
+     "    known = pool.instructions.filter(key=key).exists()\n",
+     "    if retry and not known:\n",
+     "        raise ValueError(\"Solo se puede reintentar una instrucción existente.\")\n",
+     "    if not known:\n",
+     "        validate_limits(venue, pool.execution_account, symbol, quantity)\n",
+     "    ticket, created = reserve(pool.pk, actor, number, key, symbol, side, quantity, certification.adapter_path(pool))\n"
+    ]
+   ],
+   [
+    127,
+    128,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/models.py": {
+  "source": "8998bf7643955fa986ca8dff51509ccb6816612aa544f1ae4fa6252318f0a345",
+  "edits": [
+   [
+    3,
+    9,
+    []
+   ],
+   [
+    12,
+    16,
+    []
+   ],
+   [
+    20,
+    26,
+    []
+   ],
+   [
+    30,
+    164,
+    [
+     "class Lot(models.Model):\n"
+    ]
+   ],
+   [
+    171,
+    173,
+    [
+     "class Movement(models.Model):\n"
+    ]
+   ],
+   [
+    175,
+    178,
+    []
+   ],
+   [
+    210,
+    211,
+    []
+   ],
+   [
+    214,
+    215,
+    []
+   ],
+   [
+    261,
+    279,
+    []
+   ],
+   [
+    280,
+    282,
+    []
+   ],
+   [
+    285,
+    286,
+    [
+     "    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)\n"
+    ]
+   ],
+   [
+    293,
+    504,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/outage_venue.py": {
+  "source": "38df3a20a77ca5aa105835ad821adcfda3662c16e39caefe29ae9a71408a841c",
+  "edits": [
+   [
+    9,
+    10,
+    []
+   ],
+   [
+    16,
+    18,
+    []
+   ],
+   [
+    35,
+    36,
+    []
+   ],
+   [
+    39,
+    40,
+    []
+   ],
+   [
+    110,
+    111,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/payments.py": {
+  "source": "b6b043d815c8a62a85807c8957c48e883ca42d4c5b012951860370ba5a00cd9c",
+  "edits": [
+   [
+    1,
+    2,
+    []
+   ],
+   [
+    103,
+    104,
+    [
+     "        event = ProviderPayoutEvent(\n",
+     "            provider=attempt.provider, provider_reference=reference, provider_batch_id=\"\",\n",
+     "            normalized_status=status, raw_status=status, provider_amount=wr.net_amount,\n",
+     "            occurred_at=timezone.now(), raw_event_payload={\"id\": reference, \"status\": status, \"amount\": str(wr.net_amount)},\n",
+     "        )\n",
+     "        receipt, _ = get_or_create_webhook_event(event)\n",
+     "        process_webhook_event(receipt.pk)\n"
+    ]
+   ],
+   [
+    107,
+    127,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/portal.py": {
+  "source": "fd780aa19d229dfc282529858b9a932840d0fe661bf928dd5018ec051b5dc003",
+  "edits": [
+   [
+    4,
+    5,
+    []
+   ],
+   [
+    9,
+    11,
+    [
+     "from simulator.models import WithdrawalRequest\n"
+    ]
+   ],
+   [
+    24,
+    26,
+    [
+     "    if page in (\"payments_ops\", \"pamm_funds\") and not is_ops:\n"
+    ]
+   ],
+   [
+    44,
+    45,
+    [
+     "    context = {\"page\": page, \"is_ops\": is_ops, \"is_master\": Pool.objects.filter(master=wallet).exists(),\n"
+    ]
+   ],
+   [
+    47,
+    57,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/rehearsal.py": {
+  "source": "c4b3890ab8abfb50b4f75202fd46853554360b577a3ac312dcd400700cbb5733",
+  "edits": [
+   [
+    6,
+    8,
+    [
+     "from simulator.wallet_ledger import credit_wallet, get_or_create_wallet, reconcile_wallet\n"
+    ]
+   ],
+   [
+    24,
+    25,
+    [
+     "    pool = Pool.objects.create(name=\"Atlas FX\", execution_account=\"ensayo-atlas-usd\", master=wallets[\"master\"])\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/services.py": {
+  "source": "444a4682a9a800caceb23fb8426932289525b0bd35e0724f8e576d0bc48a8f95",
+  "edits": [
+   [
+    12,
+    13,
+    [
+     "from simulator.models import Wallet, WalletTransaction\n"
+    ]
+   ],
+   [
+    15,
+    25,
+    [
+     "from simulator.wallet_ledger import credit_wallet, debit_wallet, reconcile_wallet\n",
+     "from . import certification\n",
+     "from .models import Lot, Movement, Period, Pool\n",
+     "from .settlement import statement\n"
+    ]
+   ],
+   [
+    28,
+    31,
+    []
+   ],
+   [
+    54,
+    64,
+    []
+   ],
+   [
+    80,
+    81,
+    [
+     "def request_movement(pool_id, actor, number, kind, value, key):\n"
+    ]
+   ],
+   [
+    91,
+    93,
+    [
+     "        if (existing.pool_id, existing.wallet_id, existing.period, existing.kind, existing.value) != (\n",
+     "                pool.pk, wallet.pk, number, kind, amount):\n"
+    ]
+   ],
+   [
+    94,
+    96,
+    []
+   ],
+   [
+    97,
+    120,
+    [
+     "    require_open(pool, number)\n"
+    ]
+   ],
+   [
+    125,
+    139,
+    []
+   ],
+   [
+    141,
+    151,
+    [
+     "    m = Movement.objects.create(pool=pool, wallet=wallet, period=number, key=key, kind=kind, value=amount)\n"
+    ]
+   ],
+   [
+    155,
+    160,
+    []
+   ],
+   [
+    169,
+    178,
+    [
+     "    require_open(pool, m.period)\n"
+    ]
+   ],
+   [
+    187,
+    207,
+    [
+     "    return list(pool.movements.filter(period=number, cancelled=False, settled=False).order_by(\"pk\"))\n"
+    ]
+   ],
+   [
+    228,
+    230,
+    []
+   ],
+   [
+    253,
+    261,
+    []
+   ],
+   [
+    277,
+    280,
+    []
+   ],
+   [
+    284,
+    285,
+    [
+     "    if not pool.movements.filter(period=number, cancelled=False).exists() and not pool.lots.exists():\n"
+    ]
+   ],
+   [
+    286,
+    287,
+    [
+     "    report = statement(pool, gross, free_cash, pending(pool, number))\n"
+    ]
+   ],
+   [
+    317,
+    318,
+    [
+     "    if not ops(actor):\n"
+    ]
+   ],
+   [
+    332,
+    333,
+    [
+     "    if not ops(actor):\n"
+    ]
+   ],
+   [
+    345,
+    346,
+    [
+     "    report = statement(pool, period.gross, period.free_cash, movements)\n"
+    ]
+   ],
+   [
+    348,
+    360,
+    []
+   ],
+   [
+    368,
+    372,
+    [
+     "        # Subscriptions at the same high-water mark share one fee basis.\n",
+     "        lot = pool.lots.filter(wallet_id=item[\"wallet\"], high_water=report[\"nav\"]).order_by(\"pk\").first()\n"
+    ]
+   ],
+   [
+    373,
+    374,
+    [
+     "            Lot.objects.create(pool=pool, wallet_id=item[\"wallet\"], units=item[\"units\"], high_water=report[\"nav\"])\n"
+    ]
+   ],
+   [
+    386,
+    392,
+    [
+     "    fee = Decimal(report[\"fee\"])\n"
+    ]
+   ],
+   [
+    395,
+    400,
+    []
+   ],
+   [
+    410,
+    415,
+    []
+   ],
+   [
+    416,
+    417,
+    [
+     "    period.save(update_fields=[\"approved_by\", \"approved_at\", \"fee_entry\"])\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/settings.py": {
+  "source": "1273e4a2d0e40803fcab1506c948c3cc05f9c54a299b87bcbccca4633c76b6e3",
+  "edits": [
+   [
+    15,
+    16,
+    []
+   ],
+   [
+    22,
+    23,
+    []
+   ],
+   [
+    31,
+    32,
+    []
+   ],
+   [
+    35,
+    37,
+    [
+     "              \"OPTIONS\": {\"context_processors\": [\"django.contrib.auth.context_processors.auth\"]}}]\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/settlement.py": {
+  "source": "3c3933c7376ed84d9899ea780de64dffce32cf76cbb652e5e37ebc7486c2fe1b",
+  "edits": [
+   [
+    2,
+    3,
+    [
+     "from decimal import Decimal\n"
+    ]
+   ],
+   [
+    5,
+    49,
+    [
+     "from simulator.pamm_demo import FEE_RATE, OPENING_NAV, Stake, close_period\n"
+    ]
+   ],
+   [
+    64,
+    84,
+    [
+     "def statement(pool, gross, free_cash, movements):\n",
+     "    lots = list(pool.lots.order_by(\"pk\"))\n"
+    ]
+   ],
+   [
+    95,
+    99,
+    []
+   ],
+   [
+    100,
+    121,
+    [
+     "        close = close_period(stakes, Fraction(gross))\n",
+     "        nav = close.nav\n",
+     "        fees = [int(row.fee * 100) for row in close.rows]\n",
+     "        # Round the fee once per investor, including when earlier subscriptions\n",
+     "        # carry different high-water marks. Single lots use the reference calculation.\n",
+     "        for indexes in by_wallet.values():\n",
+     "            if len(indexes) > 1 and not stakes[indexes[0]].master:\n",
+     "                exact = [max(0, nav - stakes[i].high_water) * stakes[i].units * FEE_RATE * 100\n",
+     "                         for i in indexes]\n",
+     "                for i, fee in zip(indexes, distribute_cents([Fraction(x) for x in exact])):\n",
+     "                    fees[i] = fee\n",
+     "        net = distribute_cents([row.gross * 100 - fee for row, fee in zip(close.rows, fees)])\n"
+    ]
+   ],
+   [
+    130,
+    132,
+    [
+     "        amounts = [Fraction(net[i]) * Fraction(movement.value) / 100 for i in indexes]\n"
+    ]
+   ],
+   [
+    133,
+    134,
+    [
+     "            redeemed[i] = value\n"
+    ]
+   ],
+   [
+    150,
+    157,
+    [
+     "    return dict(nav=str(nav), opening=str(pool.equity), gross=str(gross), free_cash=str(free_cash),\n"
+    ]
+   ],
+   [
+    159,
+    168,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/static/pamm_wallet/portal.css": {
+  "source": "5bb474528d88adac3eb8a35865bb17d60b485f78ab90b68f769a40a27b9d8e1b",
+  "edits": [
+   [
+    27,
+    30,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/templates/pamm_wallet/base.html": {
+  "source": "50612e3b8dad37e112bc43e4ad636ca465b61b44ba9ca60494a34b0402b0478f",
+  "edits": [
+   [
+    14,
+    17,
+    []
+   ],
+   [
+    25,
+    26,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/templates/pamm_wallet/master_instructions.html": {
+  "source": "a7e0a9063e0bdb58d391d990216daf8f9ced89579c8b1b15fb856355e17f077b",
+  "edits": [
+   [
+    8,
+    9,
+    [
+     "{% for order in instructions %}<p>{{ order.symbol }} · {{ order.side }} · {{ order.quantity }} · {{ order.status }} · {{ order.key }}</p>\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/templates/pamm_wallet/ops_nav.html": {
+  "source": "76a2652b11b520ba37c3afd3f8cbe90150a9b36ae09b199acf3d74fe63d3ed19",
+  "edits": [
+   [
+    1,
+    2,
+    [
+     "  <a href=\"{% url 'payments_ops' %}\" {% if page == 'payments_ops' %}aria-current=\"page\"{% endif %}>Money Ops</a>\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/templates/pamm_wallet/panel.html": {
+  "source": "6e6e70da834bb14a85b858c1c7a82754506eebe9afd95d929720709abc36fc72",
+  "edits": [
+   [
+    0,
+    8,
+    [
+     "{% extends \"pamm_wallet/base.html\" %}{% load pamm_portal pamm_demo l10n %}{% block content %}\n",
+     "{% if is_ops and page == \"ops\" %}{% include \"pamm_wallet/ops_nav.html\" %}{% endif %}\n"
+    ]
+   ],
+   [
+    9,
+    15,
+    []
+   ],
+   [
+    17,
+    37,
+    [
+     "<section class=\"card\"><h2>Cuenta común</h2><dl class=\"details\"><dt>Patrimonio del último cierre</dt><dd>{{ pool.equity|usd }}</dd><dt>Valor por unidad</dt><dd>{{ nav|usd }}</dd><dt>Comisión por ganancia nueva</dt><dd>20 %</dd></dl><a class=\"button\" href=\"{% fund_url 'inversion' %}\">Ver mi inversión</a></section>\n"
+    ]
+   ],
+   [
+    38,
+    61,
+    [
+     "<div class=\"metrics\"><div><span>Billetera disponible</span><strong>{{ wallet.available_balance|usd }}</strong></div><div><span>Valor invertido al último cierre</span><strong>{{ value|usd }}</strong></div><div><span>Unidades</span><strong>{{ units|pamm_number:6 }}</strong></div></div>\n",
+     "<section class=\"card\"><h2>Aportar o rescatar</h2>{% if cutoff %}<p>Las solicitudes del período están en revisión hasta la segunda firma.</p>{% else %}\n",
+     "<p>El aporte reserva dólares en tu billetera. El rescate vende el porcentaje indicado de tus unidades al cierre. Usa 100 para salir por completo.</p>\n"
+    ]
+   ],
+   [
+    62,
+    67,
+    [
+     "<label>Movimiento<select name=\"kind\"><option value=\"aporte\">Aporte en USD</option><option value=\"rescate\">Rescate en %</option></select></label>\n",
+     "<label>Importe en USD o porcentaje según movimiento<input name=\"value\" type=\"number\" step=\".01\" min=\".01\" required></label><button class=\"button\">Registrar solicitud</button></form>{% endif %}</section>\n",
+     "<section class=\"card\"><h2>Mis solicitudes</h2><div class=\"table-wrap\"><table><thead><tr><th>Período</th><th>Movimiento</th><th>Valor</th><th>Estado</th></tr></thead>\n",
+     "<tbody>{% for m in movements %}<tr><td>{{ m.period }}</td><td>{{ m.get_kind_display }}</td><td>{{ m.value|pamm_number }}</td><td>{% if m.cancelled %}Cancelada{% elif m.settled %}Liquidada{% elif cutoff %}En revisión{% else %}<form method=\"post\" action=\"{% fund_url page %}\">{% csrf_token %}<input type=\"hidden\" name=\"action\" value=\"cancel\"><input type=\"hidden\" name=\"movement\" value=\"{{ m.pk }}\"><button>Cancelar solicitud</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan=\"4\">Sin solicitudes.</td></tr>{% endfor %}</tbody></table></div></section>\n"
+    ]
+   ],
+   [
+    70,
+    72,
+    [
+     "{% if page == 'master' and certification_mode %}\n",
+     "{% include \"pamm_wallet/master_instructions.html\" %}\n",
+     "{% endif %}\n"
+    ]
+   ],
+   [
+    73,
+    75,
+    [
+     "<p><a class=\"button\" href=\"{% fund_url 'venue_rehearsal' %}\">{% if certification_mode %}Conciliar extracto del proveedor{% else %}Probar proveedor ficticio{% endif %}</a></p>\n"
+    ]
+   ],
+   [
+    77,
+    78,
+    []
+   ],
+   [
+    85,
+    86,
+    []
+   ],
+   [
+    90,
+    94,
+    []
+   ],
+   [
+    102,
+    103,
+    [
+     "    <details><summary>Retirar borrador</summary>\n"
+    ]
+   ],
+   [
+    111,
+    114,
+    []
+   ],
+   [
+    143,
+    148,
+    [
+     "<section class=\"card\"><h2>Historial de cierres</h2><div class=\"table-wrap\"><table><thead><tr><th>Período</th><th>Versión</th>{% if is_ops %}<th>Preparó</th><th>Segunda firma</th>{% endif %}<th>Patrimonio bruto</th><th>Aportes</th><th>Rescates</th><th>Comisión</th><th>Fondo final</th></tr></thead>\n",
+     "<tbody>{% for p in periods %}<tr><td>{{ p.number }}</td><td>{{ p.revision }}</td>{% if is_ops %}<td>{{ p.prepared_by.username }}</td><td>{{ p.approved_by.username }}</td>{% endif %}<td>{{ p.gross|usd }}</td><td>{{ p.statement.deposits|usd }}</td><td>{{ p.statement.withdrawals|usd }}</td><td>{{ p.statement.fee|usd }}</td><td>{{ p.statement.equity|usd }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}{% endblock %}\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/templates/pamm_wallet/portal.html": {
+  "source": "8b6329b4dea4d03413bd42b472fb58c9203011ff0a10b61a9e650a2c8471db66",
+  "edits": [
+   [
+    0,
+    1,
+    [
+     "{% extends \"pamm_wallet/base.html\" %}{% load pamm_demo %}\n"
+    ]
+   ],
+   [
+    8,
+    10,
+    [
+     "{% for fund in funds %}<p><a href=\"{% url 'explorar' fund.pk %}\">{{ fund.name }}</a> · <a href=\"{% url 'inversion' fund.pk %}\">Mi inversión</a>{% if fund.master.user_id == user.pk %} · <a href=\"{% url 'master' fund.pk %}\">Panel del master</a>{% endif %}</p>{% empty %}<p>Todavía no tienes un fondo asignado.</p>{% endfor %}</section>\n",
+     "{% if is_ops %}<section class=\"card\"><h2>Operaciones</h2><a href=\"{% url 'payments_ops' %}\">Abrir Ops</a></section>{% endif %}\n"
+    ]
+   ],
+   [
+    18,
+    28,
+    []
+   ],
+   [
+    45,
+    51,
+    [
+     "{% else %}<p>#{{ item.withdrawal_id }} · {{ item.withdrawal.amount_usd|usd }} · Comisión {{ item.withdrawal.fee_amount|usd }} · Neto {{ item.withdrawal.net_amount|usd }} · {% if item.withdrawal.status == 'completed' %}Completado{% elif item.withdrawal.first_approved_by_id %}Pendiente de segunda firma{% else %}Pendiente de primera firma{% endif %}</p>{% endif %}\n"
+    ]
+   ]
+  ]
+ },
+ "pamm_wallet/templates/pamm_wallet/provider_cutoff.html": {
+  "source": "3391c3e8f32e96747e24d5f255eae4c0a5e0d5dc5cd08034e0dfb67c782adecc",
+  "edits": [
+   [
+    13,
+    15,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/urls.py": {
+  "source": "39946feec7475a4e5fd5a6f29a2ce02b95412c7d1be9d25b4fab395ce10972d8",
+  "edits": [
+   [
+    2,
+    5,
+    [
+     "from . import views\n"
+    ]
+   ],
+   [
+    6,
+    10,
+    []
+   ],
+   [
+    12,
+    38,
+    []
+   ]
+  ]
+ },
+ "pamm_wallet/views.py": {
+  "source": "e0f3ebe32dbd7d5f092c1837160665dadcd45aed8fa8a315f6d8a8da854d23ee",
+  "edits": [
+   [
+    5,
+    6,
+    []
+   ],
+   [
+    9,
+    10,
+    []
+   ],
+   [
+    11,
+    12,
+    []
+   ],
+   [
+    14,
+    16,
+    [
+     "from django.views.decorators.http import require_http_methods\n"
+    ]
+   ],
+   [
+    18,
+    22,
+    [
+     "from . import certification, master_orders, outage_venue, services\n"
+    ]
+   ],
+   [
+    24,
+    25,
+    [
+     "from .models import Movement, Period, Pool\n"
+    ]
+   ],
+   [
+    27,
+    28,
+    [
+     "def select_pool(actor, page, pool_id):\n"
+    ]
+   ],
+   [
+    29,
+    30,
+    [
+     "        if not services.ops(actor):\n"
+    ]
+   ],
+   [
+    44,
+    56,
+    []
+   ],
+   [
+    62,
+    63,
+    [
+     "    pool = select_pool(actor, page, pool_id)\n"
+    ]
+   ],
+   [
+    66,
+    68,
+    [
+     "    if request.method == \"POST\":\n"
+    ]
+   ],
+   [
+    72,
+    88,
+    [
+     "            elif page == \"inversion\" and action == \"request\":\n",
+     "                services.request_movement(pool.pk, actor, int(request.POST[\"period\"]), request.POST[\"kind\"],\n",
+     "                                          request.POST[\"value\"], request.POST[\"key\"])\n"
+    ]
+   ],
+   [
+    96,
+    99,
+    []
+   ],
+   [
+    124,
+    125,
+    [
+     "                   is_master=is_master, can_invest=services.investment_pools(actor).filter(pk=pool.pk).exists(), cutoff=bool(latest), can_approve=draft and actor.pk != draft.prepared_by_id,\n"
+    ]
+   ],
+   [
+    126,
+    134,
+    [
+     "    if page == \"inversion\":\n",
+     "        from simulator.models import Wallet\n"
+    ]
+   ],
+   [
+    135,
+    168,
+    []
+   ],
+   [
+    169,
+    220,
+    [
+     "        context.update(wallet=wallet, value=units*nav, units=units, key=uuid4(),\n",
+     "                       movements=pool.movements.filter(wallet=wallet).order_by(\"-pk\"),\n"
+    ]
+   ],
+   [
+    221,
+    228,
+    []
+   ],
+   [
+    233,
+    234,
+    [
+     "        context[\"fee\"] = sum((Decimal(p.statement[\"fee\"]) for p in context[\"periods\"]), Decimal(\"0.00\"))\n"
+    ]
+   ],
+   [
+    235,
+    248,
+    []
+   ],
+   [
+    253,
+    272,
+    []
+   ],
+   [
+    365,
+    382,
+    []
+   ]
+  ]
+ },
+ "simulator/closed_market_valuation.py": {
+  "source": "1e250c9b71c790e2a2b2bf2fb371350f98948cf1ff9347c01163b0725ae1d657",
+  "edits": [
+   [
+    67,
+    68,
+    [
+     "    \"\"\"Strict valuation for all existing callers. Never use a delayed quote here.\"\"\"\n",
+     "    return _measure_positions(account, positions, {})\n",
+     "\n",
+     "\n",
+     "def metal_display_reference(account, positions):\n",
+     "    \"\"\"Historical illustration for MB Charts only. No price cache or account writes.\"\"\"\n",
+     "    from .models import LastKnownMarketPrice\n",
+     "    from market_data.feeds import _validate_quote_values, get_feed_manager\n",
+     "\n",
+     "    now = timezone.now()\n",
+     "    symbols = {p.symbol for p in positions if p.symbol in ('XAU/USD', 'XAG/USD')}\n",
+     "    refs = {}\n",
+     "    feed = get_feed_manager()\n",
+     "    for row in LastKnownMarketPrice.objects.filter(symbol__in=symbols):\n",
+     "        if row.source not in LastKnownMarketPrice.VALID_SOURCES:\n",
+     "            continue\n",
+     "        observed = row.observed_at\n",
+     "        if (not observed or timezone.is_naive(observed)\n",
+     "                or not timedelta(0) <= now - observed < timedelta(hours=2)):\n",
+     "            continue\n",
+     "        if any(p.symbol == row.symbol and p.opened_at > observed for p in positions):\n",
+     "            continue\n",
+     "        if (not _validate_quote_values(row.symbol, float(row.bid), float(row.ask))\n",
+     "                or not row.mid.is_finite() or not row.bid <= row.mid <= row.ask):\n",
+     "            continue\n",
+     "        session = evaluate_market_session_for_symbol(row.symbol)\n",
+     "        if session.order_policy == OrderPolicy.MARKET_CLOSED:\n",
+     "            try:\n",
+     "                closed_quote(row.symbol, now=now, row=row)\n",
+     "                continue\n",
+     "            except ConversionUnavailable:\n",
+     "                pass\n",
+     "        elif feed.get_validated_quote(row.symbol) is not None:\n",
+     "            continue\n",
+     "        refs[row.symbol] = dict(symbol=row.symbol, bid=row.bid, ask=row.ask, mid=row.mid,\n",
+     "                                observed_at=observed.isoformat(), source=row.source,\n",
+     "                                state='DELAYED_REFERENCE')\n",
+     "    if not refs:\n",
+     "        raise ConversionUnavailable('No recent, trusted metal reference')\n",
+     "    mark = _measure_positions(account, positions, refs)\n",
+     "    # Deliberately distinct from a usable account update, including on mixed books.\n",
+     "    return {key: mark[key] for key in ('balance', 'equity', 'pnl_unreal', 'margin_used',\n",
+     "            'free_margin', 'margin_level', 'valuation_marks', 'position_valuations')}\n",
+     "\n",
+     "\n",
+     "def _measure_positions(account, positions, references):\n",
+     "    \"\"\"Complete mark, with provenance. Never send partial totals.\"\"\"\n"
+    ]
+   ],
+   [
+    78,
+    79,
+    [
+     "        if symbol in references:\n",
+     "            quote = marks[symbol] = references[symbol]\n",
+     "            px = quote['bid'] if pos.side.upper() == 'BUY' else quote['ask']\n",
+     "        elif session.order_policy == OrderPolicy.MARKET_CLOSED:\n"
+    ]
+   ],
+   [
+    100,
+    101,
+    [
+     "        position_marks[str(pos.pk)] = {\n",
+     "            'pnl': float(result.pnl_account), 'price': float(px), 'symbol': symbol,\n",
+     "            'qty': float(pos.qty), 'avg': float(pos.avg_price), 'side': pos.side.lower(),\n",
+     "        }\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/consumers.py": {
+  "source": "c7079bdc733f72ee83a29d996eaa577dcca2ad155d3b944f42e4d895d1f62c22",
+  "edits": [
+   [
+    1521,
+    1521,
+    [
+     "        elif act == \"account:display\":\n",
+     "            # Read only. A quiet chart can stop ticking while another holding moves.\n",
+     "            now = time.monotonic()\n",
+     "            if (self._db_account_id and self._positions\n",
+     "                    and now - getattr(self, '_last_display_request', -10) >= 4):\n",
+     "                self._last_display_request = now\n",
+     "                await self._send_closed_market_valuation()\n",
+     "\n"
+    ]
+   ],
+   [
+    1578,
+    1579,
+    [
+     "                # The ticket refreshes independently of market ticks. An unavailable\n",
+     "                # preview must not erase the last account mark or reset its timer.\n"
+    ]
+   ],
+   [
+    1585,
+    1586,
+    [
+     "            # Re-read the display mark separately from the rejected order.\n",
+     "            await self._send_closed_market_valuation()\n"
+    ]
+   ],
+   [
+    3861,
+    3862,
+    [
+     "    def _unrealized_pnl_total(self, *, position_marks=None):\n"
+    ]
+   ],
+   [
+    3869,
+    3870,
+    [
+     "            pnl = self._unrealized_pnl_for(p, px)\n",
+     "            total += pnl\n",
+     "            if position_marks is not None:\n",
+     "                position_marks[str(p['id'])] = dict(price=float(px), pnl=pnl, symbol=p['symbol'],\n",
+     "                                                     side=p['side'], qty=p['qty'], avg=p['avg'])\n"
+    ]
+   ],
+   [
+    3936,
+    3937,
+    [
+     "    async def _send_account_valuation_pending(self, reference=None):\n"
+    ]
+   ],
+   [
+    3955,
+    3956,
+    [
+     "            \"display_reference\": reference,\n",
+     "            \"balance\": reference['balance'] if reference else round(self.account[\"balance\"], 2),\n"
+    ]
+   ],
+   [
+    3972,
+    3974,
+    [
+     "    def _db_account_valuation_readonly(self, *, for_display=False):\n",
+     "        from .closed_market_valuation import value_positions, metal_display_reference\n"
+    ]
+   ],
+   [
+    3981,
+    3982,
+    [
+     "            if for_display and {str(p.pk) for p in positions} != {str(p['id']) for p in self._positions}:\n",
+     "                raise ConversionUnavailable('Positions changed during display valuation')\n",
+     "            try:\n",
+     "                return value_positions(account, positions)\n",
+     "            except ConversionUnavailable:\n",
+     "                if not for_display or not any(p.symbol in ('XAU/USD', 'XAG/USD') for p in positions):\n",
+     "                    raise\n",
+     "                return {'display_reference': metal_display_reference(account, positions)}\n"
+    ]
+   ],
+   [
+    4010,
+    4011,
+    [
+     "            if (cached and cached[0] == signature and time.monotonic() - cached[1] < 1.2\n",
+     "                    and ('display_reference' in cached[2] or self._has_closed_positions())):\n"
+    ]
+   ],
+   [
+    4013,
+    4014,
+    [
+     "                mark = await self._db_account_valuation_readonly(for_display=True)\n"
+    ]
+   ],
+   [
+    4018,
+    4018,
+    [
+     "            return\n",
+     "        if 'display_reference' in mark:\n",
+     "            await self._send_account_valuation_pending(mark['display_reference'])\n"
+    ]
+   ],
+   [
+    4043,
+    4044,
+    [
+     "            position_marks = {}\n",
+     "            pnl = round(self._unrealized_pnl_total(position_marks=position_marks), 2)\n"
+    ]
+   ],
+   [
+    4052,
+    4052,
+    [
+     "        self._closed_display_mark = None\n"
+    ]
+   ],
+   [
+    4167,
+    4167,
+    [
+     "            \"position_valuations\": position_marks,\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/pamm_account_detail.py": {
+  "source": "d09f2ea56da1aa009457837a277259964e13a2881b8e038e9037cde8f3e72429",
+  "edits": [
+   [
+    53,
+    54,
+    [
+     "        if section not in (\"posiciones\", \"operaciones\", \"cierres\", \"condiciones\", \"compartir\"):\n"
+    ]
+   ],
+   [
+    59,
+    59,
+    [
+     "        if section == \"operaciones\":\n",
+     "            from django.core.paginator import Paginator\n",
+     "            context[\"operations\"] = Paginator(data.get(\"operations\", []), 50).get_page(request.GET.get(\"pagina\"))\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/pamm_catalog_web.py": {
+  "source": "0d31fd14acaea46bf4b34ffeadc1a123a58d5f9f06562fc5b138c7a0bc3731ab",
+  "edits": [
+   [
+    170,
+    172,
+    [
+     "            context[\"atlas\"] = portal.read(pilot.INVESTMENT, allow_missing=True)\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/pamm_customer_pilot.py": {
+  "source": "37ec5015cfc19c034d5c3a01f6345d394f4696982eb70410d19cd1503425edf9",
+  "edits": [
+   [
+    93,
+    94,
+    [
+     "    def read(self, path, data=None, *, allow_missing=False):\n"
+    ]
+   ],
+   [
+    95,
+    95,
+    [
+     "        if allow_missing and data is None and path == INVESTMENT and response.status_code == 404:\n",
+     "            return None\n"
+    ]
+   ],
+   [
+    187,
+    188,
+    [
+     "    if not catalog_account(request.user):\n"
+    ]
+   ],
+   [
+    189,
+    190,
+    [
+     "    if pool_id is None and (\"user\" in request.GET or \"user\" in request.POST):\n"
+    ]
+   ],
+   [
+    201,
+    202,
+    [
+     "        if pool_id is None and account_file(request.user).is_file():\n",
+     "            account = demo_account(request.user)\n",
+     "        else:\n",
+     "            account = catalog_profile(request.user)\n"
+    ]
+   ],
+   [
+    205,
+    208,
+    []
+   ],
+   [
+    212,
+    212,
+    [
+     "    scoped_atlas = pool_id is None and account.get(\"scope\") == \"fondos\"\n"
+    ]
+   ],
+   [
+    213,
+    215,
+    [
+     "        if scoped_atlas:\n",
+     "            logged_in = portal.login(existing_only=True)\n",
+     "            atlas = portal.read(INVESTMENT, allow_missing=True) if logged_in else None\n",
+     "            if atlas is None:\n",
+     "                if request.method != \"GET\":\n",
+     "                    raise PermissionDenied\n",
+     "                context[\"atlas_empty\"] = True\n",
+     "                return render(request, \"simulator/pamm_demo/adelanto/inversion_cliente.html\", context)\n",
+     "        else:\n",
+     "            portal.login()\n",
+     "            logged_in = True\n"
+    ]
+   ],
+   [
+    270,
+    271,
+    [
+     "        fund = atlas if scoped_atlas and request.method == \"GET\" else portal.read(portal.investment)\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/pamm_demo.py": {
+  "source": "e20a3e367261e6e27d97857206c0b33b2897ebba9008ff709720e3ba6b12b152",
+  "edits": [
+   [
+    47,
+    48,
+    [
+     "def close_period(stakes, equity):\n"
+    ]
+   ],
+   [
+    58,
+    59,
+    [
+     "        fee = Fraction((gain * FEE_RATE * 100 + Fraction(1, 2)) // 1, 100)\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/pamm_demo_views.py": {
+  "source": "28e2bc58f9dcf0f4b8331521df5fa379facd724a5c94513a4ee4e3f119565f1a",
+  "edits": [
+   [
+    10,
+    10,
+    [
+     "from django.urls import reverse\n"
+    ]
+   ],
+   [
+    15,
+    16,
+    []
+   ],
+   [
+    17,
+    18,
+    [
+     "from .permission_levels import is_ops_admin\n"
+    ]
+   ],
+   [
+    64,
+    65,
+    [
+     "def period_context(close, marks):\n"
+    ]
+   ],
+   [
+    76,
+    77,
+    [
+     "        \"fee_pct\": FEE_RATE * 100, \"gross_pct\": 100 * (close.gross / opening_pool - 1),\n"
+    ]
+   ],
+   [
+    93,
+    94,
+    [
+     "def add_quote(context, request):\n"
+    ]
+   ],
+   [
+    98,
+    99,
+    [
+     "        if form.cleaned_data[\"movimiento\"] == \"retiro\" and amount > context[\"investor\"].net:\n"
+    ]
+   ],
+   [
+    111,
+    112,
+    [
+     "    if page == \"explorar\" and not request.GET:\n",
+     "        return redirect(reverse(\"simulator:pamm_fondos_catalogo\") + \"#fondos-disponibles\")\n"
+    ]
+   ],
+   [
+    113,
+    114,
+    [
+     "    if viewing_atlas:\n"
+    ]
+   ],
+   [
+    147,
+    150,
+    [
+     "        close = close_period(OPENING, units * marks[-1][1])\n",
+     "        strategy = period_context(close, marks)\n"
+    ]
+   ],
+   [
+    160,
+    161,
+    [
+     "    context[\"show_catalog\"] = catalog_account(request.user)\n"
+    ]
+   ],
+   [
+    166,
+    167,
+    []
+   ],
+   [
+    181,
+    182,
+    [
+     "        add_quote(context, request)\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/static/simulator/desktop_v2/adapter_ws.js": {
+  "source": "f4dfcbcd419d56d31e1aa5fe13fdc0c5ab7445e0d754d21f6e3fbc0186244ebb",
+  "edits": [
+   [
+    148,
+    148,
+    [
+     "      lastAccountAt = 0; clearValuation();\n"
+    ]
+   ],
+   [
+    163,
+    163,
+    [
+     "  var lastAccountAt = 0, lastDisplayRequest = 0;\n",
+     "  function clearValuation() {\n",
+     "    account.valuation_available = false;\n",
+     "    account.valuation_indicative = false;\n",
+     "    account.display_reference = null;\n",
+     "    account.position_valuations = null;\n",
+     "    account.valuation_marks = [];\n",
+     "    account.equity = account.margin_used = account.free_margin = account.margin_level = account.pnl_unreal = null;\n",
+     "    refrescar();\n",
+     "  }\n"
+    ]
+   ],
+   [
+    164,
+    165,
+    [
+     "  // A continuous stream must not postpone the refresh indefinitely.\n",
+     "  function refrescar() {\n",
+     "    if (refrescoPend !== null) return;\n",
+     "    refrescoPend = setTimeout(function () {\n",
+     "      refrescoPend = null;\n",
+     "      if (window.MB_V2_REFRESH) window.MB_V2_REFRESH();\n",
+     "    }, 120);\n",
+     "  }\n"
+    ]
+   ],
+   [
+    291,
+    291,
+    [
+     "      lastAccountAt = Date.now();\n"
+    ]
+   ],
+   [
+    292,
+    292,
+    [
+     "      account.position_valuations = m.position_valuations || null;\n",
+     "      account.display_reference = !account.valuation_available ? m.display_reference || null : null;\n"
+    ]
+   ],
+   [
+    655,
+    655,
+    [
+     "    var now = Date.now();\n",
+     "    if (account.connected && positions.length && now - lastAccountAt >= 5000 && now - lastDisplayRequest >= 5000) {\n",
+     "      lastDisplayRequest = now;\n",
+     "      enviar({ action: 'account:display' });\n",
+     "    }\n",
+     "    if (lastAccountAt && positions.length && now - lastAccountAt > 15000) {\n",
+     "      lastAccountAt = 0;\n",
+     "      clearValuation();\n",
+     "    }\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/static/simulator/desktop_v2/desktop-v2.js": {
+  "source": "4e24f8817c75fe8c6e3b9476d1f27bd7ce143a80f4a7780a73ca706cfa2cb1a7",
+  "edits": [
+   [
+    136,
+    137,
+    []
+   ],
+   [
+    148,
+    149,
+    [
+     "  // Only the server snapshot used for the account total can value its rows.\n",
+     "  // Keep delayed marks out of live quotes, order previews and the order ticket.\n",
+     "  function displaySnapshot() {\n",
+     "    var account = D.account || {};\n",
+     "    var mark = account.valuation_available === false ? account.display_reference : account;\n",
+     "    if (!mark) return null;\n",
+     "    var rows = mark.position_valuations;\n",
+     "    if (rows && (Object.keys(rows).length !== D.positions.length || !D.positions.every(function (p) {\n",
+     "      var row = rows[p.id];\n",
+     "      return row && typeof row.symbol === 'string' && row.symbol.replace('/', '') === p.sym && row.side === p.side &&\n",
+     "        row.qty === p.lots && row.avg === p.entry && Number.isFinite(row.price) && Number.isFinite(row.pnl);\n",
+     "    }))) return null;\n",
+     "    return mark;\n",
+     "  }\n",
+     "  // Only a matching, server-validated mark can supply an indicative bid.\n",
+     "  // Never write this price into the live instrument, order ticket or adapter.\n",
+     "  function referenceFor(sym) {\n",
+     "    var mark = displaySnapshot();\n",
+     "    return mark && (mark.valuation_marks || []).find(function (m) {\n",
+     "      return m.symbol.replace('/', '') === sym && Number.isFinite(Number(m.bid)) && Number(m.bid) > 0;\n",
+     "    });\n",
+     "  }\n",
+     "  function displayPosition(p) {\n",
+     "    var mark = displaySnapshot();\n",
+     "    if (!mark) return {price:null, pnl:null};\n",
+     "    if (mark.position_valuations) return mark.position_valuations[p.id];\n",
+     "    var q = D.q[p.sym] || {};\n",
+     "    return {price:p.side === 'buy' ? q.bid : q.ask, pnl:API.pnl(p, q)};\n",
+     "  }\n",
+     "  function pnlOf(p) { return displayPosition(p).pnl; }\n",
+     "  function referenceLabel(mark) {\n",
+     "    if (!mark || !mark.valuation_marks || !mark.valuation_marks.length) return '';\n",
+     "    var times = mark.valuation_marks.map(function (m) {\n",
+     "      var time = new Date(m.observed_at);\n",
+     "      return m.symbol.replace('/', '') + ' · ' + time.toLocaleString(LANG === 'en' ? 'en-US' : 'es-ES',\n",
+     "        {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});\n",
+     "    });\n",
+     "    return (LANG === 'en' ? 'Indicative values · Last quote ' : 'Valores indicativos · Última cotización ') + times.join(' / ');\n",
+     "  }\n",
+     "  function updateValuationNote(t) {\n",
+     "    var el = $('#v2-valuation-note');\n",
+     "    if (!el) return;\n",
+     "    var note = t.note || '';\n",
+     "    if (!note && t.pending) {\n",
+     "      var symbols = Array.from(new Set(D.positions.map(function (p) { return p.sym; })));\n",
+     "      note = (LANG === 'en' ? 'Waiting for a valid quote' : 'Esperando una cotización válida') +\n",
+     "        (symbols.length === 1 ? ' · ' + symbols[0] : '');\n",
+     "    }\n",
+     "    if (el.textContent !== note) el.textContent = note;\n",
+     "    el.hidden = !note;\n",
+     "  }\n"
+    ]
+   ],
+   [
+    155,
+    158,
+    [
+     "    var A = displaySnapshot();\n",
+     "    if (!A) {\n",
+     "      return { balance: D.account && D.account.balance, pl:null, equity:null, used:null, free:null, level:null, pending:true };\n"
+    ]
+   ],
+   [
+    161,
+    162,
+    [
+     "      return { note:referenceLabel(A), balance: A.balance, pl: plM, equity: A.equity, used: A.margin_used, free: A.free_margin, level: A.margin_level };\n"
+    ]
+   ],
+   [
+    197,
+    197,
+    [
+     "    updateValuationNote(T);\n",
+     "    var prefix = T.note ? '≈ ' : '';\n"
+    ]
+   ],
+   [
+    199,
+    204,
+    [
+     "      ['Equity', prefix + usd(T.equity), ''],\n",
+     "      ['Profit / Loss', prefix + (hasPos || T.pending ? money(T.pl) : '$0.00'), T.pl == null || !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'],\n",
+     "      ['Margen usado', prefix + usd(T.used), ''],\n",
+     "      ['Margen libre', prefix + usd(T.free), ''],\n",
+     "      ['Nivel de margen', T.level == null ? '—' : prefix + Math.round(T.level).toLocaleString('en-US') + '%', 'accent']\n"
+    ]
+   ],
+   [
+    222,
+    223,
+    [
+     "    var ref = !hasPx && referenceFor(S.sym);\n",
+     "    var priceText = hasPx ? px(S.sym, q.bid) : ref ? '≈ ' + px(S.sym, ref.bid) : '—';\n",
+     "    set('v2-h-px', priceText);\n",
+     "    var priceEl = document.getElementById('v2-h-px');\n",
+     "    if (priceEl) priceEl.title = ref ? T.note : '';\n"
+    ]
+   ],
+   [
+    224,
+    228,
+    [
+     "    var prefix = T.note ? '≈ ' : '';\n",
+     "    set('v2-h-pl', prefix + (hasPos || T.pending ? money(T.pl) : '$0.00'), 'num ' + (T.pl == null || !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'));\n",
+     "    set('v2-h-used', prefix + usd(T.used));\n",
+     "    set('v2-h-free', prefix + usd(T.free));\n",
+     "    ['v2-h-pl','v2-h-used','v2-h-free'].forEach(function (id) {\n",
+     "      var el = document.getElementById(id);\n",
+     "      if (el && el.title !== (T.note || '')) el.title = T.note || '';\n",
+     "    });\n",
+     "    var title = 'MB Charts — ' + S.sym + (hasPx || ref ? ' ' + priceText : '');\n"
+    ]
+   ],
+   [
+    241,
+    242,
+    [
+     "    var mark = displaySnapshot(), refs = {};\n",
+     "    if (mark) (mark.valuation_marks || []).forEach(function (m) { refs[m.symbol.replace('/', '')] = m; });\n",
+     "    var chg = function (q) {\n",
+     "      var last = refs[q.sym];\n",
+     "      if (last && (q.bid == null || q.ask == null)) {\n",
+     "        return '<small style=\"white-space:nowrap;color:var(--brand)\" title=\"' + esc(referenceLabel(mark)) + '\">' +\n",
+     "          (LANG === 'en' ? 'Last ' : 'Últ. ') + hhmm(Date.parse(last.observed_at)) + '</small>';\n",
+     "      }\n",
+     "      if (q.bid === null || q.ask === null) return '<small class=\"v2-muted\" title=\"Sin cotización reciente\" style=\"white-space:nowrap\">Sin precio</small>'; return '<small class=\"num ' + (q.chg >= 0 ? 'v2-buy' : 'v2-sell') + '\">' + (q.chg >= 0 ? '+' : '') + q.chg.toFixed(2) + '%</small>'; };\n"
+    ]
+   ],
+   [
+    245,
+    245,
+    [
+     "          var last = (q.bid == null || q.ask == null) && refs[q.sym];\n",
+     "          var bid = last ? '≈ ' + px(q.sym, last.bid) : px(q.sym, q.bid);\n",
+     "          var ask = last ? '≈ ' + px(q.sym, last.ask) : px(q.sym, q.ask);\n"
+    ]
+   ],
+   [
+    247,
+    248,
+    [
+     "            '<span class=\"r num bid\">' + bid + '</span><span class=\"r num ask\">' + ask + '</span><span class=\"r num spr\">' + spreadTxt(q) + '</span></button>';\n"
+    ]
+   ],
+   [
+    491,
+    492,
+    [
+     "    var ref = q.bid == null && referenceFor(P.sym);\n",
+     "    var chartPrice = q.bid != null ? q.bid : ref ? Number(ref.bid) : all[all.length - 1].c;\n"
+    ]
+   ],
+   [
+    525,
+    526,
+    [
+     "    linea(chartPrice, C.brand, 3, '', 1);\n"
+    ]
+   ],
+   [
+    533,
+    534,
+    [
+     "      var panelPrice = $('.px', head);\n",
+     "      panelPrice.textContent = (ref ? '≈ ' : '') + px(P.sym, chartPrice);\n",
+     "      panelPrice.title = ref ? referenceLabel(displaySnapshot()) : '';\n"
+    ]
+   ],
+   [
+    563,
+    564,
+    [
+     "        '<span class=\"info num\">' + L.toFixed(2) + ' · <b style=\"color:' + (pl < 0 ? 'var(--pl-neg-dark,#FF8A9A)' : 'var(--pl-pos-dark,#3DDC97)') + '\">' + (referenceLabel(displaySnapshot()) ? '≈ ' : '') + money(pl) + '</b></span>' + mas +\n"
+    ]
+   ],
+   [
+    600,
+    603,
+    [
+     "          var mark = displayPosition(p), now = mark.price, pl = mark.pnl;\n",
+     "          var prefix = referenceLabel(displaySnapshot()) ? '≈ ' : '';\n",
+     "          return '<tr><td class=\"sym\">' + p.sym + '</td><td>' + sideTag(p.side) + '</td><td>' + (p.lots === null || p.lots === undefined ? '—' : Number(p.lots).toFixed(2)) + '</td><td>' + px(p.sym, p.entry) + '</td><td>' + prefix + px(p.sym, now) + '</td>' +\n",
+     "            '<td class=\"v2-sell\">' + px(p.sym, p.sl) + '</td><td class=\"v2-buy\">' + px(p.sym, p.tp) + '</td><td class=\"' + (pl < 0 ? 'v2-sell' : 'v2-buy') + '\" style=\"font-weight:600\">' + prefix + money(pl) + '</td><td>' + hhmm(p.time) + '</td>' +\n"
+    ]
+   ],
+   [
+    719,
+    720,
+    [
+     "    var available = totals();\n",
+     "    setF(el, 'free', req == null || available.note || available.free == null ? '—' : usd(available.free - req));\n"
+    ]
+   ],
+   [
+    732,
+    734,
+    [
+     "      seguro('cuenta', renderAcct);\n",
+     "      if (!punteroAbajo && !arrastre) {\n",
+     "        seguro('pestañas', renderTabs); seguro('tabla', renderTabBody);\n",
+     "        seguro('watchlist', renderWatch); seguro('graficos', drawCharts);\n",
+     "      }\n",
+     "      seguro('ticket', updateTicket);\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/accounts.html": {
+  "source": "65a47b28fa606804c268d8b4a148b846c7a7992afe0c08735172700eede0af64",
+  "edits": [
+   [
+    214,
+    214,
+    [
+     "\n"
+    ]
+   ],
+   [
+    217,
+    220,
+    [
+     "  <div style=\"display:flex;flex-wrap:wrap;gap:8px\">\n",
+     "    <a href=\"{% url 'simulator:pamm_fondo_crear' %}\" class=\"btn btn-outline btn-sm\">\n",
+     "      <i class=\"fa-solid fa-folder-plus\" aria-hidden=\"true\"></i> {% if ui_lang == 'en' %}Create my fund{% else %}Crear mi fondo{% endif %}\n",
+     "    </a>\n",
+     "    <a href=\"{% url 'simulator:account_open' %}\" class=\"btn btn-primary btn-sm\">\n",
+     "      <i class=\"fa-solid fa-plus\"></i> {% ui \"Abrir Nueva Cuenta\" %}\n",
+     "    </a>\n",
+     "  </div>\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/base_app.html": {
+  "source": "9c4d6bad5ef6c63b55eeb356e5067670b4677d7bbabed891ecf2cf57156e4951",
+  "edits": [
+   [
+    658,
+    658,
+    [
+     "      <a href=\"{% url 'simulator:pamm_fondo_crear' %}\" class=\"sb-link {% if active_section == 'pamm_crear' %}active{% endif %}\" {% if active_section == 'pamm_crear' %}aria-current=\"page\"{% endif %}>\n",
+     "        <span class=\"sb-icon\"><i class=\"fa-solid fa-folder-plus\" aria-hidden=\"true\"></i></span>\n",
+     "        <span class=\"sb-text\">{% if ui_lang == 'en' %}Create my fund{% else %}Crear mi fondo{% endif %}</span>\n",
+     "      </a>\n",
+     "\n"
+    ]
+   ],
+   [
+    673,
+    673,
+    [
+     "          <a href=\"{% url 'simulator:accounts' %}#wallet\" class=\"sb-child\">\n",
+     "            <span class=\"sb-cdot\"></span>{% ui \"Balance\" %}\n",
+     "          </a>\n"
+    ]
+   ],
+   [
+    701,
+    702,
+    [
+     "      <a href=\"{{ charts_base }}{% if request.session.account_id %}{% url 'simulator:dashboard_v2_account' request.session.account_id %}{% else %}{% url 'simulator:dashboard_v2' %}{% endif %}\"{% if charts_base %} target=\"_blank\" rel=\"noopener\"{% endif %}\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/home.html": {
+  "source": "b95b733c86248fda7d2b1ec9a2f408270574d5ee1443790ad45762487454f3df",
+  "edits": [
+   [
+    1,
+    2,
+    [
+     "{% load ui_language %}{% load mt5_tags %}\n"
+    ]
+   ],
+   [
+    172,
+    172,
+    [
+     "\n",
+     ".hx-pamm-shortcuts { display: grid; gap: 8px; order: -7; margin-bottom: 12px; }\n",
+     ".hx-pamm-shortcuts[hidden] { display: none; }\n",
+     ".hx-pamm-card { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;\n",
+     "  padding: 14px 20px; border: 1px solid color-mix(in srgb, var(--gold) 34%, var(--border)); border-radius: 16px; background: var(--bg-card); }\n",
+     ".hx-pamm-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }\n",
+     ".hx-pamm-icon { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 10px;\n",
+     "  background: color-mix(in srgb, var(--gold) 14%, var(--bg-card)); color: var(--gold); }\n",
+     ".hx-pamm-name { display: block; color: var(--text-primary); font-size: 1.12rem; overflow-wrap: anywhere; }\n",
+     ".hx-pamm-open { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }\n",
+     "@media (max-width: 700px) { .hx-pamm-shortcuts { order: -5; } }\n",
+     "@media (max-width: 460px) { .hx-pamm-open { width: 100%; } }\n"
+    ]
+   ],
+   [
+    612,
+    612,
+    [
+     "    <section id=\"hx-pamm-shortcuts\" class=\"hx-pamm-shortcuts\" aria-label=\"{% if ui_lang == 'en' %}Your PAMM master accounts{% else %}Tus cuentas maestras PAMM{% endif %}\"\n",
+     "             data-url=\"{% url 'simulator:pamm_home_charts' %}\" hidden></section>\n",
+     "    <script>\n",
+     "    (async function () {\n",
+     "      const slot = document.getElementById('hx-pamm-shortcuts');\n",
+     "      try {\n",
+     "        const response = await fetch(slot.dataset.url, {credentials: 'same-origin', cache: 'no-store', redirect: 'error'});\n",
+     "        if (response.status !== 200 || response.headers.get('X-PAMM-Fragment') !== 'home-charts') return;\n",
+     "        slot.innerHTML = await response.text();\n",
+     "        slot.hidden = !slot.firstElementChild;\n",
+     "      } catch { /* The dashboard stays available if the optional shortcut cannot load. */ }\n",
+     "    })();\n",
+     "    </script>\n",
+     "\n"
+    ]
+   ],
+   [
+    728,
+    728,
+    [
+     "\n"
+    ]
+   ],
+   [
+    739,
+    740,
+    [
+     "      <a href=\"{{ charts_base }}{% if account.id %}{% url 'simulator:dashboard_v2_account' account.id %}{% else %}{% url 'simulator:dashboard_v2' %}{% endif %}\"{% if charts_base %} target=\"_blank\" rel=\"noopener\"{% endif %} class=\"hx-cta\"><i class=\"fa-solid fa-chart-line\"></i> {% ui \"Operar en MB Charts →\" %}</a>\n",
+     "      {% mt5_url account as mt5_link %}{% if mt5_link %}<a href=\"{{ mt5_link }}\" class=\"hx-cta\" style=\"background:transparent;border:1px solid var(--gold);color:var(--gold);margin-top:8px\"><i class=\"fa-solid fa-desktop\"></i> {% ui \"Usar en MetaTrader 5\" %}</a>{% endif %}\n"
+    ]
+   ],
+   [
+    989,
+    990,
+    [
+     "    <a href=\"{% url 'simulator:pamm_fondo_crear' %}\" class=\"qa-btn qa-secondary\">\n",
+     "      <i class=\"fa-solid fa-folder-plus\" aria-hidden=\"true\"></i>\n",
+     "      {% if ui_lang == 'en' %}Create my fund{% else %}Crear mi fondo{% endif %}\n",
+     "    </a>\n",
+     "    <a href=\"{{ charts_base }}{% if account.id %}{% url 'simulator:dashboard_v2_account' account.id %}{% else %}{% url 'simulator:dashboard_v2' %}{% endif %}\"{% if charts_base %} target=\"_blank\" rel=\"noopener\"{% endif %} class=\"qa-btn qa-secondary\">\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/ops_panel.html": {
+  "source": "3c8f579d26b71765b747f726b0c518746e045ffb59bd487baca752069f6fe1c0",
+  "edits": [
+   [
+    279,
+    280,
+    [
+     "  {% if can_read_pamm %}<a href=\"{% url 'simulator:pamm_reparto_cierres' %}\">PAMM · Reparto por cierre</a>{% endif %}\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/catalogo.html": {
+  "source": "f22b3853e0d33b2e145ccad31a441f56854ab7d7ed37bf87b02e0c6e3af447d7",
+  "edits": [
+   [
+    32,
+    33,
+    [
+     "<div class=\"funds-body\" id=\"fondos-disponibles\">\n"
+    ]
+   ],
+   [
+    35,
+    36,
+    [
+     "<nav class=\"catalog-nav\" aria-label=\"PAMM\"><a class=\"funds-link\" href=\"{% url 'simulator:pamm_fondo_crear' %}\">Crear mi fondo</a><a class=\"funds-link\" href=\"{% url 'simulator:pamm_fondo_crear' %}?tab=closes\">Cierres diarios</a><a class=\"funds-link\" href=\"{% url 'simulator:pamm_cliente_piloto' %}\">Mi inversión en Atlas FX</a><a class=\"funds-link\" href=\"{% url 'simulator:pamm_adelanto' %}?vista=estrategias\">Explorar estrategias</a></nav>\n"
+    ]
+   ],
+   [
+    38,
+    40,
+    [
+     "<article class=\"fund-card\"><header><span class=\"fund-kind\">Fondo del bróker · Money Brokers</span><h3>Atlas FX</h3><p>{% if atlas %}Consulta tu participación y el último cierre de {{ atlas.fund }}.{% else %}Consulta tu participación en el fondo del bróker.{% endif %}</p></header>\n",
+     "{% if atlas %}<dl class=\"fund-stats\"><div><dt>Comisión de éxito para ti</dt><dd>{{ atlas.rate|pamm_number }} %</dd></div><div><dt>Tu inversión al cierre</dt><dd>{{ atlas.value|usd }}</dd></div><div><dt>Período actual</dt><dd>{{ atlas.period }}</dd></div></dl>{% endif %}\n"
+    ]
+   ],
+   [
+    41,
+    44,
+    [
+     "{% if atlas %}{% if not atlas.can_subscribe %}<small>{% if not atlas.can_redeem %}Cierre del período {{ atlas.period }} en revisión · {% endif %}Aportes en pausa</small>{% endif %}\n",
+     "<a class=\"fund-action\" href=\"{% url 'simulator:pamm_cliente_piloto' %}#aporte-billetera\">Invertir en Atlas FX</a>{% endif %}\n",
+     "<a class=\"funds-link\" href=\"{% url 'simulator:pamm_cliente_piloto' %}\">Ver mi inversión en Atlas FX</a></div></article>\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/cuenta.html": {
+  "source": "26a11e369708092003d7bd0d337646f1631c5225d80128fdc7f4e3bfb3df50a0",
+  "edits": [
+   [
+    19,
+    20,
+    [
+     "        {% if fund.reference and not audit %}<a class=\"action primary\" target=\"_blank\" rel=\"noopener\" href=\"{{ charts_base }}{% url 'simulator:pamm_offer_charts' fund.reference %}\">Operar en MB Charts</a>{% endif %}\n"
+    ]
+   ],
+   [
+    32,
+    32,
+    [
+     "    {% if fund.valuation_available == False %}<p role=\"status\">Valoración pendiente de cotización. El saldo y las operaciones están disponibles.</p>{% endif %}\n"
+    ]
+   ],
+   [
+    36,
+    36,
+    [
+     "      {% if fund.daily %}<a href=\"?vista=operaciones\" {% if section == 'operaciones' %}aria-current=\"page\"{% endif %}>Historial de operaciones</a>{% endif %}\n"
+    ]
+   ],
+   [
+    59,
+    60,
+    [
+     "    <tbody>{% for pos in fund.positions %}<tr><td>{{ pos.symbol }}</td><td>{{ pos.side }}</td><td>{{ pos.quantity|pamm_number }}</td><td>{{ pos.price|pamm_number:5 }}</td><td>{% if pos.mark != None %}{{ pos.mark|pamm_number:5 }}{% else %}—{% endif %}</td><td class=\"{{ pos.result|tone }}\">{{ pos.result|result }}</td></tr>{% endfor %}</tbody></table></div>\n"
+    ]
+   ],
+   [
+    61,
+    61,
+    [
+     "    {% elif section == 'operaciones' %}\n",
+     "    <section class=\"surface\"><header class=\"section-heading\"><h2>Historial de operaciones</h2></header>\n",
+     "    {% if operations %}<div class=\"table-scroll\"><table><thead><tr>\n",
+     "      <th>Ticket</th><th>Instrumento</th><th>Lado / unidades</th><th>Apertura · UTC</th><th>Entrada</th><th>SL</th><th>TP</th><th>Cierre · UTC</th><th>Salida</th><th>Resultado</th><th>Estado</th>\n",
+     "    </tr></thead><tbody>{% for op in operations %}<tr>\n",
+     "      <td>{{ op.ticket }}{% if op.exit_ticket %}<small>Salida {{ op.exit_ticket }}</small>{% endif %}</td><td>{{ op.symbol }}</td><td>{{ op.side }} · {{ op.quantity|pamm_number }}</td><td>{{ op.opened }}</td>\n",
+     "      <td>{% if op.price != None %}{{ op.price|pamm_number:5 }}{% else %}—{% endif %}</td><td>{% if op.sl != None %}{{ op.sl|pamm_number:5 }}{% else %}—{% endif %}</td><td>{% if op.tp != None %}{{ op.tp|pamm_number:5 }}{% else %}—{% endif %}</td><td>{{ op.exited|default:\"—\" }}</td><td>{% if op.exit_price != None %}{{ op.exit_price|pamm_number:5 }}{% else %}—{% endif %}</td><td>{% if op.result != None %}{{ op.result|result }}{% else %}—{% endif %}</td><td>{{ op.state }} {{ op.reason }}</td>\n",
+     "    </tr>{% endfor %}</tbody></table></div>\n",
+     "    {% if operations.has_other_pages %}<nav aria-label=\"Páginas de operaciones\">{% if operations.has_previous %}<a href=\"?vista=operaciones&amp;pagina={{ operations.previous_page_number }}\">Anterior</a>{% endif %} {{ operations.number }} / {{ operations.paginator.num_pages }} {% if operations.has_next %}<a href=\"?vista=operaciones&amp;pagina={{ operations.next_page_number }}\">Siguiente</a>{% endif %}</nav>{% endif %}\n",
+     "    {% else %}<p class=\"empty\">Sin operaciones registradas.</p>{% endif %}</section>\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/explorar.html": {
+  "source": "5b7274cb1b6197f9d7f2e6c813337dd6d6ec75f28e3f79b29035809548ec78a3",
+  "edits": [
+   [
+    10,
+    11,
+    [
+     "<dl class=\"pm-values\"><div><dt>Rend. del período</dt><dd>{{ fund.gross_pct|pamm_number }} %</dd></div><div><dt>Drawdown máx.</dt><dd>{{ fund.drawdown|pamm_number }} %</dd></div><div><dt>Capital al cierre</dt><dd>{{ fund.close.pool|usd }}</dd></div><div><dt>Inversores</dt><dd>{{ fund.investor_count }}</dd></div><div><dt>Valor por unidad</dt><dd>{{ fund.close.nav|usd }}</dd></div><div><dt>Comisión de éxito</dt><dd>{{ fund.fee_pct|pamm_number:0 }} %</dd></div></dl>\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/inversion.html": {
+  "source": "523c2f8048e043c283e11e2844e0f9d374208fbc5f1382b6aab6ea17c3848434",
+  "edits": [
+   [
+    4,
+    10,
+    [
+     "<div class=\"pm-heading\"><div><h1>Mis inversiones PAMM</h1><p>{{ name }} · Participación de ejemplo del Inversor A</p></div></div>\n",
+     "<div class=\"pm-stats\"><div class=\"pm-stat\"><small>Total invertido</small><strong>{{ opening_investment|usd }}</strong></div><div class=\"pm-stat\"><small>Valor actual</small><strong>{{ investor.net|usd }}</strong></div><div class=\"pm-stat\"><small>Resultado neto</small><strong>{{ net_gain|usd }}</strong></div><div class=\"pm-stat\"><small>Comisión del período</small><strong>{{ investor.fee|usd }}</strong></div></div>\n",
+     "<div class=\"pm-columns\"><section class=\"pm-card\"><h2>Mis participaciones</h2>\n",
+     "<div class=\"table-wrap\"><table><thead><tr><th>Estrategia</th><th>Invertido</th><th>Participación al cierre</th><th>Valor actual</th><th>Estado</th></tr></thead><tbody><tr><th>{{ name }}</th><td>{{ opening_investment|usd }}</td><td>{{ share_pct|pamm_number }} %</td><td>{{ investor.net|usd }}</td><td>Activa</td></tr></tbody></table></div>\n",
+     "<h3>Historial de períodos</h3><details open><summary>Cierre del ejemplo</summary><dl class=\"pm-lines\"><dt>Valor bruto de la participación</dt><dd>{{ investor.gross|usd }}</dd><dt>Comisión del master</dt><dd>{{ investor.fee|usd }}</dd><dt>Resultado neto del período</dt><dd>{{ net_gain|usd }}</dd><dt>Unidades finales</dt><dd>{{ investor.next_stake.units|pamm_number:6 }}</dd></dl></details></section>\n",
+     "<section class=\"pm-card\" id=\"cotizacion\"><h2>Simular aporte o retiro</h2><p>Calcula las unidades a {{ close.nav|usd }} cada una. La consulta es solo de ejemplo.</p>\n"
+    ]
+   ],
+   [
+    13,
+    14,
+    [
+     "{% if quote_units %}<p class=\"pm-result\" role=\"status\">{{ quote_side|capfirst }} simulado de {{ quote_amount|usd }} · {{ quote_units|pamm_number:6 }} unidades.</p>{% endif %}</section></div>\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/inversion_cliente.html": {
+  "source": "6085c587bd6b12ed3e5104bd843effb01958040e9b77c75a4c94c4248dcbe1a8",
+  "edits": [
+   [
+    70,
+    71,
+    [
+     "{% if listing %}<a href=\"{% url 'simulator:pamm_cliente_piloto' %}\">Mi inversión en Atlas FX</a>{% endif %}\n"
+    ]
+   ],
+   [
+    78,
+    78,
+    [
+     "{% if atlas_empty %}<section class=\"card\"><h1>Mi inversión en Atlas FX</h1><p>Todavía no tienes una participación en Atlas FX.</p></section>{% endif %}\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/master.html": {
+  "source": "aaffc39ec9f92cc2f20e70621eead2543bff6eea9d9295a902c7341f1b1d155c",
+  "edits": [
+   [
+    7,
+    9,
+    [
+     "<div class=\"pm-columns\"><section class=\"pm-card\"><h2>Reparto del período</h2><dl class=\"pm-lines\"><dt>Resultado bruto de la cuenta</dt><dd>{{ gain|usd }}</dd><dt>Comisión en billetera simulada</dt><dd>{{ close.master_wallet|usd }}</dd><dt>Capital propio invertido al cierre</dt><dd>{{ master.net|usd }}</dd><dt>Total del master</dt><dd>{{ master_total|usd }}</dd></dl></section>\n",
+     "<section class=\"pm-card\"><h2>Condiciones de la estrategia</h2><dl class=\"pm-lines\"><dt>Comisión sobre ganancia nueva</dt><dd>{{ fee_pct|pamm_number:0 }} %</dd><dt>Aporte inicial del master</dt><dd>{{ opening_master|usd }}</dd><dt>Máximo por unidad del inversor A</dt><dd>{{ investor.next_stake.high_water|usd }}</dd></dl><details><summary>Lotes del período por IB</summary><p>Este escenario utiliza aportes directos y no registra operaciones por IB.</p></details></section></div>\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/pamm_demo/adelanto/ops.html": {
+  "source": "25c3bf4c4f131ea99569c92c773fdcbce4165c3ca293dc9d072f8e6edf987b70",
+  "edits": [
+   [
+    10,
+    11,
+    []
+   ]
+  ]
+ },
+ "simulator/templates/simulator/totp_verify.html": {
+  "source": "45555b21680a7fee2cbee6ffa63602d1777dfd48642a11f6a402fd9129478f01",
+  "edits": [
+   [
+    94,
+    95,
+    [
+     "{% if login_challenge %}  // Only one pending login per form, including Enter and double taps.\n",
+     "  var form = hidden.form;\n",
+     "  var verify = form.querySelector('button[type=\"submit\"]');\n",
+     "  var readyText = verify.textContent;\n",
+     "  var sending = false;\n",
+     "  form.addEventListener('submit', function (event) {\n",
+     "    if (sending) {\n",
+     "      event.preventDefault();\n",
+     "      return;\n",
+     "    }\n",
+     "    if (event.defaultPrevented) return;\n",
+     "    sending = true;\n",
+     "    verify.disabled = true;\n",
+     "    verify.textContent = document.documentElement.lang === 'en' ? 'Verifying…' : 'Verificando…';\n",
+     "    form.setAttribute('aria-busy', 'true');\n",
+     "  });\n",
+     "  window.addEventListener('pageshow', function (event) {\n",
+     "    if (sending && !event.persisted) return;\n",
+     "    sending = false;\n",
+     "    verify.disabled = false;\n",
+     "    verify.textContent = readyText;\n",
+     "    form.removeAttribute('aria-busy');\n",
+     "  });\n",
+     "{% endif %}  boxes[0].focus();\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/templates/simulator/trade/desktop_v2.html": {
+  "source": "6199b42da40ff7bf61524a25c4fb90586d7ff9989b0ed850c7e5e7f5a93f9504",
+  "edits": [
+   [
+    5,
+    6,
+    [
+     "<title>MB Charts{% if broker_offer %} · {{ pool_name }}{% endif %}</title>\n"
+    ]
+   ],
+   [
+    69,
+    70,
+    [
+     ".pamm-market-only .v2-quick,.pamm-market-only:not(.pamm-protected) .v2-summary > div:has([data-f=\"risk2\"]),.pamm-market-only:not(.pamm-protected) .v2-summary > div:has([data-f=\"reward2\"]),.pamm-market-only:not(.pamm-protected) [data-act=\"edit\"],.pamm-market-only:not(.pamm-protected) [data-act=\"nuevo\"],.pamm-market-only #v2-bulk-bar,.pamm-market-only [data-act=\"otype\"]:not([data-v=\"market\"]),.pamm-market-only:not(.pamm-protected) .v2-sltp,.pamm-market-only:not(.pamm-protected) label:has(#v2-sl),.pamm-market-only:not(.pamm-protected) label:has(#v2-tp){display:none}\n"
+    ]
+   ],
+   [
+    77,
+    79,
+    [
+     "    <a class=\"v2-back\" href=\"{% if broker_offer %}{{ fund_url }}{% elif pamm_terminal %}{% url 'master' pool.pk %}{% else %}{% url 'simulator:home' %}{% endif %}\" aria-label=\"Volver al inicio\" title=\"Volver al inicio\">←</a>\n",
+     "    <a class=\"v2-logo v2-logo--charts\" href=\"{% if broker_offer %}{% url 'simulator:pamm_offer_charts' broker_offer %}{% elif pamm_terminal %}{% url 'terminal' %}?cuenta={{ pool.pk }}{% else %}{% url 'simulator:dashboard_v2' %}{% endif %}\"><span class=\"v2-logo-mark\">MB</span><span class=\"v2-logo-name\">Charts</span></a>\n"
+    ]
+   ],
+   [
+    93,
+    94,
+    [
+     "    {% if broker_offer %}\n",
+     "    <a class=\"v2-text-btn\" href=\"{{ fund_url }}\">{{ pool_name }} · Cuenta maestra</a>\n",
+     "    {% elif pamm_terminal %}\n"
+    ]
+   ],
+   [
+    103,
+    104,
+    [
+     "    {% if broker_offer %}<span hidden>{% csrf_token %}</span>{% elif pamm_terminal %}<form method=\"post\" action=\"{% url 'logout' %}\">{% csrf_token %}<button class=\"v2-text-btn\">Salir</button></form>{% else %}<a class=\"v2-text-btn\" href=\"{% url 'simulator:logout' %}\">Salir</a>{% endif %}\n"
+    ]
+   ],
+   [
+    127,
+    127,
+    [
+     "        <div id=\"v2-valuation-note\" role=\"status\" hidden style=\"padding:6px 14px;color:var(--brand);font-size:12px;border-bottom:1px solid var(--border)\"></div>\n"
+    ]
+   ],
+   [
+    183,
+    184,
+    [
+     "<script src=\"{% if broker_offer %}{% url 'simulator:pamm_chart_library' %}{% elif pamm_terminal %}{% url 'terminal_library' %}{% else %}https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js{% endif %}\"></script>\n"
+    ]
+   ],
+   [
+    189,
+    193,
+    [
+     "<script id=\"pamm-terminal\" data-endpoint=\"{{ endpoint }}\" src=\"{% if broker_offer %}{% url 'simulator:pamm_chart_adapter' %}{% else %}{% static 'pamm_wallet/terminal.js' %}{% endif %}\"></script>\n",
+     "{% else %}<script src=\"{% static 'simulator/desktop_v2/adapter_ws.js' %}?v=valuation-20261214\"></script>{% endif %}\n",
+     "<script src=\"{% static 'simulator/desktop_v2/desktop-v2.js' %}?v=accounts-1-valuation-20261214\"></script>\n",
+     "{% if broker_offer or not pamm_terminal %}{% include \"simulator/includes/session_lock.html\" %}{% endif %}\n"
+    ]
+   ]
+  ]
+ },
+ "simulator/views.py": {
+  "source": "1f52a91a93920cfaf58a17cdc422ec5cc04cd4011a8855aa70bcb538b0427d29",
+  "edits": [
+   [
+    238,
+    238,
+    [
+     "                # Starting the TOTP challenge clears the previous session.\n",
+     "                if return_to_trials:\n",
+     "                    request.session[\"return_to_pamm_trials\"] = True\n"
+    ]
+   ],
+   [
+    243,
+    246,
+    []
+   ]
+  ]
+ },
+ "simulator/watchlist_consumer.py": {
+  "source": "5cb4783815d5a6feafafc33a57ba92dc291599e072ac621e8f752e0edecb73c6",
+  "edits": [
+   [
+    46,
+    47,
+    [
+     "    return {'demo_symbols':visible,'gold_enabled':gold_trading_for_account(obj),\n"
+    ]
+   ]
+  ]
+ },
+ "trx_simulator/settings.py": {
+  "source": "7bcfa4b49950338856c2f8faeb8796dec767a97a877d5defdd5ea8c792d15eff",
+  "edits": [
+   [
+    137,
+    137,
+    [
+     "    \"mt5_bridge\",   # puente MT5 (apagado por defecto: MT5_ENABLED=false)\n"
+    ]
+   ]
+  ]
+ },
+ "trx_simulator/urls.py": {
+  "source": "d12378b804e029bfb0826561b832d58e672c6d34989e67558d8bacbdfe0a6044",
+  "edits": [
+   [
+    13,
+    13,
+    [
+     "    # Puente MT5 (404 mientras MT5_ENABLED=false)\n",
+     "    path('mt5/', include(('mt5_bridge.urls', 'mt5'), namespace='mt5')),\n",
+     "\n"
+    ]
+   ]
+  ]
+ }
+}

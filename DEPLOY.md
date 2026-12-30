@@ -1,6 +1,82 @@
 # trx_sim Deployment Runbook
 
-Complete guide for deploying and operating trx_sim on a Linux (Ubuntu/Debian) server.
+## Production profile for Money
+
+The approved GitHub revision and the deployed profile identify a release together.
+The VPS checkout may have an older Git reference. Use the signed-off release ID
+and file comparison before any update. The service path is `/opt/trx_sim`.
+Use Python 3.12 on Ubuntu with PostgreSQL 16. The Mac verification environment
+is separate from the developer virtualenv. Its dependency versions must pass
+the same check. Keep both previous environments for rollback.
+
+| Unit | Project | Runtime |
+|---|---|---|
+| daphne | Money and Charts | venv-security-a9243aa plus the approved Django overlay |
+| celery-worker, celery-beat | Money tasks | same |
+| money-aml.timer | one-shot job in Money | same on its next scheduled run |
+| money-pamm-web-http | Money PAMM web | same |
+| money-pamm-pruebas, money-pamm-ofertas-ensayo, money-pamm-movil | isolated releases | separate versions and directories |
+| money-pamm-ecn, money-pamm-ecn-cache, money-pamm-massive | independent services | their existing runtime |
+
+`deploy/production.json` enumerates main service inputs by SHA-256.
+`deploy/production.patch` is a JSON set of reviewed, zero-based line
+replacements. Each edit contains start, exclusive end and replacement lines.
+It preserves the deployed Charts, Ops, PAMM, router, templates and optional
+bridge sources without changing the development profile or enabling integrations.
+The empty bridge initializers are explicit. The legacy wallet in the main
+directory is distinct from the standalone practice release. Keep that subset
+and exclude the other 112 wallet paths and the unused gold example from
+the production build. New paths require explicit review. The inventory covers
+runtime code. Deliver test files, runbooks and service templates separately.
+Secrets, databases, collected static assets and client media are never inputs.
+
+### Rebuild in isolation
+
+Start from a clean checkout of the approved public commit. Set MONEY_PYTHON
+to the clean interpreter. In the existing production shell, export
+PYTHONPATH=/opt/trx_sim/runtime-dj-hN5E2NiF for the version check only. Install the pinned requirements in a new environment,
+run pip check, and reserve an absent directory outside the checkout.
+
+```bash
+bash deploy/scripts/deploy.sh build "$NEW_DIRECTORY" --runtime
+bash deploy/scripts/deploy.sh verify "$NEW_DIRECTORY" --runtime
+```
+
+The build fails on drift. To prepare another release, review the changed
+source and resulting deployed bytes together. Rebase affected line edits,
+update the source and output hashes and the patch digest in the same commit.
+Review new imports and paths against the manifest. A successful check only
+covers listed files. Verify the isolated PostgreSQL and Redis configuration,
+test migrations on an empty database, collect static files into the sandbox,
+start ASGI, check private routes, a Charts socket and the task scheduler.
+Inject a failed dependency and rehearse restoration before approval.
+
+### Activation
+
+Keep the main site's interpreter at `venv-security-a9243aa/bin/python`.
+For this release the additional import directory is `runtime-dj-hN5E2NiF`
+under the app root, with the verified Django 5.2.20 wheel only. The last
+systemd environment file selects this directory through PYTHONPATH and sets
+APP_ENV=production, DEBUG=False and LOAD_TEST_MODE=False. Preserve other
+environment files and security policies. Keep HTTPS redirection at Nginx.
+Maintain existing HSTS duration and scope until every subdomain is approved.
+
+Record the active revision, unit definitions, file hashes, owners and modes.
+Back up changed files before using a release-specific, checksum-verified
+publisher. Keep a rollback copy and only install the allowlisted files with
+atomic replacement. Wait for quiet Charts and PAMM sockets, idle workers and
+a safe window between AML runs. Defer on timeout. Avoid any new connection
+interruptions. Do not close positions, drain customer data or run global
+migrations. Check the profile for the registered services after restart.
+
+Run the private check as the service account from the application directory
+with the release interpreter and its approved import path. Use
+`python -B deploy/scripts/production_health.py --processes`. Exit status 2
+requires review. The probe reports the PostgreSQL connection, Redis ping,
+age in seconds of the scheduler heartbeat and three backup signals. Check
+the actual backup jobs and their last run results too. A fresh signal alone
+cannot confirm a successful restore. Verify that anonymous detailed checks
+remain forbidden. Mark the revision active only after the checks pass.
 
 ---
 
@@ -27,7 +103,7 @@ Internet → Nginx (80/443) → Daphne (127.0.0.1:8001, ASGI)
 - Redis 7+
 - Nginx
 - A system user `trx_sim` (no login shell)
-- Virtualenv at `/opt/trx_sim/venv`
+- Virtualenv at `/opt/trx_sim/venv-security-a9243aa`
 - App directory at `/opt/trx_sim/`
 - `.env` file at `/opt/trx_sim/.env`
 - Log directory at `/var/log/trx_sim/`
@@ -37,7 +113,7 @@ Internet → Nginx (80/443) → Daphne (127.0.0.1:8001, ASGI)
 ```bash
 apt-get update && apt-get install -y \
   python3.12 python3.12-venv python3-pip \
-  postgresql-15 redis-server nginx \
+  postgresql-16 redis-server nginx \
   git curl build-essential
 ```
 
@@ -62,8 +138,8 @@ chown -R trx_sim:trx_sim /opt/trx_sim
 ### 3. Create virtualenv and install dependencies
 
 ```bash
-sudo -u trx_sim python3.12 -m venv /opt/trx_sim/venv
-sudo -u trx_sim /opt/trx_sim/venv/bin/pip install -r /opt/trx_sim/requirements.txt
+sudo -u trx_sim python3.12 -m venv /opt/trx_sim/venv-security-a9243aa
+sudo -u trx_sim /opt/trx_sim/venv-security-a9243aa/bin/pip install -r /opt/trx_sim/requirements.txt
 ```
 
 ### 4. Configure environment
@@ -89,7 +165,7 @@ SQL
 ```bash
 sudo -u trx_sim bash -c "
   cd /opt/trx_sim
-  source venv/bin/activate
+  source venv-security-a9243aa/bin/activate
   python manage.py migrate
   python manage.py collectstatic --noinput
 "
@@ -98,7 +174,7 @@ sudo -u trx_sim bash -c "
 ### 7. Create superuser
 
 ```bash
-sudo -u trx_sim /opt/trx_sim/venv/bin/python /opt/trx_sim/manage.py createsuperuser
+sudo -u trx_sim /opt/trx_sim/venv-security-a9243aa/bin/python /opt/trx_sim/manage.py createsuperuser
 ```
 
 ### 8. Configure Redis persistence
@@ -362,32 +438,8 @@ bash /opt/trx_sim/deploy/scripts/healthcheck.sh
 
 ## Subsequent Deploys
 
-Use the automated deploy script:
-
-```bash
-sudo -u trx_sim bash /opt/trx_sim/deploy/scripts/deploy.sh
-```
-
-This handles: git pull → pip install → migrate → collectstatic → restart Beat → restart Worker → restart Daphne → healthcheck.
-
-### Manual deploy steps (if script unavailable)
-
-```bash
-cd /opt/trx_sim
-git pull --ff-only
-source venv/bin/activate
-pip install -q -r requirements.txt
-python manage.py migrate --noinput
-python manage.py collectstatic --noinput --clear -v 0
-sudo systemctl restart celery-beat
-sleep 5
-sudo systemctl restart celery-worker
-sleep 3
-sudo systemctl restart daphne
-bash deploy/scripts/healthcheck.sh
-```
-
----
+Use the production build, isolated rehearsal and activation procedure above.
+Initial provisioning examples apply to empty machines only.
 
 ## Health Verification
 
@@ -400,57 +452,30 @@ systemctl status daphne celery-worker celery-beat nginx redis-server postgresql
 ### Check API health endpoint
 
 ```bash
-curl -s http://127.0.0.1:8001/api/health/ | python3 -m json.tool
+curl -fsS --max-time 8 https://moneybrokersglobal.com/api/health/
 ```
 
-### Check WebSocket (requires wscat or websocat)
-
-```bash
-# Install: npm install -g wscat
-wscat -c ws://127.0.0.1:8001/ws/trading/?symbol=EUR%2FUSD \
-  --header "Cookie: sessionid=<your-session-id>"
-```
-
-### Check Redis
-
-```bash
-redis-cli ping       # should return PONG
-redis-cli info memory | grep used_memory_human
-redis-cli get trx:metrics:ws_connections
-```
+Use the private production probe above for readiness. Keep anonymous
+access to the detail endpoint forbidden. Check the Charts WebSocket with
+an isolated authenticated client and a synthetic DEMO session. Keep
+session cookies out of terminal history.
 
 ### Check Celery workers
 
 ```bash
-/opt/trx_sim/venv/bin/celery -A trx_simulator inspect ping
-/opt/trx_sim/venv/bin/celery -A trx_simulator inspect active
+systemctl is-active celery-worker celery-beat
 ```
-
-### View logs
-
-```bash
-journalctl -u daphne -n 100 --no-pager
-journalctl -u celery-worker -n 100 --no-pager
-journalctl -u celery-beat -n 100 --no-pager
-tail -f /var/log/trx_sim/app.log
-```
-
-### Ops panel (browser)
-
-Open: `https://yourdomain.com/staff/ops/` (staff login required)
-
----
 
 ## Rollback
 
 ### Code rollback
 
-```bash
-cd /opt/trx_sim
-git log --oneline -10        # find the target commit
-git checkout <commit-hash>   # or: git reset --hard <commit>
-# Then re-run deploy steps: migrate, collectstatic, restart services
-```
+Restore only entries changed by the release after comparing current hashes.
+Restore previous unit overrides and interpreter selection. Reload systemd
+definitions and restart only affected units during a safe window. Verify
+the previous manifest, HTTP routes and background services. Stop and
+escalate on concurrent changes. Preserve all post-release business data.
+Database recovery is a separate operation requiring specific approval.
 
 ### Database rollback
 
@@ -525,7 +550,7 @@ systemctl start celery-beat
 ### Disable 2FA for a locked-out user (emergency)
 
 ```bash
-sudo -u trx_sim /opt/trx_sim/venv/bin/python /opt/trx_sim/manage.py \
+sudo -u trx_sim /opt/trx_sim/venv-security-a9243aa/bin/python /opt/trx_sim/manage.py \
   disable_2fa <username> --confirm
 ```
 
@@ -534,7 +559,7 @@ This writes an AuditLog event and is irreversible. The user must re-enroll 2FA.
 ### Reset stress peak metrics after load test
 
 ```bash
-sudo -u trx_sim /opt/trx_sim/venv/bin/python /opt/trx_sim/manage.py \
+sudo -u trx_sim /opt/trx_sim/venv-security-a9243aa/bin/python /opt/trx_sim/manage.py \
   reset_peaks --confirm
 ```
 

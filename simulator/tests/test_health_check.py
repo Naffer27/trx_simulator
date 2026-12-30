@@ -91,7 +91,11 @@ class HealthDetailStaffTests(TestCase):
         self.staff = make_user(username="staff_health_user")
         self.staff.is_staff = True
         self.staff.save()
+        from simulator.tests.test_staff_access import perm, _make_totp_device, _set_2fa_verified
+        self.staff.user_permissions.add(perm('can_view_ops'))
+        _make_totp_device(self.staff)
         self.client.force_login(self.staff)
+        _set_2fa_verified(self.client)
 
     def test_staff_can_access_health_detail(self):
         resp = self.client.get(HEALTH_DETAIL_URL)
