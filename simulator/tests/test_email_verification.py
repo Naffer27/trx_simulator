@@ -266,6 +266,7 @@ class UnverifiedUserAccountGateTests(TestCase):
         """POST /accounts/create/ for a DEMO product → allowed even without verification."""
         product = make_account_product(
             product_type=AccountProduct.TYPE_RETAIL,
+            max_leverage=500,
             min_deposit=Decimal("0.00"),
         )
         # Force it to be DEMO family

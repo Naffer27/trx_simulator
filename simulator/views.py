@@ -1171,13 +1171,18 @@ def account_open_view(request):
         .filter(is_active=True)
         .order_by("family", "sort_order", "name")
     )
+    from .demo_terms import DEMO_MIN_USD, DEMO_MAX_USD, DEMO_RATIOS, demo_default_usd, demo_ratios
     demo_products = [p for p in catalog if p.family == AccountProduct.FAMILY_DEMO]
+    for product in demo_products:
+        product.demo_ratios = demo_ratios(product)
+        product.demo_default = demo_default_usd(product)
     real_products = [p for p in catalog if p.family == AccountProduct.FAMILY_REAL]
     challenge_products = ChallengeProduct.objects.filter(is_active=True).order_by("tier", "price_usd")
 
     from uuid import uuid4
     return render(request, "simulator/account_open.html", {
         "demo_opening_id": uuid4(), "real_opening_id": uuid4(),
+        "demo_min": DEMO_MIN_USD, "demo_max": DEMO_MAX_USD, "demo_ratios": DEMO_RATIOS,
         "wallet":             wallet,
         "demo_products":      demo_products,
         "real_products":      real_products,
@@ -1221,16 +1226,17 @@ def create_account_view(request):
         return redirect("simulator:accounts")
 
     is_demo = product.family == AccountProduct.FAMILY_DEMO
-    demo_balance = product.default_balance
     if is_demo:
-        from .forms import DemoBalanceForm
-        balance_form = DemoBalanceForm({
-            "demo_initial_balance": request.POST.get("demo_initial_balance", product.default_balance)
-        })
-        if not balance_form.is_valid():
-            request.session["acct_error"] = "Introduce un saldo demo válido desde 50 USD, con hasta dos decimales."
+        from .forms import DemoOpeningForm
+        demo_form = DemoOpeningForm(request.POST, product)
+        if not demo_form.is_valid():
+            request.session["acct_error"] = (
+                "Elige un saldo de 1.000 a 100.000 USD con hasta dos decimales "
+                "y un apalancamiento disponible para esta DEMO."
+            )
             return redirect("simulator:accounts")
-        demo_balance = balance_form.cleaned_data["demo_initial_balance"]
+        demo_balance = demo_form.cleaned_data["demo_initial_balance"]
+        demo_leverage = demo_form.cleaned_data["demo_leverage"]
     wallet, _ = get_or_create_wallet(request.user)
 
     # ── Compliance gates — real accounts only ─────────────────────────────────
@@ -1284,7 +1290,11 @@ def create_account_view(request):
             receipt, fresh = reserve_opening(request.user, product, opening_amount, key)
             if not fresh:
                 if (receipt.product_id != product.pk or receipt.amount != opening_amount
-                        or not receipt.account_id):
+                        or not receipt.account_id
+                        or (is_demo and not TradingAccount.objects.filter(
+                            pk=receipt.account_id, user=request.user, account_type="DEMO",
+                            leverage_snapshot=demo_leverage,
+                        ).exists())):
                     request.session["acct_error"] = "La solicitud cambió. Vuelve a abrir el formulario."
                 else:
                     request.session["acct_success"] = f"Cuenta #{receipt.account_id} ya creada."
@@ -1299,7 +1309,7 @@ def create_account_view(request):
                     user=request.user,
                     wallet=wallet,
                     account_type=AccountProduct.TYPE_DEMO,
-                    leverage=product.max_leverage,
+                    leverage=demo_leverage,
                     initial_balance=demo_balance,
                 )
             else:
@@ -1327,7 +1337,7 @@ def create_account_view(request):
                 account_product=product,
                 product_code_snapshot=product.code,
                 product_name_snapshot=product.name,
-                leverage_snapshot=product.max_leverage,
+                leverage_snapshot=demo_leverage if is_demo else product.max_leverage,
                 spread_pips_snapshot=product.typical_spread_pips,
                 commission_per_lot_snapshot=product.commission_per_lot,
                 allowed_symbols_snapshot=product.allowed_symbols,
@@ -1356,6 +1366,9 @@ def create_account_view(request):
     request.session["acct_success"] = (
         f"Cuenta {product.name} #{account.id} creada exitosamente."
     )
+    if is_demo:
+        # Preserve the Money session, including the normal Authy setup for new users.
+        return redirect("simulator:dashboard_v2_account", account_id=account.id)
     return redirect("simulator:dashboard_account", account_id=account.id)
 
 

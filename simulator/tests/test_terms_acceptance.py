@@ -139,6 +139,7 @@ class CreateAccountTermsGateTests(TestCase):
         from simulator.models import TradingAccount
         product = make_account_product(
             product_type=AccountProduct.TYPE_RETAIL,
+            max_leverage=500,
             min_deposit=Decimal("0.00"),
         )
         product.family = AccountProduct.FAMILY_DEMO

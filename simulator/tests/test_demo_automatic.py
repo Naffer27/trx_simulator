@@ -11,7 +11,7 @@ from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.forms import modelform_factory
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from simulator.demo_terms import DEMO_SYMBOLS
 from simulator.forms import TradingAccountAdminForm
@@ -87,7 +87,7 @@ class AutomaticDemoTests(TestCase):
     def test_both_products_and_user_balance(self, email):
         self.configure(apply=True, backup=self.backup)
         self.assertEqual(len(self.products), 2)
-        for product, value in zip(self.products, ("50.00", "500000.25")):
+        for product, value in zip(self.products, ("1000.00", "100000.00")):
             self.client.post("/accounts/create/", {
                 "product_id": product.pk, "demo_initial_balance": value,
                 "account_type": "STANDARD", "leverage": "5000", "allowed_symbols": ["US30"],
@@ -99,7 +99,7 @@ class AutomaticDemoTests(TestCase):
         self.assertFalse(InternalTransfer.objects.exists())
 
     def test_reject_invalid_amounts(self):
-        for value in ("", "0", "-5", "49.99", "100.001", "NaN", "10000000000.00"):
+        for value in ("", "0", "-5", "49.99", "999.99", "100000.01", "1000.001", "NaN", "10000000000.00"):
             self.client.post("/accounts/create/", {
                 "product_id": self.products[0].pk, "demo_initial_balance": value,
             })
@@ -150,3 +150,116 @@ class AutomaticDemoTests(TestCase):
             self.assertContains(response, "1:500")
             self.assertContains(response, 'name="demo_initial_balance"')
             self.assertContains(response, "'10000.00'")
+
+
+class DemoChoiceTests(TestCase):
+    def setUp(self):
+        self.products = [AccountProduct.objects.create(**p) for p in PRODUCTS if p["family"] == "DEMO"]
+        self.user = make_user(email="demo@example.invalid")
+        self.client.force_login(self.user)
+
+    def open(self, product, amount="5200.25", leverage="200", **extra):
+        from uuid import uuid4
+        payload = dict(product_id=product.pk, demo_initial_balance=amount,
+                       demo_leverage=leverage, opening_id=str(uuid4()))
+        return self.client.post("/accounts/create/", {**payload, **extra})
+
+    @patch("simulator.tasks.send_email_async.delay")
+    def test_every_option_both_products_and_receipts(self, send):
+        from simulator.models import OpeningReceipt
+        for product in self.products:
+            for n in (100, 200, 300, 400, 500):
+                response = self.open(product, leverage=str(n), leverage_snapshot="9999")
+                a = TradingAccount.objects.latest("pk")
+                self.assertEqual(response.url, f"/dashboard/v2/{a.pk}/")
+                self.assertEqual((a.leverage, a.leverage_snapshot), (n, n))
+                self.assertEqual(a.account_product_id, product.pk)
+                self.assertEqual(set(a.allowed_symbols_snapshot), DEMO_SYMBOLS)
+                self.assertEqual(a.initial_balance, Decimal("5200.25"))
+                self.assertEqual(OpeningReceipt.objects.get(account_id=a.pk).amount, a.initial_balance)
+                self.assertIn(f"1:{n}", send.call_args.kwargs["message"])
+        self.assertEqual(send.call_count, 10)
+        self.assertFalse(WalletTransaction.objects.exists())
+        self.assertFalse(InternalTransfer.objects.exists())
+
+    @patch("simulator.tasks.send_email_async.delay")
+    def test_limits_and_product_cap(self, send):
+        p = self.products[0]
+        p.max_leverage = 300
+        p.save()
+        for v in ("", "99", "150", "400", "500", "501", "1:200", "NaN"):
+            self.open(p, leverage=v)
+        for amount in ("999.99", "100000.01", "1001.123", "NaN", "Infinity", ""):
+            self.open(p, amount=amount)
+        self.assertFalse(TradingAccount.objects.exists())
+        send.assert_not_called()
+        self.open(p, leverage="300")
+        self.assertEqual(TradingAccount.objects.get().leverage, 300)
+
+    @patch("simulator.tasks.send_email_async.delay")
+    def test_repeat_cannot_change_selected_ratio(self, send):
+        from uuid import uuid4
+        form_id = str(uuid4())
+        for n in ("100", "100", "500"):
+            self.open(self.products[0], leverage=n, opening_id=form_id)
+        self.assertEqual(TradingAccount.objects.get().leverage, 100)
+        self.assertIn("acct_error", self.client.session)
+        send.assert_called_once()
+
+    @patch("simulator.tasks.send_email_async.delay")
+    def test_real_ignores_demo_fields(self, send):
+        from .test_account_products_flow import _make_product
+        real = _make_product(code="standard-doc", max_leverage=50)
+        wallet = make_wallet(self.user, initial_balance=Decimal("2000"))
+        self.client.post("/accounts/create/", {
+            "product_id": real.pk, "amount": "100", "demo_initial_balance": "15000",
+            "demo_leverage": "500",
+        })
+        account = TradingAccount.objects.get()
+        self.assertEqual((account.leverage, account.leverage_snapshot), (50, 50))
+        self.assertEqual(account.account_type, "STANDARD")
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.available_balance, Decimal("1900"))
+
+    @override_settings(SITE_URL="https://moneybrokersglobal.com",
+                       CHARTS_BASE_URL="https://charts.moneybrokersglobal.com",
+                       EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                       TRADING_2FA_REQUIRED=True, TRADING_EMAIL_CODE=False)
+    def test_free_signup_notice_and_protected_charts(self):
+        from django.core import mail
+        from django.urls import reverse
+        from simulator.tasks import send_email_async
+        from .test_register_clean import _VALID_REGISTER
+        self.client.logout()
+        with patch("simulator.tasks.send_email_async.delay", side_effect=send_email_async.run):
+            self.client.post("/register/", _VALID_REGISTER)
+            form = self.client.get("/accounts/open/")
+            self.assertContains(form, 'type="radio" name="demo_leverage"', count=5)
+            self.assertContains(form, 'min="1000" max="100000"')
+            payload = dict(opening_id=str(form.context["demo_opening_id"]))
+            response = self.open(self.products[0], leverage="400", **payload)
+            self.open(self.products[0], leverage="400", **payload)
+        account = TradingAccount.objects.get()
+        self.assertFalse(account.user.email_verification.verified)
+        sent = [m for m in mail.outbox if 'Tu cuenta Demo' in m.subject]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0].to, [_VALID_REGISTER["email"]])
+        self.assertEqual(response.url, reverse("simulator:dashboard_v2_account", args=[account.pk]))
+        for item in ("5200.25", "1:400", "https://moneybrokersglobal.com/accounts/",
+                     f"https://charts.moneybrokersglobal.com/dashboard/v2/{account.pk}/"):
+            self.assertIn(item, sent[0].body)
+            self.assertIn(item, sent[0].alternatives[0][0])
+        self.assertRedirects(self.client.get(response.url), reverse("simulator:trading_unlock"),
+                             fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse("simulator:trading_unlock")),
+                            reverse("simulator:totp_setup"))
+
+    @patch("simulator.tasks.send_email_async.delay")
+    def test_own_demo_loads_desktop_and_mobile(self, send):
+        url = self.open(self.products[1], amount="100000", leverage="300").url
+        account = TradingAccount.objects.get()
+        for ua, template in (("Desktop", "desktop_v2"), ("iPhone", "mobile"), ("Android Mobile", "mobile")):
+            page = self.client.get(url, HTTP_USER_AGENT=ua)
+            self.assertTemplateUsed(page, f"simulator/trade/{template}.html")
+            self.assertEqual(page.context["account_id"], account.pk)
+            self.assertEqual(page.context["account"].leverage, 300)

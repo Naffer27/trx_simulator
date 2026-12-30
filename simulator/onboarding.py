@@ -90,7 +90,29 @@ def _mail(row):
         return None
     amount = OpeningReceipt.objects.get(user_id=user.pk, account_id=account.pk).amount
     product = account.account_product
-    mode = "Demo" if account.account_type == "DEMO" else "Real"
+    if account.account_type == "DEMO":
+        from .context_processors import _charts_base
+        site = settings.SITE_URL.rstrip("/")
+        accounts_url = site + reverse("simulator:accounts")
+        chart_url = (_charts_base() or site) + reverse("simulator:dashboard_v2_account", args=[account.pk])
+        return dict(
+            subject="Tu cuenta Demo fue creada — Money Broker",
+            message=(
+                f"Hola {user.username},\n\nTu {account.product_name_snapshot} #{account.pk} está lista.\n\n"
+                f"Saldo inicial virtual de USD {amount:.2f}\n"
+                f"Apalancamiento 1:{account.leverage_snapshot}\n"
+                f"Plataforma {product.platform_label}\n"
+                f"Spread típico de {account.spread_pips_snapshot} pips\n"
+                f"Comisión de apertura por lote de USD {account.commission_per_lot_snapshot}\n\n"
+                "Esta cuenta utiliza fondos virtuales. Los límites pueden variar según el instrumento.\n\n"
+                f"Mis cuentas en Money\n{accounts_url}\n\n"
+                f"Abrir la DEMO en MB Charts\n{chart_url}\n\n"
+                "Si es tu primera vez, configura Authy desde tu panel de Money para entrar a Charts.\n\n"
+                "— Money Broker"
+            ),
+            recipient_list=[user.email],
+        )
+    mode = "Real"
     return dict(
         subject=f"Tu cuenta {mode} fue creada — Money Broker",
         message=(

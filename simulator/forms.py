@@ -5,11 +5,31 @@ from django import forms
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
-from .demo_terms import DEMO_LEVERAGE, DEMO_SYMBOLS
+from .demo_terms import (
+    DEMO_LEVERAGE, DEMO_MAX_USD, DEMO_MIN_USD, DEMO_SYMBOLS,
+    demo_default_usd, demo_ratios,
+)
 from .models import (
     TradingAccount, Deposit, MARGIN_ENGINE_TYPES, KYCProfile,
     TreasuryOperationRequest, Wallet,
 )
+
+
+class DemoOpeningForm(forms.Form):
+    """Public catalogue only. Earlier tabs may omit the new selector."""
+    demo_initial_balance = forms.DecimalField(
+        min_value=DEMO_MIN_USD, max_value=DEMO_MAX_USD, max_digits=8, decimal_places=2,
+    )
+    demo_leverage = forms.TypedChoiceField(coerce=int)
+
+    def __init__(self, data, product):
+        ratios = demo_ratios(product)
+        fields = {
+            "demo_initial_balance": data.get("demo_initial_balance", demo_default_usd(product)),
+            "demo_leverage": data.get("demo_leverage", ratios[-1] if ratios else None),
+        }
+        super().__init__(fields)
+        self.fields["demo_leverage"].choices = [(n, f"1:{n}") for n in ratios]
 
 
 class DemoBalanceForm(forms.Form):

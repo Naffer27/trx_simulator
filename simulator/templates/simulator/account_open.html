@@ -268,6 +268,24 @@
 }
 .ch-empty-btn:hover { opacity:.87; transform:translateY(-1px); }
 
+/* DEMO opening */
+#demoModal { padding:12px; box-sizing:border-box; }
+#demoModal .modal-box { box-sizing:border-box; padding:clamp(14px,4vw,26px); max-height:90dvh; }
+#demoModal .form-input { box-sizing:border-box; font-size:16px; }
+#demoModal .form-hint { line-height:1.5; }
+#demoModal .demo-ratios { padding:0; border:0; margin:0 0 18px; min-width:0; }
+#demoModal legend { padding:0; }
+#demoModal .demo-options { display:flex; gap:5px; }
+#demoModal .demo-options label { position:relative; flex:1; min-width:0; cursor:pointer; margin:0; }
+#demoModal .demo-options label[hidden] { display:none; }
+#demoModal .demo-options input { position:absolute; width:100%; height:100%; inset:0; margin:0; opacity:0; cursor:pointer; }
+#demoModal .demo-options span {
+  display:grid; place-items:center; min-height:42px; font-size:clamp(11px,3.3vw,13px);
+  font-weight:600; border-radius:8px; background:var(--bg-app); color:var(--text); border:1px solid var(--border);
+}
+#demoModal .demo-options input:checked + span { color:#151515; background:var(--gold); border-color:var(--gold); }
+#demoModal .demo-options input:focus-visible + span { outline:2px solid var(--text); outline-offset:2px; }
+
 /* ─── Modals ─── */
 .modal-backdrop {
   display:none; position:fixed; inset:0;
@@ -510,7 +528,7 @@
       <span class="cat-type-tag demo"><i class="fa-solid fa-flask"></i> {% ui "Cuentas Demo" %}</span>
       <div class="cat-section-title">{% ui "Practica sin arriesgar capital" %}</div>
       <div class="cat-section-desc">
-        {% if demo_lang == "en" %}Choose your virtual balance from USD 50. Trading hours and leverage limits vary by instrument.{% else %}Elige tu saldo virtual desde 50 USD. Los horarios y límites de apalancamiento dependen de cada instrumento.{% endif %}
+        {% if demo_lang == "en" %}Choose USD 1,000 to 100,000 in virtual funds and your leverage. Trading hours and limits vary by instrument.{% else %}Elige entre 1.000 y 100.000 USD virtuales y selecciona tu apalancamiento. Los horarios y límites dependen de cada instrumento.{% endif %}
       </div>
     </div>
   </div>
@@ -535,7 +553,7 @@
         </div>
         <div class="pc-spec">
           <span class="pc-spec-lbl">{% ui "Apalancamiento" %}</span>
-          <span class="pc-spec-val">1:{{ product.max_leverage }}</span>
+          <span class="pc-spec-val">{% if product.demo_ratios %}1:{{ product.demo_ratios.0 }}{% if product.demo_ratios|length > 1 %} – 1:{{ product.demo_ratios|last }}{% endif %}{% else %}—{% endif %}</span>
         </div>
         <div class="pc-spec">
           <span class="pc-spec-lbl">{% ui "Recargo de cuenta (no spread total)" %}</span>
@@ -550,8 +568,8 @@
       <hr class="pc-divider">
 
       <div class="pc-footer">
-        <button class="pc-cta pc-cta-demo"
-                onclick="openDemoModal({{ product.id|unlocalize }},'{{ product.name|escapejs }}','{{ product.default_balance|unlocalize }}','{{ product.platform_label|escapejs }}',{{ product.max_leverage|unlocalize }},'{{ product.typical_spread_pips }}','{{ product.commission_per_lot|floatformat:2 }}')">
+        <button class="pc-cta pc-cta-demo" type="button" {% if not product.demo_ratios %}disabled{% endif %}
+                onclick="openDemoModal({{ product.id|unlocalize }},'{{ product.name|escapejs }}','{{ product.demo_default|unlocalize }}','{{ product.platform_label|escapejs }}',{{ product.max_leverage|unlocalize }},'{{ product.typical_spread_pips }}','{{ product.commission_per_lot|floatformat:2 }}')">
           <i class="fa-solid fa-flask"></i> {% ui "Abrir Cuenta Demo" %}
         </button>
       </div>
@@ -609,7 +627,6 @@
     </div>
     <div class="modal-product-summary" id="demoSummary">
       <strong id="demoName"></strong> — <span id="demoPlatform"></span><br>
-      {% ui "Apalancamiento" %} <strong id="demoLeverage"></strong><br>
       {% ui "Recargo de cuenta (no spread total)" %} <strong id="demoSpread"></strong> ·
       {% ui "Comisión/lote al abrir" %} <strong id="demoCommission"></strong>
     </div>
@@ -620,9 +637,21 @@
       {% csrf_token %}
       <input type="hidden" name="opening_id" value="{{ demo_opening_id }}">
       <input type="hidden" name="product_id" id="demoProductId">
-      <label for="demoInitialBalance">{% ui "Saldo virtual inicial (USD)" %}</label>
-      <input type="number" id="demoInitialBalance" name="demo_initial_balance" min="50" max="9999999999.99" step="0.01" value="10000" required style="width:100%;box-sizing:border-box;padding:12px;margin:8px 0 20px">
-      <p>{% ui "Elige un importe desde 50 USD. Es dinero virtual de práctica." %}</p>
+      <div class="form-group">
+        <label for="demoInitialBalance" class="form-label">{% ui "Saldo virtual inicial (USD)" %}</label>
+        <input class="form-input" type="number" inputmode="decimal" id="demoInitialBalance" name="demo_initial_balance"
+               min="{{ demo_min|unlocalize }}" max="{{ demo_max|unlocalize }}" step="0.01" value="10000" required aria-describedby="demoBalanceHelp">
+        <div class="form-hint" id="demoBalanceHelp">{% if demo_lang == "en" %}USD 1,000 to 100,000{% else %}De 1.000 a 100.000 USD{% endif %}</div>
+      </div>
+      <fieldset class="demo-ratios">
+        <legend class="form-label">{% ui "Apalancamiento" %}</legend>
+        <div class="demo-options">
+          {% for ratio in demo_ratios %}
+          <label><input type="radio" name="demo_leverage" value="{{ ratio|unlocalize }}" required><span>1:{{ ratio|unlocalize }}</span></label>
+          {% endfor %}
+        </div>
+        <div class="form-hint">{% if demo_lang == "en" %}Some instruments have lower leverage limits.{% else %}Algunos instrumentos tienen límites de apalancamiento menores.{% endif %}</div>
+      </fieldset>
       <button type="submit" class="btn-submit btn-submit-demo">
         <i class="fa-solid fa-flask"></i> {% ui "Confirmar — Abrir Cuenta Demo" %}
       </button>
@@ -658,7 +687,15 @@ function openDemoModal(productId, name, defaultBalance, platform, leverage, spre
   document.getElementById('demoInitialBalance').value = defaultBalance;
   document.getElementById('demoName').textContent = name;
   document.getElementById('demoPlatform').textContent = platform;
-  document.getElementById('demoLeverage').textContent = '1:' + leverage;
+  let lastAvailable;
+  document.querySelectorAll('#demoModal [name="demo_leverage"]').forEach(function(option) {
+    option.checked = false;
+    option.disabled = Number(option.value) > leverage;
+    option.parentElement.hidden = option.disabled;
+    if (!option.disabled) lastAvailable = option;
+  });
+  if (!lastAvailable) return;
+  lastAvailable.checked = true;
   document.getElementById('demoSpread').textContent = spread + ' pips';
   document.getElementById('demoCommission').textContent = '$' + commPerLot;
   openModal('demoModal');
