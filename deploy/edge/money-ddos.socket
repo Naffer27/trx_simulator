@@ -1,0 +1,12 @@
+[Unit]
+Description=Money Broker | Local Nginx counters
+
+[Socket]
+ListenDatagram=/run/money-ddos-input.sock
+SocketMode=0600
+SocketUser=www-data
+SocketGroup=www-data
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

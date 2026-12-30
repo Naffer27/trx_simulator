@@ -132,7 +132,10 @@ def rate_limit(endpoint_key: str, limit: int, window: int, by: str = "ip"):
             else:
                 dimension = ip
 
-            rl_key = f"{endpoint_key}:{dimension}"
+            # Viewing the sign-in form must not consume an authentication attempt.
+            # Independent counters retain the existing limits for both categories.
+            family = "login_form" if endpoint_key == "login" and request.method in ("GET", "HEAD") else endpoint_key
+            rl_key = f"{family}:{dimension}"
             allowed, count = rate_check(rl_key, limit, window)
 
             if not allowed:

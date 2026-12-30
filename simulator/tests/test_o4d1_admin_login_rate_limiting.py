@@ -23,7 +23,7 @@ from django.contrib.auth.models import User
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from simulator import broker_audit as _audit
+from simulator import broker_audit as _audit, staff_access
 from simulator.models import BrokerAuditEvent
 from simulator.ratelimit import _get_rl_redis, _RL_PREFIX, rate_check, rate_peek
 
@@ -31,6 +31,16 @@ from .factories import make_user
 
 ADMIN_LOGIN_URL = reverse("admin:login")
 ADMIN_INDEX_URL = reverse("admin:index")
+
+
+def _assert_admin_destination(case, response):
+    if not staff_access.enforced():
+        case.assertRedirects(response, ADMIN_INDEX_URL)
+        return
+    case.assertRedirects(response, ADMIN_INDEX_URL, fetch_redirect_response=False)
+    gate = response.client.get(ADMIN_INDEX_URL)
+    case.assertRedirects(gate, reverse("simulator:totp_setup"), fetch_redirect_response=False)
+    case.assertEqual(response.client.session["2fa_next"], ADMIN_INDEX_URL)
 
 
 def _unique_suffix():
@@ -185,7 +195,7 @@ class AdminLoginIpRateLimitTests(_RedisKeyCleanupMixin, TestCase):
             ADMIN_LOGIN_URL,
             {"username": self.username, "password": "correct-password-123", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_admin_destination(self, resp)
 
 
 # ─────────────────────────────────────────────
@@ -242,7 +252,7 @@ class AdminLoginUsernameRateLimitTests(_RedisKeyCleanupMixin, TestCase):
             ADMIN_LOGIN_URL,
             {"username": other_user.username, "password": "correct-password-123", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_admin_destination(self, resp)
 
 
 # ─────────────────────────────────────────────
@@ -264,7 +274,7 @@ class SuccessDoesNotConsumeBudgetTests(_RedisKeyCleanupMixin, TestCase):
                 ADMIN_LOGIN_URL,
                 {"username": self.username, "password": "correct-password-123", "next": ADMIN_INDEX_URL},
             )
-            self.assertRedirects(resp, ADMIN_INDEX_URL)
+            _assert_admin_destination(self, resp)
             self.client.post(reverse("admin:logout"))  # log back out for the next iteration
 
     def test_successful_login_after_some_failures_does_not_reset_or_block(self):
@@ -274,7 +284,7 @@ class SuccessDoesNotConsumeBudgetTests(_RedisKeyCleanupMixin, TestCase):
             ADMIN_LOGIN_URL,
             {"username": self.username, "password": "correct-password-123", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_admin_destination(self, resp)
 
 
 # ─────────────────────────────────────────────
@@ -321,7 +331,7 @@ class FailOpenTests(_RedisKeyCleanupMixin, TestCase):
                 ADMIN_LOGIN_URL,
                 {"username": username, "password": "correct-password-123", "next": ADMIN_INDEX_URL},
             )
-            self.assertRedirects(resp, ADMIN_INDEX_URL)
+            _assert_admin_destination(self, resp)
 
     @override_settings(LOAD_TEST_MODE=True)
     def test_load_test_mode_never_blocks_login(self):
@@ -424,7 +434,7 @@ class RegressionTests(TestCase):
             ADMIN_LOGIN_URL,
             {"username": username, "password": "correct-password-123", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_admin_destination(self, resp)
         self.assertTrue(
             BrokerAuditEvent.objects.filter(event_type=_audit.EV_ADMIN_SITE_LOGIN_SUCCESS).exists()
         )

@@ -7,12 +7,14 @@ from django.contrib.auth.models import Permission
 from django.db import OperationalError
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from .test_staff_access import employee
+from .test_staff_2fa_enforcement import _make_totp_device, _set_2fa_verified
 from django.utils import timezone
 
 from simulator.models import EmailVerification, Wallet, WalletTransaction
 from simulator.ops_history import _url
 from simulator.reporting_scope import ACCOUNT_SCOPES
-from simulator.tests.factories import make_account, make_totp_device, make_user
+from simulator.tests.factories import make_account, make_user
 from simulator.tests.test_crm_metrics import legacy, luma
 from simulator.tests.test_register_clean import _VALID_REGISTER
 
@@ -20,7 +22,9 @@ from simulator.tests.test_register_clean import _VALID_REGISTER
 class OpsCustomersTests(TestCase):
     def setUp(self):
         self.admin = make_user(is_staff=True, is_superuser=True)
+        _make_totp_device(self.admin)
         self.client.force_login(self.admin)
+        _set_2fa_verified(self.client)
         self.ops = reverse("simulator:ops_panel")
 
     def cards(self, scope="real"):
@@ -53,6 +57,7 @@ class OpsCustomersTests(TestCase):
             self.assertTrue(any("Nuevo usuario registrado" in x.kwargs["subject"] for x in mail.call_args_list))
         user = get_user_model().objects.get(username=_VALID_REGISTER["username"])
         self.client.force_login(self.admin)
+        _set_2fa_verified(self.client)
         ids = {user.pk}
         self.check_lists("real", dict(new=ids, unassigned=ids, pending=ids, funded=set(), real=set(), demo=set()))
         EmailVerification.objects.filter(user=user).update(verified=True)
@@ -94,17 +99,20 @@ class OpsCustomersTests(TestCase):
 
     def test_permissions_are_enforced_on_direct_urls_too(self):
         urls = {k: c["url"] for k, c in self.cards().items()}
-        viewer = make_user(is_staff=True)
+        viewer = employee("can_view_ops")
         self.client.force_login(viewer)
+        _set_2fa_verified(self.client)
         self.assertEqual(self.cards(), {})
         self.assertEqual(self.client.get(urls["new"]).status_code, 403)
         viewer.user_permissions.add(Permission.objects.get(content_type__app_label="auth", codename="view_user"))
-        self.client.force_login(viewer)  # New permission, new session.
+        self.client.force_login(viewer)
+        _set_2fa_verified(self.client)  # New permission, new session.
         self.assertEqual(set(self.cards()), {"new"})
         for key in ("real", "demo", "unassigned", "pending", "funded"):
             self.assertEqual(self.client.get(urls[key]).status_code, 403)
         viewer.user_permissions.add(Permission.objects.get(content_type__app_label="simulator", codename="view_deposit"))
-        self.client.force_login(viewer)  # New permission, new session.
+        self.client.force_login(viewer)
+        _set_2fa_verified(self.client)  # New permission, new session.
         self.assertEqual(self.client.get(urls["funded"]).status_code, 403)
         self.assertEqual(self.client.get(_url("real", "customers", "invalid")).status_code, 404)
         self.assertEqual(self.client.get(_url("invalid", "customers", "new")).status_code, 404)
@@ -121,7 +129,9 @@ class OpsCustomersTests(TestCase):
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_direct_drilldown_keeps_two_factor(self):
-        make_totp_device(self.admin)
+        session = self.client.session
+        session.pop("2fa_verified", None)
+        session.save()
         self.assertRedirects(self.client.get(_url("real", "customers", "new")),
                              reverse("simulator:totp_verify"), fetch_redirect_response=False)
 

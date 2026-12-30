@@ -690,6 +690,8 @@ tr:hover td { background:#fafaf7; }
 <!-- ════════════════════════════════════════════════════════════════ -->
 <!--  4. SYSTEM HEALTH                                               -->
 <!-- ════════════════════════════════════════════════════════════════ -->
+{% load ddos_panel %}{% traffic_summary as mb_traffic %}
+{% include "simulator/ddos_summary.html" with dd=mb_traffic surface="ops" only %}
 <section class="ops-section" id="sec-health">
   <div class="ops-section-header" onclick="toggleSection('sec-health')">
     <div class="section-title-group">

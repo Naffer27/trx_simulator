@@ -1,0 +1,29 @@
+[Unit]
+Description=Money Broker | DDoS observation
+Requires=money-ddos.socket
+After=money-ddos.socket
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=money-ddos
+Group=trx_sim
+RuntimeDirectory=money-ddos
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/money-ddos/observer.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+UMask=0027
+Restart=on-failure
+RestartSec=3
+CPUQuota=15%
+MemoryMax=64M

@@ -6,6 +6,8 @@ from unittest.mock import patch
 from django.db import OperationalError
 from django.test import TestCase, override_settings
 from django.urls import reverse, resolve
+from .test_staff_access import employee
+from .test_staff_2fa_enforcement import _make_totp_device, _set_2fa_verified
 from django.utils import timezone
 
 from simulator.luma_models import LumaQuote
@@ -19,6 +21,7 @@ from simulator.tests.test_ops_dashboard import (
 class OpsHistoryTests(TestCase):
     def setUp(self):
         self.admin = make_user(is_staff=True, is_superuser=True)
+        _make_totp_device(self.admin)
         self.real = make_user()
         self.demo = make_user()
         self.other = make_user()
@@ -27,6 +30,7 @@ class OpsHistoryTests(TestCase):
         self.b = make_account(self.real, account_type="DEMO")
         make_account(self.demo, account_type="DEMO")
         self.client.force_login(self.admin)
+        _set_2fa_verified(self.client)
 
     def ops(self, scope="real"):
         r = self.client.get(OPS_URL, {"account_scope": scope})
@@ -143,7 +147,8 @@ class OpsHistoryTests(TestCase):
         self.assertEqual(self.client.get(url.replace("real", "invalid")).status_code, 404)
         self.assertEqual(self.client.get(url.replace("/all/", "/invalid/")).status_code, 404)
         self.assertEqual(self.client.get(url.replace("/kyc/", "/deposits/").replace("real", "demo")).status_code, 404)
-        self.client.force_login(make_user(is_staff=True))
+        self.client.force_login(employee("can_view_ops"))
+        _set_2fa_verified(self.client)
         self.assertEqual(self.client.get(url).status_code, 403)
         self.assertNotContains(self.ops(), url)
         self.client.force_login(self.demo)
@@ -159,10 +164,11 @@ class OpsHistoryTests(TestCase):
 
     def test_deposit_links_do_not_merge_privileges(self):
         from django.contrib.auth.models import Permission
-        user = make_user(is_staff=True)
+        user = employee("can_view_ops")
         user.user_permissions.add(Permission.objects.get(codename="view_deposit", content_type__app_label="simulator"))
         url = self.ops().context["history_links"]["deposits"]["all"]
         self.client.force_login(user)
+        _set_2fa_verified(self.client)
         self.assertEqual(self.client.get(url).status_code, 403)
         self.assertNotContains(self.ops(), url)
 

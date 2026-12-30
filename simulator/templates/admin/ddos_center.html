@@ -1,0 +1,7 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> &rsaquo; Protección DDoS</div>
+{% endblock %}
+{% block content %}
+{% include "simulator/ddos_summary.html" with dd=dd surface=surface only %}
+{% endblock %}

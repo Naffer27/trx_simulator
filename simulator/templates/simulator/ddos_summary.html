@@ -1,0 +1,66 @@
+{% if dd %}
+<style>
+#mb-defense{--ink:#142335;--slate:#42546b;--line:#dfe5eb;--accent:#096750;--soft:#eff4f8;background:#fff;color:var(--ink);font:14px/1.45 system-ui,sans-serif;padding:20px;border:1px solid var(--line);border-radius:12px;box-sizing:border-box;min-width:0;margin:18px 0;scroll-margin-top:96px;overflow-wrap:anywhere}
+#mb-defense *{box-sizing:border-box}
+#mb-defense .mb-line{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px}
+#mb-defense .mb-ttl{font-size:18px;font-weight:720;letter-spacing:-.4px}
+#mb-defense a{font-weight:650;text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
+#mb-defense .mb-badge{font-size:13px;background:var(--soft);border-radius:18px;padding:5px 12px;font-weight:650}
+#mb-defense .mb-watch{background:#ddf6ec;color:#095543}
+#mb-defense .mb-attention,#mb-defense .mb-stale,#mb-defense .mb-invalid{background:#fff1cc;color:#815311}
+#mb-defense .mb-note{margin:6px 0;color:var(--slate);font-size:13px}
+#mb-defense .mb-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:10px;margin:16px 0}
+#mb-defense .mb-kpis div{background:var(--soft);padding:12px;border-radius:8px;color:var(--slate);font-size:13px}
+#mb-defense strong{display:block;font-size:22px;color:var(--ink);font-weight:690;line-height:1.3;font-variant-numeric:tabular-nums}
+#mb-defense .mb-row{padding:10px 0;border-bottom:1px solid var(--line)}
+#mb-defense .mb-row b{color:var(--ink)}
+#mb-defense .mb-alert{border-left:4px solid #ecb522;border-radius:4px;background:#fffaea;color:#5f4617;padding:9px 12px;margin:8px 0}
+#mb-defense .mb-bars{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;height:62px;align-items:end;margin:12px 0 4px;background:var(--soft);border-radius:6px}
+#mb-defense .mb-bars span{background:#198873;border-radius:3px 3px 0 0}
+#mb-defense summary{cursor:pointer;font-weight:650;padding:10px 0}
+#mb-defense .mb-over{font-weight:700;font-size:11px;letter-spacing:1px;margin:16px 0 6px;color:var(--slate)}
+#mb-defense .mb-trend{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));font-variant-numeric:tabular-nums}
+#mb-defense .mb-end{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:520px){#mb-defense{padding:13px}#mb-defense .mb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section id="mb-defense" aria-label="Protección DDoS">
+<div class="mb-line">
+<div class="mb-ttl">{% if surface == 'admin' %}Tráfico de Money y Charts{% else %}Protección DDoS{% endif %}</div>
+<span class="mb-badge mb-{{ dd.state }}">{{ dd.label }}</span>
+</div>
+<p class="mb-note">Infraestructura global · 15 minutos · Solo lectura{% if dd.time %} · Lectura a las {{ dd.time }} UTC{% endif %}</p>
+{% if dd.live %}
+<div class="mb-kpis">
+<div>Solicitudes<strong>{{ dd.counters.total }}</strong></div>
+<div>Sobre el umbral<strong>{{ dd.counters.observe }}</strong></div>
+<div>Respuestas 429<strong>{{ dd.counters.limited }}</strong></div>
+<div>Errores 5xx<strong>{{ dd.counters.errors }}</strong></div>
+{% if surface != 'ops' %}<div>HTTP ≥ 2 s<strong>{{ dd.counters.slow }}</strong></div><div>Canceladas 499<strong>{{ dd.counters.cancelled }}</strong></div>{% endif %}
+</div>
+{% for alert in dd.issues %}<div class="mb-alert">{{ alert }}</div>{% endfor %}
+{% if surface != 'ops' %}
+<div class="mb-over">SOLICITUDES POR MINUTO · UTC</div>
+<div class="mb-bars" aria-hidden="true">{% for bin in dd.trend %}<span style="height:{{ bin.percent }}%" title="{{ bin.label }} · {% if bin.valid %}{{ bin.value }}{% else %}Sin muestra{% endif %}"></span>{% endfor %}</div>
+<div class="mb-line mb-note"><span>{{ dd.trend.0.label }}</span><span>{{ dd.trend.14.label }} · en curso</span></div>
+<details><summary>Ver valores por minuto</summary><div class="mb-trend">{% for bin in dd.trend %}<span>{{ bin.label }} · {% if bin.valid %}{{ bin.value }}{% else %}—{% endif %}</span>{% endfor %}</div></details>
+{% endif %}
+{% for site in dd.sites %}<div class="mb-line mb-row"><b>{{ site.name }}</b><span>{{ site.status }} · {{ site.edge }} de {{ site.total }}</span></div>{% endfor %}
+{% if surface != 'ops' %}
+<details{% if surface == 'admin' %} open{% endif %}><summary>Solicitudes por grupo</summary>
+<div class="mb-trend">{% for area in dd.areas %}<span>{{ area.name }}<strong>{{ area.value }}</strong></span>{% endfor %}</div>
+<p class="mb-note">Las conexiones WebSocket cuentan al terminar. Consulta las conexiones activas en Ops. Última muestra de tráfico{% if dd.last %} a las {{ dd.last }} UTC{% else %} pendiente{% endif %}.</p></details>
+{% endif %}
+<p class="mb-note">Nginx observa los excesos sin bloquearlos. Los 429 reflejan límites ya existentes. El origen de las conexiones no acredita por sí solo la cobertura DDoS.</p>
+{% else %}
+<p class="mb-alert">No hay cifras recientes verificadas. Revisa el servicio de observación y la conexión con Nginx antes de interpretar el tráfico.</p>
+{% endif %}
+{% if surface == 'admin' %}
+<details><summary>Qué revisar ante una alerta</summary>
+<p class="mb-note">Compara los errores con el estado del servidor, el historial de Hostinger y los eventos de Cloudflare. Un aumento de tráfico también puede deberse a reconexiones normales.</p>
+<p class="mb-note">Antes de aplicar límites, comprueba el acceso, los cierres de órdenes, la reconexión de Charts y los avisos firmados de Luma. No repitas pagos ni órdenes para comprobar su estado.</p></details>
+<div class="mb-line mb-end"><a href="{% url 'simulator:ops_panel' %}#mb-defense">Ver en Ops</a><a href="{% url 'admin:money_ddos_center' %}">Actualizar lectura</a></div>
+{% else %}
+<div class="mb-line mb-end"><span>Global para REAL y DEMO</span><a href="{% url 'admin:money_ddos_center' %}">Centro de Protección DDoS →</a></div>
+{% endif %}
+</section>
+{% endif %}

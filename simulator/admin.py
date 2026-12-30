@@ -6675,7 +6675,9 @@ class MoneyBrokerAdminSite(admin.AdminSite):
 
     def get_urls(self):
         from .ops_history import admin_history
+        from .ddos import center as ddos_center
         return [
+            path("proteccion-ddos/", self.admin_view(ddos_center), name="money_ddos_center"),
             path("ops/history/<slug:key>/<slug:state>/",
                  self.admin_view(admin_history), name="ops_history"),
         ] + super().get_urls()
@@ -6805,6 +6807,13 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                 if key in sim_models:
                     section_models.append(sim_models[key])
                     placed.add(key)
+            if section_label == "core_ops":
+                from .ddos import can_view
+                if can_view(request.user):
+                    section_models.insert(0, {
+                        "name": "Centro de Protección DDoS", "object_name": "MoneyDDoSCenter",
+                        "admin_url": reverse("admin:money_ddos_center"), "add_url": None, "view_only": True,
+                    })
             if section_label == "compliance" and request.user.has_perm("simulator.view_privacy_center"):
                 section_models.insert(0, {
                     "name": "Centro de Protección de Datos", "object_name": "PrivacyCenter",
