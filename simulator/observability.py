@@ -267,3 +267,18 @@ def security_log(event: str, level: str = "warning", **fields) -> None:
         getattr(_sec_log, level)(" ".join(parts), extra=extra)
     except Exception:
         pass
+
+
+# A failed diagnostic must never retry, delay on a network, or change the task.
+from celery.signals import task_postrun  # noqa: E402
+
+
+@task_postrun.connect
+def watch_finished(sender=None, state=None, retval=None, **kwargs):
+    try:
+        if getattr(getattr(sender, "request", None), "is_eager", False):
+            return
+        from .watch_state import job_done
+        job_done(getattr(sender, "name", ""), state == "SUCCESS", retval)
+    except Exception:
+        pass  # The independent timer flags missing evidence.

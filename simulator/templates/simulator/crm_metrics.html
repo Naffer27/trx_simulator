@@ -264,6 +264,7 @@
 <strong>Datos pendientes:</strong> «—» significa que no aplica o falta una ventana completa. Las alertas consultan registros actuales; una solicitud pendiente no prueba que exista dinero recibido. Las cifras se actualizan al aplicar filtros o recargar.</p>
 </div>
 </details>
+{% load watch_tags %}{% watch_summary %}
 {% load recovery_tags %}{% recovery_summary as mb_recovery %}
 {% include "simulator/recovery_summary.html" with rc=mb_recovery only %}
 {% load ddos_panel %}{% traffic_summary as mb_traffic %}

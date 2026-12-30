@@ -6704,9 +6704,11 @@ class MoneyBrokerAdminSite(admin.AdminSite):
         from .ops_history import admin_history
         from .ddos import center as ddos_center
         from .recovery_center import center as recovery_center
-        from . import load_center, security_review
+        from . import load_center, security_review, watch_center
         from .disaster import save as save_disaster_targets
         return [
+            path("centro-24-7/", self.admin_view(watch_center.center), name="money_watch_center"),
+            path("centro-24-7/gestion/", self.admin_view(watch_center.manage), name="money_watch_manage"),
             path("auditoria-seguridad/", self.admin_view(security_review.center), name="money_security_review"),
             path("auditoria-seguridad/evidencia.csv", self.admin_view(security_review.export), name="money_security_evidence"),
             path("carga/", self.admin_view(load_center.center), name="money_capacity_center"),
@@ -6866,6 +6868,11 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                     section_models.insert(0, {
                         "name": security_review.TITLE, "object_name": "MoneySecurityReview",
                         "admin_url": reverse("admin:money_security_review"), "add_url": None, "view_only": True,
+                    })
+                if recovery_center.can_view(request.user):
+                    section_models.insert(0, {
+                        "name": "Centro 24/7 · Monitorización y guardias", "object_name": "MoneyWatch",
+                        "admin_url": reverse("admin:money_watch_center"), "add_url": None, "view_only": True,
                     })
             if section_label == "compliance" and request.user.has_perm("simulator.view_privacy_center"):
                 section_models.insert(0, {

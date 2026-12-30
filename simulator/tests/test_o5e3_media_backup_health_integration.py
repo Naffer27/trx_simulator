@@ -429,7 +429,9 @@ class HealthContractTests(_StaffClientMixin, TestCase):
             {"status", "age_seconds", "threshold_seconds", "last_success_at"},
         )
 
-    def test_fresh_status_does_not_degrade(self):
+    # Isolate this backup contract from the independent host polling timer.
+    @patch("simulator.watch_center.indicators", return_value={"fresh": True, "faults": 0})
+    def test_fresh_status_does_not_degrade(self, _host):
         with tempfile.TemporaryDirectory() as d:
             # OFFSITE_CONFIGURED=True also activates the offsite_backup
             # block (same flag, reused) — write a fresh offsite manifest

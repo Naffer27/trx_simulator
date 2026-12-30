@@ -3751,10 +3751,23 @@ def health_check(request):
 #                             recoverable offsite copy exists, Postgres AND
 #                             media both; staging/development keep a grace
 #                             period, visible in the body but not degrading)
-#                             — celery_beat/backup "missing" does NOT
-#                             degrade the overall status, see O.4e-3 / O.5a)
+#                             Production Beat startup grace is five minutes.
 #                          →  403 if not staff
 # ──────────────────────────────────────────────────────────────
+_health_started = time.monotonic()
+
+
+def _private_signal_response(request, payload, healthy):
+    response = JsonResponse(payload, status=200 if healthy else 503)
+    response["Cache-Control"] = "private, no-store"
+    if not healthy:
+        # Mark this expected 503 as logged. Leave exceptions to Django as usual.
+        from django.utils.log import log_response
+        log_response("Operational health degraded", response=response, request=request,
+                     logger=logging.getLogger("simulator.observability"), level="warning")
+    return response
+
+
 def health_detail_view(request):
     if not (request.user.is_authenticated and request.user.is_staff):
         return JsonResponse({"error": "forbidden"}, status=403)
@@ -3806,11 +3819,7 @@ def health_detail_view(request):
     # "stale" degrades this endpoint's overall status/HTTP code exactly
     # like a db/redis error would — Beat having stopped ticking is the
     # same class of "a critical subsystem is not functioning" signal.
-    # "missing" (no heartbeat ever recorded — e.g. the first ~5 minutes
-    # after a fresh deploy, before Beat's first tick lands) is reported
-    # but deliberately does NOT flip `ok` — this decision was confirmed
-    # explicitly before implementation to avoid false positives against
-    # any external monitor polling immediately after a deploy.
+    # Allow one Beat interval on startup. A stale or future pulse is never fresh.
     try:
         from .broker_audit import inspect_celery_beat_heartbeat_staleness
         heartbeat = inspect_celery_beat_heartbeat_staleness()
@@ -3821,7 +3830,14 @@ def health_detail_view(request):
             ),
             "threshold_seconds": heartbeat.stale_after_seconds,
         }
-        if heartbeat.status == "stale":
+        if getattr(settings, "APP_ENV", "") == "production":
+            grace = heartbeat.status == "missing" and time.monotonic() - _health_started < 300
+            fresh = (heartbeat.status == "fresh" and heartbeat.age_seconds is not None
+                     and 0 <= heartbeat.age_seconds <= heartbeat.stale_after_seconds)
+            results["celery_beat"]["starting"] = grace
+            if not (fresh or grace):
+                ok = False
+        elif heartbeat.status == "stale":
             ok = False
     except Exception as exc:
         results["celery_beat"] = {"status": "error", "detail": str(exc)}
@@ -3869,7 +3885,7 @@ def health_detail_view(request):
         if offsite_backup.status not in ("fresh", "not_configured", "missing", "pending"):
             ok = False
         elif (
-            offsite_backup.status in ("missing", "not_configured")
+            offsite_backup.status in ("missing", "not_configured", "pending")
             and getattr(settings, "APP_ENV", "") == "production"
         ):
             ok = False
@@ -3896,7 +3912,7 @@ def health_detail_view(request):
         if media_backup.status not in ("fresh", "not_configured", "missing", "pending"):
             ok = False
         elif (
-            media_backup.status in ("missing", "not_configured")
+            media_backup.status in ("missing", "not_configured", "pending")
             and getattr(settings, "APP_ENV", "") == "production"
         ):
             ok = False
@@ -3904,8 +3920,15 @@ def health_detail_view(request):
         results["media_backup"] = {"status": "invalid"}
         ok = False
 
+    if getattr(settings, "APP_ENV", "") == "production":
+        from . import recovery_center
+        if recovery_center.permitted(request):
+            from .watch_center import indicators
+            results["watch"] = indicators()
+            if not results["watch"]["fresh"] or results["watch"]["faults"]:
+                ok = False
     payload = {"status": "ok" if ok else "degraded", **results}
-    return JsonResponse(payload, status=200 if ok else 503)
+    return _private_signal_response(request, payload, ok)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -4000,6 +4023,8 @@ def metrics_view(request):
         }
         if not workers:
             result["celery"]["warning"] = "no workers online"
+            if getattr(settings, "APP_ENV", "") == "production":
+                degraded = True
     except Exception as exc:
         result["celery"] = {"error": str(exc)}
         degraded = True
@@ -4015,10 +4040,15 @@ def metrics_view(request):
     from . import recovery_center
     if recovery_center.permitted(request):
         result["backups"] = recovery_center.metrics()
+        if getattr(settings, "APP_ENV", "") == "production":
+            from .watch_center import indicators
+            result["watch"] = indicators()
+            if result["backups"].get("alerts") or not result["watch"]["fresh"] or result["watch"]["faults"]:
+                degraded = True
 
     result["elapsed_ms"] = round((_t.monotonic() - t_start) * 1000, 1)
     result["status"] = "degraded" if degraded else "ok"
-    return JsonResponse(result, status=200 if not degraded else 503)
+    return _private_signal_response(request, result, not degraded)
 
 
 # ──────────────────────────────────────────────────────────────

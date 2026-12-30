@@ -1,0 +1,9 @@
+{% if wc %}
+<section style="border:1px solid #64748b66;border-radius:12px;padding:14px 18px;margin:12px 0;line-height:1.6;display:flex;gap:8px 22px;align-items:center;flex-wrap:wrap" aria-label="Monitorización técnica">
+  <a style="color:inherit;font-weight:700;text-decoration:underline" href="{% url 'admin:money_watch_center' %}">Centro 24/7 ↗</a>
+  <strong>{% if wc.fresh %}{{ wc.faults }} señales por revisar{% else %}Sin señal vigente{% endif %}</strong>
+  <span>{{ wc.open }} casos sin cerrar · {{ wc.gaps }} turnos vacíos</span>
+  {% if wc.fresh %}<span>{{ wc.waiting }} en arranque · {{ wc.idle }} sin muestra</span>{% endif %}
+  <small>{{ wc.last }} UTC · Sin envíos</small>
+</section>
+{% endif %}

@@ -1,0 +1,104 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> &rsaquo; Operaciones &rsaquo; Centro 24/7</div>{% endblock %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#w46{--edge:var(--hairline-color,#ccd4dd);max-width:1220px;line-height:1.55;font-size:14px;overflow-wrap:anywhere}
+#w46 *{box-sizing:border-box}
+#w46 section,#w46 details{border:1px solid var(--edge);border-radius:12px;margin:16px 0;padding:18px;min-width:0}
+#w46 .bar,#w46 form.inline{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+#w46 h2,#w46 summary{margin:0;color:inherit;background:none;font-weight:650;font-size:17px;padding:0}
+#w46 summary{cursor:pointer}
+#w46 .hero{background:#102f45;color:#f7fafc;border:none}
+#w46 .hero a,#w46 .hero h2{color:#fff}
+#w46 .hero a{text-decoration:underline;margin-left:auto}
+#w46 .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8eeada;font-weight:700}
+#w46 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin-top:16px}
+#w46 .tile{border:1px solid var(--edge);border-radius:8px;padding:12px 14px;font-variant-numeric:tabular-nums}
+#w46 .hero .tile{border-color:#426174}
+#w46 b.big{font-size:26px;display:block;line-height:1.3}
+#w46 .tag{border-radius:5px;background:#e3e8ef;color:#253548;font-weight:600;padding:3px 7px;font-size:12px;display:inline-block}
+#w46 .ok{background:#d5f5eb;color:#005e48}
+#w46 .down{background:#fee1e4;color:#921827}
+#w46 .warn,#w46 .unknown{background:#ffefcc;color:#72460a}
+#w46 .line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:10px 0;border-bottom:1px solid var(--edge)}
+#w46 .line:last-child{border:0}
+#w46 .line time{font-variant-numeric:tabular-nums;min-width:150px}
+#w46 small{font-size:12px}
+#w46 button{cursor:pointer;border:0;background:#12645e;color:white;padding:9px 13px;border-radius:6px;font-weight:600}
+#w46 select{max-width:100%;min-height:36px}
+#w46 p{margin:8px 0}
+#w46 .muted{opacity:.84}
+@media(max-width:520px){#w46 section,#w46 details{padding:12px}#w46 .hero a{margin:0}#w46 .grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<div id="w46">
+<section class="hero">
+ <div class="bar"><span class="eyebrow">Infraestructura · Money</span><span class="tag">Envíos desactivados</span>
+ <a href="{% url 'admin:money_watch_center' %}">Actualizar lectura</a></div>
+ <h2>{% if not wc.fresh %}Sin señal vigente del monitor{% elif wc.faults %}Hay señales que requieren atención{% else %}Monitor en línea{% endif %}</h2>
+ <p>Último ciclo · {{ wc.last }} UTC{% if wc.fresh %} · antigüedad al abrir {{ wc.age_s }} s{% endif %}</p>
+ <div class="grid">
+  <div class="tile">Señales por revisar<b class="big">{% if wc.fresh %}{{ wc.faults }}{% else %}Sin datos{% endif %}</b></div>
+  <div class="tile">Casos sin cerrar<b class="big">{{ wc.open }}</b></div>
+  <div class="tile">Turnos sin cubrir<b class="big">{{ wc.gaps }} / 21</b></div>
+  <div class="tile">Titular / suplente · ensayo<b class="big">{{ wc.pair|default:"Sin turno" }}</b></div>
+ </div>
+ <p class="muted">Revisión local cada minuto. Actualiza la lectura para ver el último ciclo. El pulso vence a los {{ wc.limit }} s. La caída completa del VPS requiere un observador externo.</p>
+</section>
+{% if wc.unavailable %}<p role="alert">El registro privado está inaccesible. No se pueden confirmar los casos ni los turnos.</p>{% endif %}
+<section>
+ <h2>Incidentes</h2>
+ <p>Los servicios compartidos figuran como «Común». El acuse registra quién atiende el caso. El cierre exige recuperación y una lectura vigente.</p>
+ {% for c in wc.cases %}
+ <div class="line"><strong>{{ c.name }}</strong>
+ <span class="tag {% if c.recovered %}ok{% else %}warn{% endif %}">{% if c.recovered %}Recuperado{% else %}{{ c.severity }}{% endif %}</span>
+ <span>{{ c.opened }} UTC · {{ c.duration }} s</span><span>{{ c.ack|default:c.post }}</span>
+ <small>#{{ c.number }}</small>
+ {% if operator and not wc.unavailable %}
+ <form method="post" action="{% url 'admin:money_watch_manage' %}">{% csrf_token %}<input type="hidden" name="number" value="{{ c.number }}">
+ {% if not c.ack %}<button name="action" value="ack">Asumir caso</button>
+ {% elif c.recovered and wc.fresh %}<button name="action" value="close">Confirmar cierre</button>{% endif %}</form>
+ {% endif %}</div>
+ {% empty %}<p>{% if wc.fresh %}No hay casos abiertos.{% else %}Sin confirmación actual.{% endif %}</p>{% endfor %}
+</section>
+<section>
+ <div class="bar"><h2>Estado de los servicios</h2>{% if wc.fresh %}<span>{{ wc.waiting }} en arranque · {{ wc.idle }} sin muestra</span>{% endif %}</div>
+ <div class="grid">{% for name,code,label,detail in wc.signals %}
+ <div class="tile"><strong>{{ name }}</strong><br><span class="tag {{ code }}">{{ label }}</span> <small>{{ detail }}</small></div>
+ {% endfor %}</div>
+ <p>El WebSocket comprueba la conexión, sin iniciar sesión. Las cotizaciones se leen bajo demanda. «Sin muestra» indica que no hay evidencia del precio. El horario FX de referencia excluye el fin de semana de Nueva York.</p>
+ <p>En Tesorería se observa el último ciclo del monitor. La ausencia de nuevas alertas no confirma la liquidación de pagos anteriores.</p>
+</section>
+<details><summary>Historial y buzón simulado · {{ wc.events|length }} eventos</summary>
+ <p>Últimos 250 cambios en UTC. Los avisos se quedan en este registro.</p>
+ {% for ts,kind,name,number,actor in wc.events %}<div class="line"><time>{{ ts }}</time><b>{{ kind }}</b><span>{{ name }}</span><small>{{ number }} {{ actor }}</small></div>
+ {% empty %}<p>Sin eventos registrados.</p>{% endfor %}
+</details>
+{% if not wc.unavailable %}
+<details><summary>Calendario de guardias · {{ wc.gaps }} turnos vacíos</summary>
+ <p>Semana recurrente en UTC. Cada par indica titular y suplente. A, B, C y D son puestos ficticios. No se asignan usuarios ni accesos.</p>
+ <form method="post" action="{% url 'admin:money_watch_manage' %}">{% csrf_token %}
+ <input type="hidden" name="revision" value="{{ wc.revision }}">
+ <div class="grid">{% for i,day,window,pair in wc.turns %}<label class="tile">{{ day }} · {{ window }}<br>
+ {% if owner %}<select name="turn{{ i }}"><option value="">Sin cubrir</option>
+ {% for p in wc.pairs %}<option value="{{ p }}"{% if p == pair %} selected{% endif %}>{{ p.0 }} / {{ p.1 }}</option>{% endfor %}</select>
+ {% else %}{{ pair|default:"Sin cubrir" }}{% endif %}</label>{% endfor %}</div>
+ <p>Plazo de acuse para incidentes nuevos
+ {% if owner %}<select name="minutes" aria-label="Minutos para el acuse">{% for t in wc.times %}<option{% if t == wc.minutes %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+ {% else %}{{ wc.minutes }}{% endif %} minutos</p>
+ {% if owner %}<button name="action" value="rota">Guardar calendario de ensayo</button>{% endif %}
+ </form>
+</details>
+<section>
+ <h2>Simulacro de caída del VPS</h2>
+ <p>Reloj virtual y buzón de prueba. El observador ficticio detecta el silencio, reintenta una entrega fallida y releva a A por B a los {{ wc.minutes }} minutos. No se interrumpe ningún servicio.</p>
+ {% if owner %}<form class="inline" method="post" action="{% url 'admin:money_watch_manage' %}">{% csrf_token %}
+ <label>Escenario <select name="scope"><option>DEMO</option><option>REAL</option></select></label>
+ <button name="action" value="drill">Ensayar sin enviar</button></form>{% endif %}
+ {% if wc.exercise %}<p><b>Último ensayo · tiempos simulados</b></p>
+ {% for t,kind,name,number,actor in wc.exercise %}<div class="line"><b>+{{ t }} s</b><span>{{ kind }} {{ actor }}</span><span>{{ name }}</span><small>{{ number }}</small></div>{% endfor %}{% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

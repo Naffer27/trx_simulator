@@ -1,0 +1,9 @@
+[Unit]
+Description=Money monitor every minute
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+AccuracySec=3s
+Unit=money-watch46.service
+[Install]
+WantedBy=timers.target
