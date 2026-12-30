@@ -426,28 +426,19 @@ class DaemonSourceGateTests(TestCase):
         self.assertEqual(account.status, "Activo")  # never suspended
 
     def test_isolation_holds_even_if_real_redis_has_live_massive_data(self):
-        """TEST-REDIS-ISOLATION guarantee: even if the REAL Redis
-        instance (outside the patch) currently holds live, valid,
-        source="massive" EUR/USD data — exactly the condition
-        DAEMON-SOURCE-GATE-REGRESSION-AUDIT-01 caught live on this
-        machine — this class's fixture must still be the only thing
-        _read_cached_price() ever sees. Writes directly to the real
-        connection (bypassing the patch on purpose, via redis.from_url.
-        __wrapped__ is not needed — plain redis.from_url is patched at
-        class scope, so this obtains the real client the same way
-        production code would, by importing redis fresh here) to prove
-        the daemon path used by _scan() cannot reach it."""
-        import redis as _real_redis_module
-        real_url = "redis://127.0.0.1:6379/0"
-        try:
-            real_client = _real_redis_module.Redis.from_url(
-                real_url, socket_connect_timeout=1, socket_timeout=1,
-            )
-            real_client.setex("trx:price:bid:EUR/USD", 60, "1.16223")
-            real_client.setex("trx:price:ask:EUR/USD", 60, "1.16228")
-            real_client.setex("trx:price:source:EUR/USD", 60, "massive")
-        except Exception:
-            self.skipTest("no real Redis reachable to prove isolation against")
+        """The fake daemon cache must win even if another quote is present."""
+        import redis
+        from .isolated_redis import isolated_redis
+
+        url = self.enterContext(isolated_redis())
+        # Only redis.from_url is patched. The class method reaches our own
+        # disposable Unix socket, never the workstation's Redis database.
+        real_client = redis.Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1)
+        self.addCleanup(real_client.close)
+        real_client.setex("trx:price:bid:EUR/USD", 60, "1.16223")
+        real_client.setex("trx:price:ask:EUR/USD", 60, "1.16228")
+        real_client.setex("trx:price:source:EUR/USD", 60, "massive")
+        self.assertEqual(real_client.get("trx:price:source:EUR/USD"), b"massive")
 
         account = make_account(account_type="CHALLENGE", tier="10K")
         pos = make_position(account=account, symbol="EUR/USD", side="BUY",
@@ -458,6 +449,7 @@ class DaemonSourceGateTests(TestCase):
         r.setex("trx:price:bid:EUR/USD", 60, "1.08900")
         r.setex("trx:price:ask:EUR/USD", 60, "1.08920")
 
+        self.assertEqual(_read_cached_price("EUR/USD"), (None, None))
         result = _scan()
 
         self.assertEqual(result["closed"], 0)

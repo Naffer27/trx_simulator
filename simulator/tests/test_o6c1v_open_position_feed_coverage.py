@@ -142,17 +142,6 @@ class ReferenceGatingUnitTests(SimpleTestCase):
         mock_stop.assert_not_called()
         self.assertEqual(fm._counts["EUR/USD"], 0)
 
-    def test_scenario11_no_regression_pure_chart_unsubscribe_still_stops(self):
-        """No open position at all — behaviour must be byte-identical to
-        pre-O.6c-1v: last chart unsubscribe stops the feed."""
-        fm = FeedManager()
-        fm._counts["EUR/USD"] = 1
-        self.assertFalse(fm.has_position_ref("EUR/USD"))
-        with patch.object(fm, "_stop") as mock_stop:
-            import asyncio
-            asyncio.run(fm.unsubscribe("EUR/USD", channel_layer=AsyncMock(), channel_name="chan1"))
-        mock_stop.assert_called_once_with("EUR/USD")
-
     def test_scenario11_subscribe_unaffected_by_position_tracking(self):
         fm = FeedManager()
         fm.mark_position_symbol("EUR/USD")
@@ -564,3 +553,17 @@ class AsgiBootstrapTests(SimpleTestCase):
             ))
 
         self.assertEqual(received_scopes, ["http"])
+
+
+class LastChartUnsubscribeTests(TransactionTestCase):
+    # Releasing the last subscription checks open positions in a DB thread.
+    def test_scenario11_no_regression_pure_chart_unsubscribe_still_stops(self):
+        """No open position at all — behaviour must be byte-identical to
+        pre-O.6c-1v: last chart unsubscribe stops the feed."""
+        fm = FeedManager()
+        fm._counts["EUR/USD"] = 1
+        self.assertFalse(fm.has_position_ref("EUR/USD"))
+        with patch.object(fm, "_stop") as mock_stop:
+            import asyncio
+            asyncio.run(fm.unsubscribe("EUR/USD", channel_layer=AsyncMock(), channel_name="chan1"))
+        mock_stop.assert_called_once_with("EUR/USD")

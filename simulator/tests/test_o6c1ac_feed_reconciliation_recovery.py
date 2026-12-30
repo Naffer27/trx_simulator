@@ -44,6 +44,7 @@ from market_data.feeds import FeedManager, get_feed_manager
 from simulator.tasks import _read_cached_price
 
 from .factories import make_account, make_position
+from .isolated_redis import isolated_redis
 
 
 def _clear_symbol(symbol: str):
@@ -56,6 +57,7 @@ def _clear_symbol(symbol: str):
         feed._asks.pop(symbol, None)
         feed._prices.pop(symbol, None)
         feed._price_ts.pop(symbol, None)
+        feed._price_source.pop(symbol, None)
         feed._position_symbols.discard(symbol)
     feed._counts.pop(symbol, None)
     task = feed._tasks.pop(symbol, None)
@@ -383,6 +385,7 @@ class EndToEndAfterRecoveryTests(_RealSingletonTestCase):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(isolated_redis())
         self.account = make_account(balance=Decimal("10000"))
 
     def test_I_chart_symbol_and_position_only_symbol_coexist(self):
@@ -408,6 +411,37 @@ class EndToEndAfterRecoveryTests(_RealSingletonTestCase):
         self.assertEqual(fm._counts.get("EUR/USD", 0), 0)
         self.assertTrue(fm.has_position_ref("EUR/USD"))
 
+    async def _position_feed(self):
+        """Keep reconciliation real, with just one controlled quote producer.
+
+        A real background feed can start the simulator while a test is
+        injecting its tick. Pause only this instance's external producer,
+        and prove reconciliation actually started the EUR/USD task.
+        """
+        fm = get_feed_manager()
+        ready = asyncio.Event()
+
+        async def controlled_feed(symbol, channel_layer):
+            if symbol == "EUR/USD":
+                ready.set()
+            await asyncio.Event().wait()  # cancelled by asyncio.run on exit
+
+        with patch.object(fm, "_feed_loop", controlled_feed):
+            await fm.ensure_position_feed_reconciliation_started()
+            await asyncio.wait_for(ready.wait(), timeout=5)
+            self.assertTrue(fm.has_position_ref("EUR/USD"))
+            self.assertFalse(fm._tasks["EUR/USD"].done())
+
+    @staticmethod
+    async def _publish_tick(fm, bid, ask, source="live"):
+        from market_data.feeds import _redis_write_pool
+
+        await fm._broadcast("EUR/USD", AsyncMock(), bid=bid, ask=ask,
+                            ts=int(time.time()), source=source)
+        # Wait for the single Redis writer before reading or ending the test.
+        await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+            _redis_write_pool, lambda: None), timeout=5)
+
     def test_J_redis_receives_fresh_bid_ask_for_position_only_symbol(self):
         """J — a symbol kept alive exclusively by a Position (never
         charted) must still reach Redis with a fresh TTL — same
@@ -417,12 +451,9 @@ class EndToEndAfterRecoveryTests(_RealSingletonTestCase):
         fm = get_feed_manager()
 
         async def body():
-            await fm.ensure_position_feed_reconciliation_started()
+            await self._position_feed()
             self.assertEqual(fm._counts.get("EUR/USD", 0), 0)
-            from market_data.feeds import _redis_write_pool
-            await fm._broadcast("EUR/USD", AsyncMock(), bid=1.17010, ask=1.17030,
-                                 ts=int(time.time()))
-            _redis_write_pool.submit(lambda: None).result(timeout=5)
+            await self._publish_tick(fm, bid=1.17010, ask=1.17030)
 
         asyncio.run(body())
 
@@ -439,9 +470,8 @@ class EndToEndAfterRecoveryTests(_RealSingletonTestCase):
         fm = get_feed_manager()
 
         async def body():
-            await fm.ensure_position_feed_reconciliation_started()
-            await fm._broadcast("EUR/USD", AsyncMock(), bid=1.17010, ask=1.17030,
-                                 ts=int(time.time()))
+            await self._position_feed()
+            await self._publish_tick(fm, bid=1.17010, ask=1.17030)
 
         asyncio.run(body())
 
@@ -462,9 +492,8 @@ class EndToEndAfterRecoveryTests(_RealSingletonTestCase):
         fm = get_feed_manager()
 
         async def body():
-            await fm.ensure_position_feed_reconciliation_started()
-            await fm._broadcast("EUR/USD", AsyncMock(), bid=1.17100, ask=1.17120,
-                                 ts=int(time.time()))
+            await self._position_feed()
+            await self._publish_tick(fm, bid=1.17100, ask=1.17120)
 
         asyncio.run(body())
 
@@ -483,3 +512,27 @@ class EndToEndAfterRecoveryTests(_RealSingletonTestCase):
             "this was the exact field the real EUR/USD position showed as null",
         )
         self.assertIsInstance(snapshot[0]["pnl"], float)
+
+    def test_M_simulated_fallback_cannot_price_an_open_position(self):
+        """A lost feed with simulated ticks must recover only on a valid quote."""
+        from simulator.consumers import TradingConsumer
+
+        make_position(self.account, symbol="EUR/USD", qty=Decimal("0.01"))
+
+        async def body():
+            fm = get_feed_manager()
+            await self._position_feed()
+            panel = TradingConsumer.__new__(TradingConsumer)
+            panel._feed = fm
+            for source, expected in (("live", 1.17010), ("sim", None), ("live", 1.17100)):
+                bid = expected if expected is not None else 1.17050
+                await self._publish_tick(fm, bid, bid + 0.00020, source)
+                self.assertEqual(panel._feed_close_price("EUR/USD", "buy"), expected)
+                cached = await asyncio.to_thread(_read_cached_price, "EUR/USD")
+                if expected is None:
+                    self.assertEqual(cached, (None, None))
+                else:
+                    self.assertAlmostEqual(cached[0], expected, places=5)
+                    self.assertAlmostEqual(cached[1], expected + 0.00020, places=5)
+
+        asyncio.run(body())
