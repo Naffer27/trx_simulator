@@ -1,0 +1,11 @@
+[Unit]
+Description=Money - weekly synthetic disaster exercise
+
+[Timer]
+OnCalendar=Sun *-*-* 08:20:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=money-disaster-lab.service
+
+[Install]
+WantedBy=timers.target

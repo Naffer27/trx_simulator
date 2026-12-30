@@ -1,0 +1,37 @@
+<section class="mb-rec" id="desastres" aria-labelledby="dr-title">
+  <style>
+    #desastres .rec-card strong{display:block;font-size:1.5em}
+    #desastres .rec-top,#desastres .rec-line{flex-wrap:wrap;gap:6px}
+    #desastres summary{cursor:pointer;font-weight:600}
+    #desastres label{float:none;display:block;width:auto;padding:0 0 4px}
+    #desastres input{max-width:100%;box-sizing:border-box}
+    #desastres form{margin:12px 0 0}
+    #desastres .rec-grid{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+    #desastres .rec-tag{overflow-wrap:anywhere}
+  </style>
+  <div class="rec-top">
+    <strong id="dr-title">43 · Laboratorio de recuperación ante desastres</strong>
+    <span class="rec-tag rec-{{ dr.style }}">{{ dr.label }}</span>
+  </div>
+  <p>Simulación aislada con PostgreSQL y datos ficticios. El resultado mide la recuperación de la base de prueba. La reapertura de Money sigue pendiente de validación.</p>
+  <div class="rec-grid">
+    <div class="rec-card">Tiempo de recuperación<strong>{% if dr.rto != None %}{{ dr.rto }} s{% else %}—{% endif %}</strong>Desde el corte hasta comprobar la base.</div>
+    <div class="rec-card">Antigüedad del dato<strong>{% if dr.rpo != None %}{{ dr.rpo }} s{% else %}—{% endif %}</strong>Tiempo entre el punto recuperado y el corte.</div>
+    <div class="rec-card">Última ejecución<strong style="font-size:1.1em">{{ dr.at|default:"Sin registro" }}</strong>Ensayo semanal los domingos a las 08:20 UTC, con hasta 5 minutos de margen.</div>
+  </div>
+  {% if dr.steps %}<details open><summary>Detalle del ensayo</summary>
+    {% for name, ok in dr.steps %}<div class="rec-line"><span>{{ name }}</span>{% if ok %}<span class="rec-tag rec-ok">Verificado</span>{% else %}<span class="rec-tag rec-wait">Sin verificar</span>{% endif %}</div>{% endfor %}
+  </details>{% endif %}
+  <div class="rec-section">Objetivos de ensayo · Sin aprobar</div>
+  {% if dr.unavailable %}<p>Revisar la configuración del laboratorio.</p>{% else %}
+  <div class="rec-line">Recuperación (RTO) <b>{% if dr.values.rto != None %}{{ dr.values.rto }} min{% else %}Sin definir{% endif %}</b></div>
+  <div class="rec-line">Antigüedad máxima (RPO) <b>{% if dr.values.rpo != None %}{{ dr.values.rpo }} min{% else %}Sin definir{% endif %}</b></div>
+  {% endif %}
+  {% if dr.form %}<details style="margin-top:12px"><summary>Editar borrador</summary>
+  <form method="post" action="{% url 'admin:money_disaster_targets' %}">{% csrf_token %}{{ dr.form.revision }}
+    <div class="rec-grid"><div>{{ dr.form.rto.label_tag }}{{ dr.form.rto }}</div><div>{{ dr.form.rpo.label_tag }}{{ dr.form.rpo }}</div></div>
+    <p>Deja en blanco los objetivos sin definir. Estos valores solo sirven para comparar el último ensayo y no modifican servicios ni autorizan operaciones.</p>
+    <input type="submit" value="Guardar borrador">
+  </form></details>{% endif %}
+  <p class="rec-info">Para reabrir se requiere comprobar accesos y documentos, conciliar Money, PAMM y Luma, verificar Charts y las colas y obtener autorización. El panel no inicia restauraciones.</p>
+</section>

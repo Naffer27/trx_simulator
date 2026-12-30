@@ -548,7 +548,7 @@ log "Created drill database: $DRILL_DB_NAME"
 log "Restoring dump into $DRILL_DB_NAME (timeout: ${RESTORE_DRILL_TIMEOUT_SECONDS}s)..."
 _run_with_timeout "$RESTORE_DRILL_TIMEOUT_SECONDS" \
     pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$RESTORE_DRILL_DB_USER" \
-        --format=custom --no-owner --no-privileges --no-password \
+        --format=custom --no-owner --no-privileges --no-password --single-transaction --exit-on-error \
         -d "$DRILL_DB_NAME" "$RESTORE_SOURCE_FILE" \
     || die "pg_restore into $DRILL_DB_NAME failed or timed out"
 CHECKS_PASSED+=("pg_restore_exec")

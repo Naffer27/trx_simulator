@@ -152,7 +152,9 @@ def metrics():
 def center(request):
     if not permitted(request):
         raise PermissionDenied
+    from .disaster import context
     return render(request, "admin/recovery_center.html", {
+        "dr": context(request.user),
         **admin.site.each_context(request), "title": "Centro de Respaldos y Recuperación",
         "rc": snapshot(), "full": True,
     })

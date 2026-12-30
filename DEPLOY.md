@@ -477,16 +477,10 @@ the previous manifest, HTTP routes and background services. Stop and
 escalate on concurrent changes. Preserve all post-release business data.
 Database recovery is a separate operation requiring specific approval.
 
-### Database rollback
+### Database recovery
 
-```bash
-# List available backups
-ls -lt /var/backups/trx_sim/
-
-# Restore (DESTRUCTIVE — reads current data are LOST)
-bash /opt/trx_sim/deploy/scripts/restore_postgres.sh \
-  /var/backups/trx_sim/trx_sim_staging_<timestamp>.dump
-```
+The in-place destructive helper is retired. Refer to [the isolated recovery procedure](deploy/RECOVERY.md).
+A successful synthetic exercise cannot authorize failover or live trading.
 
 ### Django migration rollback
 

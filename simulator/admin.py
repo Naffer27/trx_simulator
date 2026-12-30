@@ -6677,7 +6677,9 @@ class MoneyBrokerAdminSite(admin.AdminSite):
         from .ops_history import admin_history
         from .ddos import center as ddos_center
         from .recovery_center import center as recovery_center
+        from .disaster import save as save_disaster_targets
         return [
+            path("respaldos/objetivos/", self.admin_view(save_disaster_targets), name="money_disaster_targets"),
             path("respaldos/", self.admin_view(recovery_center), name="money_recovery_center"),
             path("proteccion-ddos/", self.admin_view(ddos_center), name="money_ddos_center"),
             path("ops/history/<slug:key>/<slug:state>/",
