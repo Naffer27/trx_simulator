@@ -27,6 +27,8 @@ directly, including attempts to inject a Treasury permission id or an
 is_superuser=on value that the rendered form would never have offered,
 to prove the protection is server-side validation, not UI cosmetics.
 """
+from simulator import staff_access
+from .staff_session import staff_session
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import Client, TestCase
@@ -146,7 +148,7 @@ class SelfAssignmentBlockedTests(TestCase):
         self.actor = make_user(username="o4b2_self_actor", is_staff=True)
         _grant_user_admin_access(self.actor)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_self_assign_each_treasury_permission_rejected(self):
         for codename in TREASURY_PERMISSION_CODENAMES:
@@ -156,7 +158,7 @@ class SelfAssignmentBlockedTests(TestCase):
                     self.actor, actor=self.actor, user_permission_pks=[perm.pk],
                 )
                 resp = self.client.post(_user_change_url(self.actor), data=payload)
-                self.assertEqual(resp.status_code, 200)  # re-rendered with a form error
+                self.assertEqual(resp.status_code, 302 if staff_access.enforced() else 200)
                 self.actor.refresh_from_db()
                 self.assertFalse(
                     self.actor.user_permissions.filter(pk=perm.pk).exists(),
@@ -169,6 +171,7 @@ class SelfAssignmentBlockedTests(TestCase):
         # since it is entirely excluded from this actor's own form.
         perm = _treasury_permission("can_review_treasury_request")
         self.actor.user_permissions.add(perm)
+        staff_session(self.client, self.actor)  # Grant invalidates the former session.
         payload = _base_change_payload(self.actor, actor=self.actor, first_name="Changed")
         resp = self.client.post(_user_change_url(self.actor), data=payload, follow=True)
         self.assertEqual(resp.status_code, 200)
@@ -186,7 +189,7 @@ class AssignToOtherUserBlockedTests(TestCase):
         _grant_user_admin_access(self.actor)
         self.target = make_user(username="o4b2_other_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_grant_treasury_to_other_user_rejected(self):
         perm = _treasury_permission("can_execute_treasury_request")
@@ -224,7 +227,7 @@ class IsSuperuserSelfElevationBlockedTests(TestCase):
         self.actor = make_user(username="o4b2_su_self_actor", is_staff=True)
         _grant_user_admin_access(self.actor)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_self_elevate_is_superuser_rejected(self):
         payload = _base_change_payload(self.actor, actor=self.actor, is_superuser=True)
@@ -241,7 +244,7 @@ class IsSuperuserOtherElevationBlockedTests(TestCase):
         _grant_user_admin_access(self.actor)
         self.target = make_user(username="o4b2_su_other_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_elevate_other_users_is_superuser_rejected(self):
         payload = _base_change_payload(self.target, actor=self.actor, is_superuser=True)
@@ -260,7 +263,7 @@ class IsSuperuserRetirementBlockedTests(TestCase):
             username="o4b2_su_retire_target", is_staff=True, is_superuser=True,
         )
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_retire_other_users_is_superuser_has_no_effect(self):
         # is_superuser omitted from the payload entirely (as an
@@ -286,7 +289,7 @@ class SuperuserGrantRevokeOtherUserTests(TestCase):
         )
         self.target = make_user(username="o4b2_su_grant_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_grant_treasury_permission_succeeds(self):
         perm = _treasury_permission("can_review_treasury_request")
@@ -347,6 +350,11 @@ class SuperuserGrantRevokeOtherUserTests(TestCase):
         )
         self.client.post(_user_change_url(self.target), data=payload)
         rows = AuditLog.objects.filter(event_type="treasury.permission_granted").order_by("id")
+        if staff_access.enforced():
+            self.assertFalse(rows.exists())
+            self.assertFalse(_treasury_pks_of(self.target))
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.role_concentration_blocked").count(), 2)
+            return
         self.assertEqual(rows.count(), 2)
         self.assertEqual(
             {r.detail["resulting_treasury_permission_count"] for r in rows}, {2},
@@ -362,7 +370,7 @@ class SuperuserSelfGrantBlockedTests(TestCase):
             username="o4b2_su_self_grant_actor", is_staff=True, is_superuser=True,
         )
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_superuser_self_assign_treasury_rejected(self):
         for codename in TREASURY_PERMISSION_CODENAMES:
@@ -372,7 +380,7 @@ class SuperuserSelfGrantBlockedTests(TestCase):
                     self.actor, actor=self.actor, user_permission_pks=[perm.pk],
                 )
                 resp = self.client.post(_user_change_url(self.actor), data=payload)
-                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.status_code, 302 if staff_access.enforced() else 200)
                 self.actor.refresh_from_db()
                 self.assertFalse(
                     self.actor.user_permissions.filter(pk=perm.pk).exists(),
@@ -381,6 +389,7 @@ class SuperuserSelfGrantBlockedTests(TestCase):
     def test_superuser_self_revoke_existing_treasury_has_no_effect(self):
         perm = _treasury_permission("can_submit_treasury_request")
         self.actor.user_permissions.add(perm)
+        staff_session(self.client, self.actor)  # Grant invalidates the former session.
         payload = _base_change_payload(self.actor, actor=self.actor, first_name="Changed")
         resp = self.client.post(_user_change_url(self.actor), data=payload, follow=True)
         self.assertEqual(resp.status_code, 200)
@@ -404,7 +413,7 @@ class NoOpNotAuditedTests(TestCase):
         )
         self.target = make_user(username="o4b2_noop_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_resubmitting_same_permission_set_writes_no_event(self):
         perm = _treasury_permission("can_execute_treasury_request")
@@ -430,12 +439,17 @@ class NonTreasuryPermissionsUnaffectedTests(TestCase):
         _grant_user_admin_access(self.actor)
         self.target = make_user(username="o4b2_nontreasury_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_non_treasury_permission_grant_to_other_user_succeeds(self):
         perm = _user_content_type_permission("view_user")
         payload = _base_change_payload(self.target, actor=self.actor, user_permission_pks=[perm.pk])
         resp = self.client.post(_user_change_url(self.target), data=payload)
+        if staff_access.enforced():
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("user_permissions", resp.context["adminform"].form.errors)
+            self.assertFalse(self.target.user_permissions.filter(pk=perm.pk).exists())
+            return
         self.assertEqual(resp.status_code, 302)
         self.target.refresh_from_db()
         self.assertTrue(self.target.user_permissions.filter(pk=perm.pk).exists())
@@ -468,7 +482,7 @@ class InvariantsTests(TestCase):
         self.target = make_user(username="o4b2_inv_target", is_staff=True)
         self.wallet = make_wallet()
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_no_wallet_or_ledger_mutation_from_permission_grant(self):
         wtx_before = WalletTransaction.objects.filter(wallet=self.wallet).count()

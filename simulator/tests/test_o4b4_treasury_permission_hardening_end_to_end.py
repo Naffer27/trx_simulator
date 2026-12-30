@@ -23,6 +23,8 @@ from io import StringIO
 from decimal import Decimal
 
 import pyotp
+from simulator import staff_access
+from .staff_session import staff_session
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
@@ -139,7 +141,7 @@ class StaffFullBypassMatrixTests(TestCase):
         _grant_user_admin_access(self.staff)
         self.other = make_user(username="o4b4_staff_matrix_other", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
 
     def test_self_assign_each_treasury_permission_no_bypass(self):
         for codename in CODENAMES:
@@ -150,7 +152,7 @@ class StaffFullBypassMatrixTests(TestCase):
                     self.staff, actor=self.staff, user_permission_pks=[perm.pk],
                 )
                 resp = self.client.post(_user_change_url(self.staff), data=payload)
-                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.status_code, 302 if staff_access.enforced() else 200)
                 self.staff.refresh_from_db()
                 self.assertEqual(held_treasury_codenames(self.staff), before)
 
@@ -214,7 +216,7 @@ class SuperuserE2ETests(TestCase):
         self.su = make_user(username="o4b4_su", is_staff=True, is_superuser=True)
         self.other = make_user(username="o4b4_su_other", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.su)
+        staff_session(self.client, self.su)
 
     def test_superuser_grants_and_revokes_other_user(self):
         perm = _treasury_permission("can_execute_treasury_request")
@@ -241,7 +243,7 @@ class SuperuserE2ETests(TestCase):
         perm = _treasury_permission("can_review_treasury_request")
         payload = _base_change_payload(self.su, actor=self.su, user_permission_pks=[perm.pk])
         resp = self.client.post(_user_change_url(self.su), data=payload)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 302 if staff_access.enforced() else 200)
         self.su.refresh_from_db()
         self.assertEqual(held_treasury_codenames(self.su), ())
         self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), 0)
@@ -257,6 +259,13 @@ class ConcentrationFlagFalseE2ETests(TestCase):
     def test_cli_second_permission_granted_and_audited_as_concentrated(self):
         user = make_user(username="o4b4_flagoff_cli", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
+        if staff_access.enforced():
+            with self.assertRaises(CommandError):
+                call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), ("can_submit_treasury_request",))
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.role_concentration_blocked").count(), 1)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), 1)
+            return
         call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
         self.assertEqual(len(held_treasury_codenames(user)), 2)
         row = AuditLog.objects.filter(
@@ -269,13 +278,19 @@ class ConcentrationFlagFalseE2ETests(TestCase):
         su = make_user(username="o4b4_flagoff_admin_su", is_staff=True, is_superuser=True)
         target = make_user(username="o4b4_flagoff_admin_target", is_staff=True)
         client = Client()
-        client.force_login(su)
+        staff_session(client, su)
         perm1 = _treasury_permission("can_submit_treasury_request")
         perm2 = _treasury_permission("can_review_treasury_request")
         payload = _base_change_payload(
             target, actor=su, user_permission_pks=[perm1.pk, perm2.pk],
         )
         resp = client.post(_user_change_url(target), data=payload)
+        if staff_access.enforced():
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Solo se permite una función financiera")
+            self.assertEqual(held_treasury_codenames(target), ())
+            self.assertFalse(AuditLog.objects.filter(event_type="treasury.permission_granted").exists())
+            return
         self.assertEqual(resp.status_code, 302)
         target.refresh_from_db()
         self.assertEqual(len(held_treasury_codenames(target)), 2)
@@ -301,6 +316,14 @@ class ConcentrationFlagTrueE2ETests(TestCase):
             call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
         self.assertEqual(len(held_treasury_codenames(user)), 1)  # zero mutation
 
+        if staff_access.enforced():
+            before = held_treasury_codenames(user)
+            grants = AuditLog.objects.filter(event_type="treasury.permission_granted").count()
+            with self.assertRaisesMessage(CommandError, "separación de funciones"):
+                call_command("assign_treasury_role", user.username, "reviewer", "--force", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), before)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), grants)
+            return
         call_command(
             "assign_treasury_role", user.username, "reviewer", "--force", stdout=StringIO(),
         )
@@ -321,7 +344,7 @@ class ConcentrationFlagTrueE2ETests(TestCase):
         su = make_user(username="o4b4_flagon_admin_su", is_staff=True, is_superuser=True)
         target = make_user(username="o4b4_flagon_admin_target", is_staff=True)
         client = Client()
-        client.force_login(su)
+        staff_session(client, su)
 
         perm1 = _treasury_permission("can_execute_treasury_request")
         payload = _base_change_payload(target, actor=su, user_permission_pks=[perm1.pk])
@@ -391,7 +414,7 @@ class NoOpIdempotencyE2ETests(TestCase):
         perm = _treasury_permission("can_submit_treasury_request")
         target.user_permissions.add(perm)
         client = Client()
-        client.force_login(su)
+        staff_session(client, su)
         payload = _base_change_payload(target, actor=su, user_permission_pks=[perm.pk])
         client.post(_user_change_url(target), data=payload)
         self.assertEqual(
@@ -423,7 +446,7 @@ class AuditCrossCheckE2ETests(TestCase):
         perm = _treasury_permission("can_recover_treasury_execution")
         target.user_permissions.add(perm)
         client = Client()
-        client.force_login(su)
+        staff_session(client, su)
         payload = _base_change_payload(target, actor=su, user_permission_pks=[])
         client.post(_user_change_url(target), data=payload)
         log = AuditLog.objects.get(event_type="treasury.permission_revoked")
@@ -437,6 +460,14 @@ class AuditCrossCheckE2ETests(TestCase):
     def test_force_override_audit_pair_matches(self):
         user = make_user(username="o4b4_audit_force", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
+        if staff_access.enforced():
+            before = held_treasury_codenames(user)
+            grants = AuditLog.objects.filter(event_type="treasury.permission_granted").count()
+            with self.assertRaisesMessage(CommandError, "separación de funciones"):
+                call_command("assign_treasury_role", user.username, "executor", "--force", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), before)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), grants)
+            return
         call_command(
             "assign_treasury_role", user.username, "executor", "--force", stdout=StringIO(),
         )
@@ -458,7 +489,7 @@ class AuditCrossCheckE2ETests(TestCase):
         target.user_permissions.add(perm1)
         perm2 = _treasury_permission("can_review_treasury_request")
         client = Client()
-        client.force_login(su)
+        staff_session(client, su)
         payload = _base_change_payload(
             target, actor=su, user_permission_pks=[perm1.pk, perm2.pk],
         )
@@ -486,7 +517,7 @@ class AttackPathsE2ETests(TestCase):
         self.client = Client()
 
     def test_direct_post_injection_of_disallowed_treasury_id_fails_for_staff(self):
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
         perm = _treasury_permission("can_submit_treasury_request")
         payload = _base_change_payload(self.target, actor=self.staff, user_permission_pks=[perm.pk])
         resp = self.client.post(_user_change_url(self.target), data=payload)
@@ -495,7 +526,7 @@ class AttackPathsE2ETests(TestCase):
         self.assertEqual(held_treasury_codenames(self.target), ())
 
     def test_direct_post_injection_of_is_superuser_fails_for_staff(self):
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
         payload = _base_change_payload(self.target, actor=self.staff, is_superuser=True)
         resp = self.client.post(_user_change_url(self.target), data=payload, follow=True)
         self.assertEqual(resp.status_code, 200)
@@ -506,7 +537,7 @@ class AttackPathsE2ETests(TestCase):
         # A raw payload that drops the key altogether (not just an empty
         # list) — Django's SelectMultiple.value_from_datadict treats an
         # absent key the same as an empty submitted list.
-        self.client.force_login(self.su)
+        staff_session(self.client, self.su)
         payload = _base_change_payload(self.target, actor=self.su, user_permission_pks=[])
         del payload["user_permissions"]
         resp = self.client.post(_user_change_url(self.target), data=payload)
@@ -519,15 +550,15 @@ class AttackPathsE2ETests(TestCase):
         # permission id — it was never in the field's queryset for this
         # actor/target combination, regardless of privilege level.
         perm = _treasury_permission("can_review_treasury_request")
-        self.client.force_login(self.su)
+        staff_session(self.client, self.su)
         payload = _base_change_payload(self.su, actor=self.su, user_permission_pks=[perm.pk])
         resp = self.client.post(_user_change_url(self.su), data=payload)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 302 if staff_access.enforced() else 200)
         self.su.refresh_from_db()
         self.assertEqual(held_treasury_codenames(self.su), ())
 
     def test_mixing_non_treasury_and_treasury_permissions_saves_only_non_treasury_for_staff(self):
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
         non_treasury_perm = _user_content_type_permission("view_user")
         treasury_perm = _treasury_permission("can_execute_treasury_request")
         payload = _base_change_payload(
@@ -549,7 +580,7 @@ class AttackPathsE2ETests(TestCase):
         # this exercises save_related()'s revert-on-concentration path
         # instead of form validation — the non-Treasury permission must
         # still be saved even though the Treasury addition is reverted.
-        self.client.force_login(self.su)
+        staff_session(self.client, self.su)
         self.target.user_permissions.add(_treasury_permission("can_submit_treasury_request"))
         non_treasury_perm = _user_content_type_permission("view_user")
         concentrating_perm = _treasury_permission("can_review_treasury_request")
@@ -564,14 +595,15 @@ class AttackPathsE2ETests(TestCase):
         resp = self.client.post(_user_change_url(self.target), data=payload, follow=True)
         self.assertEqual(resp.status_code, 200)
         self.target.refresh_from_db()
-        self.assertTrue(self.target.user_permissions.filter(pk=non_treasury_perm.pk).exists())
+        self.assertEqual(self.target.user_permissions.filter(pk=non_treasury_perm.pk).exists(),
+                         not staff_access.enforced())  # Strict policy rejects the whole edit.
         self.assertEqual(
             held_treasury_codenames(self.target), ("can_submit_treasury_request",),
         )
 
     def test_self_edit_vs_other_edit_produce_different_outcomes_for_same_superuser(self):
         perm = _treasury_permission("can_recover_treasury_execution")
-        self.client.force_login(self.su)
+        staff_session(self.client, self.su)
 
         # Self-edit: blocked regardless of privilege.
         payload = _base_change_payload(self.su, actor=self.su, user_permission_pks=[perm.pk])
@@ -597,10 +629,15 @@ class RegressionE2ETests(TestCase):
         _grant_user_admin_access(staff)
         target = make_user(username="o4b4_regress_nontreasury_target", is_staff=True)
         client = Client()
-        client.force_login(staff)
+        staff_session(client, staff)
         perm = _user_content_type_permission("view_user")
         payload = _base_change_payload(target, actor=staff, user_permission_pks=[perm.pk])
         resp = client.post(_user_change_url(target), data=payload)
+        if staff_access.enforced():
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("user_permissions", resp.context["adminform"].form.errors)
+            self.assertFalse(target.user_permissions.filter(pk=perm.pk).exists())
+            return
         self.assertEqual(resp.status_code, 302)
         target.refresh_from_db()
         self.assertTrue(target.user_permissions.filter(pk=perm.pk).exists())
@@ -619,7 +656,7 @@ class RegressionE2ETests(TestCase):
             username="o4b4_regress_isstaff_target", is_staff=True, is_superuser=False,
         )
         client = Client()
-        client.force_login(staff)
+        staff_session(client, staff)
         payload = _base_change_payload(target, actor=staff, is_staff=False)
         resp = client.post(_user_change_url(target), data=payload)
         self.assertEqual(resp.status_code, 302)
@@ -654,7 +691,7 @@ class RegressionE2ETests(TestCase):
         )
 
         client = Client()
-        client.force_login(submitter)
+        staff_session(client, submitter)
         resp = client.post(NEW_REQUEST_URL, data={
             "wallet": wallet.pk,
             "operation_type": TreasuryOperationRequest.OP_BONUS_CREDIT,
@@ -667,7 +704,7 @@ class RegressionE2ETests(TestCase):
         )
         self.assertEqual(tor.status, TreasuryOperationRequest.ST_PENDING)
 
-        client.force_login(reviewer)
+        staff_session(client, reviewer)
         resp = client.post(_approve_url(tor.pk), data={})
         self.assertRedirects(
             resp, reverse("admin:simulator_treasuryoperationrequest_change", args=[tor.pk]),
@@ -696,7 +733,7 @@ class FinancialInvariantsE2ETests(TestCase):
 
         client = Client()
         # Staff self-assign attempt.
-        client.force_login(self.staff)
+        staff_session(client, self.staff)
         perm = _treasury_permission("can_submit_treasury_request")
         client.post(
             _user_change_url(self.staff),
@@ -708,7 +745,7 @@ class FinancialInvariantsE2ETests(TestCase):
             data=_base_change_payload(self.target, actor=self.staff, user_permission_pks=[perm.pk]),
         )
         # Superuser self-grant attempt.
-        client.force_login(self.su)
+        staff_session(client, self.su)
         client.post(
             _user_change_url(self.su),
             data=_base_change_payload(self.su, actor=self.su, user_permission_pks=[perm.pk]),

@@ -27,6 +27,9 @@ the same save_related() method.
 """
 from io import StringIO
 
+from unittest.mock import patch as mock_history
+from simulator import staff_access
+from .staff_session import staff_session
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
@@ -134,30 +137,29 @@ class ConcentrationHelperTests(TestCase):
 
     def test_two_permissions_concentrated(self):
         user = make_user()
-        user.user_permissions.add(
-            _treasury_permission("can_submit_treasury_request"),
-            _treasury_permission("can_review_treasury_request"),
-        )
-        result = would_be_concentrated(user)
+        # Model an old assignment without creating prohibited roles in the database.
+        with mock_history("simulator.treasury_permissions.held_treasury_codenames",
+                          return_value=("can_submit_treasury_request", "can_review_treasury_request")):
+            result = would_be_concentrated(user)
         self.assertEqual(result.count, 2)
         self.assertTrue(result.is_concentrated)
 
     def test_four_permissions_concentrated(self):
         user = make_user()
-        for codename in CODENAMES:
-            user.user_permissions.add(_treasury_permission(codename))
-        result = would_be_concentrated(user)
+        # Model an old assignment without creating prohibited roles in the database.
+        with mock_history("simulator.treasury_permissions.held_treasury_codenames",
+                          return_value=tuple(CODENAMES)):
+            result = would_be_concentrated(user)
         self.assertEqual(result.count, 4)
         self.assertTrue(result.is_concentrated)
         self.assertEqual(set(result.codenames), set(CODENAMES))
 
     def test_resulting_combination_is_deterministic_order(self):
         user = make_user()
-        user.user_permissions.add(
-            _treasury_permission("can_recover_treasury_execution"),
-            _treasury_permission("can_submit_treasury_request"),
-        )
-        result = would_be_concentrated(user)
+        # Model an old assignment without creating prohibited roles in the database.
+        with mock_history("simulator.treasury_permissions.held_treasury_codenames",
+                          return_value=("can_recover_treasury_execution", "can_submit_treasury_request")):
+            result = would_be_concentrated(user)
         # Canonical order = TREASURY_PERMISSION_CODENAMES declaration order,
         # not insertion order.
         self.assertEqual(
@@ -176,14 +178,13 @@ class ConcentrationHelperTests(TestCase):
 
     def test_revoking_predicts_without_mutating(self):
         user = make_user()
-        user.user_permissions.add(
-            _treasury_permission("can_submit_treasury_request"),
-            _treasury_permission("can_review_treasury_request"),
-        )
-        result = would_be_concentrated(user, revoking="can_review_treasury_request")
+        # Model an old assignment without creating prohibited roles in the database.
+        with mock_history("simulator.treasury_permissions.held_treasury_codenames",
+                          return_value=("can_submit_treasury_request", "can_review_treasury_request")):
+            result = would_be_concentrated(user, revoking="can_review_treasury_request")
         self.assertFalse(result.is_concentrated)
         self.assertEqual(result.count, 1)
-        self.assertEqual(len(held_treasury_codenames(user)), 2)  # unchanged
+        self.assertEqual(held_treasury_codenames(user), ())  # No write
 
 
 # ─────────────────────────────────────────────
@@ -225,12 +226,26 @@ class CommandBlockingDisabledTests(TestCase):
     def test_second_permission_still_allowed(self):
         user = make_user(username="o4b3_c_second_allowed", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
+        if staff_access.enforced():
+            with self.assertRaises(CommandError):
+                call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), ("can_submit_treasury_request",))
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.role_concentration_blocked").count(), 1)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), 1)
+            return
         call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
         self.assertEqual(len(held_treasury_codenames(user)), 2)
 
     def test_concentration_is_still_audited_even_though_allowed(self):
         user = make_user(username="o4b3_c_audited", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
+        if staff_access.enforced():
+            with self.assertRaises(CommandError):
+                call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), ("can_submit_treasury_request",))
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.role_concentration_blocked").count(), 1)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), 1)
+            return
         call_command("assign_treasury_role", user.username, "reviewer", stdout=StringIO())
         row = AuditLog.objects.filter(
             event_type="treasury.permission_granted", detail__role="reviewer",
@@ -292,6 +307,14 @@ class CommandBlockingEnabledTests(TestCase):
     def test_force_allows_the_grant(self):
         user = make_user(username="o4b3_d_force_allows", is_staff=True)
         call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
+        if staff_access.enforced():
+            before = held_treasury_codenames(user)
+            grants = AuditLog.objects.filter(event_type="treasury.permission_granted").count()
+            with self.assertRaisesMessage(CommandError, "separación de funciones"):
+                call_command("assign_treasury_role", user.username, "reviewer", "--force", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), before)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), grants)
+            return
         call_command(
             "assign_treasury_role", user.username, "reviewer", "--force", stdout=StringIO(),
         )
@@ -300,6 +323,14 @@ class CommandBlockingEnabledTests(TestCase):
     def test_force_grant_is_audited_with_force_used_true(self):
         user = make_user(username="o4b3_d_force_audit", is_staff=True)
         call_command("assign_treasury_role", user.username, "executor", stdout=StringIO())
+        if staff_access.enforced():
+            before = held_treasury_codenames(user)
+            grants = AuditLog.objects.filter(event_type="treasury.permission_granted").count()
+            with self.assertRaisesMessage(CommandError, "separación de funciones"):
+                call_command("assign_treasury_role", user.username, "recoverer", "--force", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), before)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), grants)
+            return
         call_command(
             "assign_treasury_role", user.username, "recoverer", "--force", stdout=StringIO(),
         )
@@ -347,7 +378,7 @@ class CommandBlockingEnabledTests(TestCase):
 
     def test_revoke_still_permitted_when_blocking_enabled(self):
         user = make_user(username="o4b3_d_revoke_ok", is_staff=True)
-        call_command("assign_treasury_role", user.username, "submitter", "--force", stdout=StringIO())
+        call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
         out = StringIO()
         call_command(
             "assign_treasury_role", user.username, "submitter", "--remove", stdout=out,
@@ -357,8 +388,9 @@ class CommandBlockingEnabledTests(TestCase):
 
     def test_idempotent_grant_of_already_held_permission_never_blocked(self):
         user = make_user(username="o4b3_d_idempotent", is_staff=True)
-        call_command("assign_treasury_role", user.username, "submitter", "--force", stdout=StringIO())
-        call_command("assign_treasury_role", user.username, "reviewer", "--force", stdout=StringIO())
+        call_command("assign_treasury_role", user.username, "submitter", stdout=StringIO())
+        if not staff_access.enforced():
+            call_command("assign_treasury_role", user.username, "reviewer", "--force", stdout=StringIO())
         out = StringIO()
         call_command("assign_treasury_role", user.username, "submitter", stdout=out)  # already has it
         self.assertIn("already has", out.getvalue())
@@ -376,6 +408,14 @@ class CommandBlockingEnabledTests(TestCase):
         # like a normal grant, and force_used must be False since nothing
         # was actually overridden.
         user = make_user(username="o4b3_d_force_noop", is_staff=True)
+        if staff_access.enforced():
+            before = held_treasury_codenames(user)
+            grants = AuditLog.objects.filter(event_type="treasury.permission_granted").count()
+            with self.assertRaisesMessage(CommandError, "separación de funciones"):
+                call_command("assign_treasury_role", user.username, "submitter", "--force", stdout=StringIO())
+            self.assertEqual(held_treasury_codenames(user), before)
+            self.assertEqual(AuditLog.objects.filter(event_type="treasury.permission_granted").count(), grants)
+            return
         call_command(
             "assign_treasury_role", user.username, "submitter", "--force", stdout=StringIO(),
         )
@@ -396,7 +436,7 @@ class AdminBlockingDisabledPreservesO4b2Tests(TestCase):
         )
         self.target = make_user(username="o4b3_e_off_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     @override_settings(TREASURY_ROLE_CONCENTRATION_BLOCKING=False)
     def test_superuser_can_still_grant_multiple_roles(self):
@@ -406,6 +446,12 @@ class AdminBlockingDisabledPreservesO4b2Tests(TestCase):
             self.target, actor=self.actor, user_permission_pks=[perm1.pk, perm2.pk],
         )
         resp = self.client.post(_user_change_url(self.target), data=payload)
+        if staff_access.enforced():
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Solo se permite una función financiera")
+            self.assertEqual(held_treasury_codenames(self.target), ())
+            self.assertFalse(AuditLog.objects.filter(event_type="treasury.permission_granted").exists())
+            return
         self.assertEqual(resp.status_code, 302)
         self.target.refresh_from_db()
         self.assertEqual(len(held_treasury_codenames(self.target)), 2)
@@ -420,7 +466,7 @@ class AdminBlockingEnabledTests(TestCase):
         )
         self.target = make_user(username="o4b3_e_on_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_first_grant_still_allowed(self):
         perm = _treasury_permission("can_submit_treasury_request")
@@ -507,7 +553,7 @@ class AdminBlockingEnabledTests(TestCase):
         staff = make_user(username="o4b3_e_staff_still_blocked", is_staff=True)
         _grant_user_admin_access(staff)
         client = Client()
-        client.force_login(staff)
+        staff_session(client, staff)
         perm = _treasury_permission("can_submit_treasury_request")
         payload = _base_change_payload(self.target, actor=staff, user_permission_pks=[perm.pk])
         resp = client.post(_user_change_url(self.target), data=payload)
@@ -520,7 +566,7 @@ class AdminBlockingEnabledTests(TestCase):
         perm = _treasury_permission("can_submit_treasury_request")
         payload = _base_change_payload(self.actor, actor=self.actor, user_permission_pks=[perm.pk])
         resp = self.client.post(_user_change_url(self.actor), data=payload)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 302 if staff_access.enforced() else 200)
         self.actor.refresh_from_db()
         self.assertEqual(held_treasury_codenames(self.actor), ())
 
@@ -528,7 +574,7 @@ class AdminBlockingEnabledTests(TestCase):
         staff = make_user(username="o4b3_e_su_hardening", is_staff=True)
         _grant_user_admin_access(staff)
         client = Client()
-        client.force_login(staff)
+        staff_session(client, staff)
         payload = _base_change_payload(self.target, actor=staff, is_superuser=True)
         resp = client.post(_user_change_url(self.target), data=payload, follow=True)
         self.assertEqual(resp.status_code, 200)
@@ -550,7 +596,7 @@ class InvariantsTests(TestCase):
         )
         self.target = make_user(username="o4b3_inv_target", is_staff=True)
         self.client = Client()
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
 
     def test_no_wallet_ledger_or_treasury_request_mutation_on_block(self):
         perm1 = _treasury_permission("can_submit_treasury_request")

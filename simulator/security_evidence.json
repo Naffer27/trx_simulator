@@ -1,0 +1,201 @@
+{
+  "date": "30/12/2026 · 19:58 UTC",
+  "base": "c8d5ea3",
+  "tests": 605,
+  "groups": 30,
+  "rows": [
+    [
+      "MB45-001",
+      "Administración de usuarios",
+      "Permisos administrativos ordinarios",
+      "Producto y seguridad"
+    ],
+    [
+      "MB45-002",
+      "Administración de usuarios",
+      "Asignación de firmas a uno mismo",
+      "Producto y seguridad"
+    ],
+    [
+      "MB45-003",
+      "Administración de usuarios",
+      "Retirada de la propia firma",
+      "Producto y seguridad"
+    ],
+    [
+      "MB45-004",
+      "Administración de usuarios",
+      "Recuento de funciones tras un cambio",
+      "Producto y seguridad"
+    ],
+    [
+      "MB45-005",
+      "Administración de usuarios",
+      "Asignación propia desde superusuario",
+      "Producto y seguridad"
+    ],
+    [
+      "MB45-006",
+      "Administración de usuarios",
+      "Conservación del permiso propio",
+      "Producto y seguridad"
+    ],
+    [
+      "MB45-007",
+      "Separación de funciones",
+      "Más de una firma en la misma solicitud",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-008",
+      "Separación de funciones",
+      "Registro de una combinación rechazada",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-009",
+      "Separación de funciones",
+      "Rechazo de una segunda función",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-010",
+      "Separación de funciones",
+      "Edición del rol propio",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-011",
+      "Separación de funciones",
+      "Registro de la decisión por política",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-012",
+      "Separación de funciones",
+      "Segunda función y política activa",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-013",
+      "Separación de funciones",
+      "Solicitud de excepción manual",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-014",
+      "Separación de funciones",
+      "Registro de la excepción solicitada",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-015",
+      "Separación de funciones",
+      "Solicitud sin conflicto",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-016",
+      "Separación de funciones",
+      "Asignación repetida del mismo permiso",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-017",
+      "Separación de funciones",
+      "Retirada de una función",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-018",
+      "Separación de funciones",
+      "Recuento de cuatro funciones",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-019",
+      "Separación de funciones",
+      "Orden de las funciones resultantes",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-020",
+      "Separación de funciones",
+      "Simulación de retirada sin guardar",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-021",
+      "Separación de funciones",
+      "Recuento de dos funciones",
+      "Tesorería y seguridad"
+    ],
+    [
+      "MB45-022",
+      "Flujo de permisos de Tesorería",
+      "Permisos ordinarios y financieros juntos",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-023",
+      "Flujo de permisos de Tesorería",
+      "Permiso propio fuera de las opciones",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-024",
+      "Flujo de permisos de Tesorería",
+      "Coherencia de ambos registros de rechazo",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-025",
+      "Flujo de permisos de Tesorería",
+      "Trazabilidad de la excepción",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-026",
+      "Flujo de permisos de Tesorería",
+      "Segunda función desde Admin",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-027",
+      "Flujo de permisos de Tesorería",
+      "Segunda función desde consola",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-028",
+      "Flujo de permisos de Tesorería",
+      "Secuencia de cambios en Admin",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-029",
+      "Flujo de permisos de Tesorería",
+      "Secuencia de cambios en consola",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-030",
+      "Flujo de permisos de Tesorería",
+      "Gestión de permisos ordinarios",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-031",
+      "Flujo de permisos de Tesorería",
+      "Control de todas las firmas propias",
+      "Tesorería y tecnología"
+    ],
+    [
+      "MB45-032",
+      "Flujo de permisos de Tesorería",
+      "Autorización del propio superusuario",
+      "Tesorería y tecnología"
+    ]
+  ],
+  "inventory": "39363c87cd86c2c0e161bf1d38095ccee4fffc84b47bf47a32540fef90f9758e"
+}

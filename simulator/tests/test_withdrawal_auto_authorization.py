@@ -48,6 +48,19 @@ from simulator.wallet_ledger import debit_wallet
 
 # ── End-to-end boundary tests ──────────────────────────────────────────────
 
+def _luma_trial(case):
+    """Only the disposable customer is eligible. The provider never leaves this test."""
+    import os
+    from types import SimpleNamespace
+    from django.test import override_settings
+    case.enterContext(patch.dict(os.environ, {"LUMA_PILOT_USER_IDS":str(case.user.pk), "LUMA_PILOT_MAX_USDT":"1500.00"}))
+    case.enterContext(override_settings(NEW_WITHDRAWAL_PROVIDER="luma_manual", LUMA_USD_PER_USDT="1", LUMA_API_KEY="synthetic", LUMA_API_BASE="https://test.invalid"))
+    def reservation(url, *, json, **kwargs):
+        assert url == "https://test.invalid/api/v1/withdrawals/"
+        return SimpleNamespace(status_code=201, json=lambda: dict(json, merchant_retained="0.50",luma_fee="0.50",status="CREATED"))
+    case.enterContext(patch("simulator.luma_withdrawals.requests.post",side_effect=reservation))
+
+
 class AutoAuthorizedBoundaryTests(TestCase):
     def setUp(self):
         self.user   = make_user(email="autoauth@test.com")
@@ -55,6 +68,7 @@ class AutoAuthorizedBoundaryTests(TestCase):
         make_totp_device(self.user)
         make_kyc_approved(self.user)
         self.vw = make_verified_withdrawal_wallet(self.user)
+        _luma_trial(self)
         self.client.force_login(self.user)
 
     def _withdraw(self, amount):
@@ -124,6 +138,7 @@ class AutoAuthorizationAuditTests(TestCase):
         make_totp_device(self.user)
         make_kyc_approved(self.user)
         self.vw = make_verified_withdrawal_wallet(self.user)
+        _luma_trial(self)
         self.client.force_login(self.user)
 
     def test_auto_authorized_event_logged_once_with_method(self):

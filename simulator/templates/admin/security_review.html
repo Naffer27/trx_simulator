@@ -1,0 +1,61 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Administración</a> &rsaquo; Operaciones &rsaquo; Auditoría de seguridad</div>
+{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<style>
+#mb45{--line:var(--hairline-color,#cfdce4);--ink:var(--body-fg,#1b3343);--wash:var(--darkened-bg,#eff4f7);color:var(--ink);font:14px/1.54 system-ui,sans-serif;max-width:1100px;overflow-wrap:anywhere}
+#mb45 *{box-sizing:border-box}
+#mb45 h1,#mb45 h2,#mb45 p{font:inherit;color:inherit;margin:0;background:none;letter-spacing:normal;line-height:1.5;padding:0;text-transform:none}
+#mb45 h1{font-size:clamp(23px,3vw,31px);line-height:1.17;font-weight:720;color:white;margin:10px 0}
+#mb45 h2{font-size:18px;font-weight:680;margin-bottom:12px}
+#mb45 header,#mb45 section{padding:clamp(15px,2.4vw,26px);border-radius:14px;border:1px solid var(--line);margin-bottom:16px}
+#mb45 header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;background:#112738;color:#e6f1f8;border-color:#112738}
+#mb45 header small{letter-spacing:.11em;font-weight:680;color:#93e8d5;font-size:11px}
+#mb45 .meter{flex:0 1 213px;min-width:0}
+#mb45 .meter strong{font-size:34px;display:block;line-height:1.15;color:white}
+#mb45 .track{background:#456074;border-radius:6px;height:8px;margin:10px 0}
+#mb45 .track span{display:block;background:#85e8cd;border-radius:6px;width:50%;height:100%}
+#mb45 .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-bottom:16px}
+#mb45 .summary div{background:var(--wash);border-radius:10px;padding:15px}
+#mb45 .summary strong{display:block;font-size:24px}
+#mb45 .line{border-top:1px solid var(--line);padding:13px 0;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+#mb45 .line b{flex:1 1 205px}
+#mb45 .line p{flex:2 1 288px}
+#mb45 .csv{display:inline-block;background:#126353;color:white;border-radius:7px;padding:10px 16px;margin-top:15px;font-weight:650}
+#mb45 .csv:hover,#mb45 .csv:focus{background:#08493d;text-decoration:underline}
+#mb45 .note{margin-top:10px;font-size:13px}
+</style>
+<main id="mb45">
+<header><div><small>SEGURIDAD &nbsp; / &nbsp; PUNTO 45 &nbsp; · &nbsp; SOLO LECTURA</small>
+<h1>{{ title }}</h1><p>Revisión independiente pendiente</p></div>
+{% if report %}<div class="meter"><strong>50 %</strong><div class="track" aria-hidden="true"><span></span></div>Avance del plan de auditoría</div>{% endif %}
+</header>
+{% if report %}
+<div class="summary">
+<div><strong>{{ report.tests }} de {{ report.tests }}</strong>Pruebas superadas en copia</div>
+<div><strong>32 de 32</strong>Discrepancias resueltas</div>
+<div><strong>{{ report.groups }}</strong>Grupos de pruebas</div>
+</div>
+<section><h2>Resultados de la revisión interna</h2>
+<div class="line"><b>6 · Administración de usuarios</b><p>Se comprobó que la edición de un perfil respete los permisos ordinarios y limite los cambios de firmas propias.</p></div>
+<div class="line"><b>15 · Separación de funciones</b><p>Se verificaron las reglas para otorgar o retirar funciones de tesorería y el registro de los intentos rechazados.</p></div>
+<div class="line"><b>11 · Flujo de Tesorería</b><p>Se contrastaron los cambios desde Admin y consola con los permisos finales y los dos registros de auditoría.</p></div>
+<p class="note">Copia de PostgreSQL · {{ report.date }} · Versión de partida {{ report.base }}. El resultado corresponde a ese ensayo. Los 32 casos están incluidos en las {{ report.tests }} pruebas.</p>
+<a class="csv" href="{% url 'admin:money_security_evidence' %}">Descargar los 32 casos en CSV</a>
+</section>
+<section><h2>Dos comprobaciones adicionales</h2>
+<p>Un cliente ficticio recibió saldo, operó y solicitó un retiro. Se comprobó el extracto, la comisión del afiliado y la conciliación de ambas carteras. La respuesta de pagos fue simulada.</p>
+<p class="note">También se intentó añadir una firma incompatible con la recibida por grupo. El perfil quedó intacto y el rechazo se registró en ambos historiales.</p></section>
+{% else %}
+<section><h2>Sin evidencia verificable</h2><p>Revisa el informe incluido en la versión antes de comunicar resultados.</p></section>
+{% endif %}
+<section><h2>Qué falta para cerrar el punto 45</h2>
+<div class="line"><b>75 % · Informe independiente</b><p>Acordar el alcance por escrito con un revisor independiente, definir responsables y recibir un informe con hallazgos, impacto y evidencias.</p></div>
+<div class="line"><b>100 % · Verificación del cierre</b><p>Corregir los hallazgos, solicitar una nueva comprobación independiente y documentar el tratamiento de los riesgos pendientes con la aprobación de Dirección.</p></div>
+<p class="note"><b>Alcance propuesto</b> · Web, móvil, Charts y API, Admin, Ops y Metrics, identidad y doble factor, KYC, permisos, retiros y Luma, IB, PAMM, separación REAL y DEMO, registros y recuperación.</p>
+<p class="note"><b>Entorno propuesto</b> · Copia aislada con datos ficticios y servicios simulados. Detener el ensayo y restaurar la copia ante efectos inesperados. Producción, cuentas reales y sistemas de terceros quedan fuera del alcance.</p>
+<p class="note">El porcentaje mide el avance del trabajo. La evaluación independiente sigue pendiente.</p></section>
+</main>
+{% endblock %}

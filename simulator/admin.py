@@ -6486,6 +6486,33 @@ class TreasuryHardenedUserAdmin(_DjangoUserAdmin):
                 # every field Django put in this form.
                 for field in form.base_fields.values():
                     field.disabled = True
+        if (_staff.enforced() and obj is not None and obj.pk != request.user.pk
+                and request.user.is_superuser and "user_permissions" in form.base_fields):
+            # Report the conflict before saving fields or changing any relation.
+            # Keep the m2m guard as the last check for concurrent edits.
+            class SegregatedUserForm(form):
+                def clean(self):
+                    data = super().clean()
+                    selected = data.get("user_permissions")
+                    if selected is None:
+                        return data
+                    sensitive = _staff.sensitive_permissions()
+                    chosen = set(selected.filter(pk__in=sensitive).values_list("codename", flat=True))
+                    groups = data.get("groups")
+                    if groups is not None:
+                        chosen.update(sensitive.filter(group__in=groups).values_list("codename", flat=True))
+                    current = _staff.financial_roles(obj.pk)
+                    additions = chosen - current
+                    if additions and len(current | chosen) > 1:
+                        for code in sorted(additions):
+                            _record_concentration_blocked(
+                                actor_id=request.user.pk, target=obj, codename=code,
+                                current_codenames=tuple(sorted(current)), via="django_admin",
+                            )
+                        self.add_error(None, "No se guardaron cambios. Solo se permite una función financiera por persona, incluidos los grupos. Revise primero la función anterior.")
+                    return data
+
+            return SegregatedUserForm
         return form
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
@@ -6677,9 +6704,11 @@ class MoneyBrokerAdminSite(admin.AdminSite):
         from .ops_history import admin_history
         from .ddos import center as ddos_center
         from .recovery_center import center as recovery_center
-        from . import load_center
+        from . import load_center, security_review
         from .disaster import save as save_disaster_targets
         return [
+            path("auditoria-seguridad/", self.admin_view(security_review.center), name="money_security_review"),
+            path("auditoria-seguridad/evidencia.csv", self.admin_view(security_review.export), name="money_security_evidence"),
             path("carga/", self.admin_view(load_center.center), name="money_capacity_center"),
             path("carga/objetivos/", self.admin_view(load_center.save), name="money_capacity_targets"),
             path("carga/mediciones.csv", self.admin_view(load_center.export), name="money_capacity_csv"),
@@ -6831,6 +6860,12 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                     section_models.insert(0, {
                         "name": "Centro de Carga y Escalabilidad", "object_name": "MoneyCapacityCenter",
                         "admin_url": reverse("admin:money_capacity_center"), "add_url": None, "view_only": True,
+                    })
+                from . import security_review
+                if security_review.can_view(request.user):
+                    section_models.insert(0, {
+                        "name": security_review.TITLE, "object_name": "MoneySecurityReview",
+                        "admin_url": reverse("admin:money_security_review"), "add_url": None, "view_only": True,
                     })
             if section_label == "compliance" and request.user.has_perm("simulator.view_privacy_center"):
                 section_models.insert(0, {
