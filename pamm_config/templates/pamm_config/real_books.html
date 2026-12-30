@@ -38,6 +38,9 @@
     <h2>{% if current == "A" %}Solo Libro A{% else %}Aperturas en pausa{% endif %}</h2>
     <p>LP sin conectar. Esta política se aplica a nuevas aperturas de todos los fondos PAMM REAL. Guardarla no envía órdenes ni activa la ejecución.</p>
   </div>
+  <section><h2>Control por fondo</h2>
+    <a href="{% url 'admin:pamm_real_control' %}">Abrir Centro de Conciliación PAMM REAL →</a>
+  </section>
   <div class="modes">
     <article class="single"><small>{% if current == "A" %}Única ruta permitida{% else %}En pausa{% endif %}</small><h3>Libro A</h3><p>Requiere una conexión verificada con el proveedor de liquidez.</p></article>
     <article><small>Desactivado</small><h3>Libro B</h3><p>La mesa interna queda excluida, incluso si falla la conexión externa.</p></article>

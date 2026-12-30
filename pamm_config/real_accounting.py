@@ -60,15 +60,29 @@ def _amount(cents):
 def read_snapshot(*, at=None):
     """One consistent SELECT from the isolated internal journal, never practice data."""
     rows = []
-    records = RealPammClose.objects.order_by("-approved_at", "-pk")
+    from django.db.models import OuterRef, Subquery
+    from .models import CloseProof
+    from .settlement import AMOUNTS, gaps
+    proof = CloseProof.objects.filter(close_id=OuterRef("pk")).order_by("-version")
+    records = RealPammClose.objects.annotate(
+        latest=Subquery(proof.values("projection")[:1])).order_by("-approved_at", "-pk")
+    schedules, periods = {}, {}
     cutoff = (at or timezone.now()).astimezone(tz.utc)
     for row in records.iterator(chunk_size=500):
+        if row.latest is not None:
+            # Amendments restate the original period without double-counting revenue.
+            for key in AMOUNTS:
+                setattr(row, key, row.latest[key])
+            schedules.setdefault(row.fund_id, row.latest["calendar"])
         validate(row, at=cutoff)
+        periods.setdefault(row.fund_id, []).append(row.period)
         rows.append(dict(scope=row.scope, currency=row.currency, book=row.book, status=row.status,
                          reconciled=row.reconciled, close_id=row.close_id, fund_id=row.fund_id,
                          period=row.period, approved_at=row.approved_at.isoformat(),
                          broker_fee=_amount(row.broker_cents), manager_fee=_amount(row.manager_cents),
                          investor_net=_amount(row.net_cents), total_fee=_amount(row.fee_cents),
                          gross_result=_amount(row.gross_cents)))
-    return dict(scope="REAL", currency="USD", complete=True, as_of=cutoff.isoformat(),
+    missing = {fund: intervals for fund, seq in periods.items()
+               if (intervals := gaps(seq, schedules.get(fund), cutoff))}
+    return dict(scope="REAL", currency="USD", complete=not missing, missing=missing, as_of=cutoff.isoformat(),
                 count=len(rows), closures=rows)

@@ -6833,6 +6833,10 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                              "app_url": "", "has_module_perms": True, "models": []}
                     other_apps.insert(0, group)
                 group["models"].insert(0, {
+                    "name": "Conciliación PAMM REAL", "object_name": "PammRealControl",
+                    "admin_url": reverse("admin:pamm_real_control"), "add_url": None, "view_only": False,
+                })
+                group["models"].insert(0, {
                     "name": "Ejecución PAMM REAL", "object_name": "PammRealBooks",
                     "admin_url": reverse("admin:pamm_real_books"), "add_url": None, "view_only": False,
                 })

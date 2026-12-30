@@ -1,3 +1,5 @@
+from simulator.tests.staff_session import staff_session
+from django.contrib.auth.models import Permission
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -22,12 +24,13 @@ class ContractPortalTests(TestCase):
 
     @patch("simulator.pamm_staff_portal.trial")
     def test_owner_menu_ops_read_only_and_customer_denied(self, trial):
-        self.client.force_login(self.owner)
+        staff_session(self.client, self.owner)
         self.assertContains(self.client.get(reverse("admin:index")), self.editor)
         trial.return_value = ({"selection": {"trader": "2", "cuenta": "1"}}, 200)
         self.assertRedirects(self.client.get(self.editor), self.editor + "?trader=2&cuenta=1",
                              fetch_redirect_response=False)
-        self.client.force_login(self.reader)
+        self.reader.user_permissions.add(Permission.objects.get(codename="can_view_ops", content_type__app_label="simulator"))
+        staff_session(self.client, self.reader)
         trial.reset_mock()
         self.assertEqual(self.client.post(self.editor, {"action": "contrato"}).status_code, 403)
         self.assertEqual(self.client.post(self.reports, {}).status_code, 405)

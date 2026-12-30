@@ -1,3 +1,4 @@
+from simulator.tests.staff_session import staff_session
 from fractions import Fraction
 
 from django.contrib.auth import get_user_model
@@ -73,7 +74,7 @@ class DemoPageTests(TestCase):
     def test_flag_and_environment_hide_all_routes_even_from_owner(self):
         for user in (None, self.owner):
             if user:
-                self.client.force_login(user)
+                staff_session(self.client, user)
             for environment, enabled in (("development", False), ("staging", True), ("production", True)):
                 with self.settings(APP_ENV=environment, PAMM_ENABLED=enabled):
                     for name in ROUTES:
@@ -92,11 +93,11 @@ class DemoPageTests(TestCase):
         self.client.force_login(self.master)
         self.assertContains(self.client.get(self.url("pamm_master")), "$300,00")
         self.assertEqual(self.client.get(self.url("pamm_ops")).status_code, 302)
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
         self.assertEqual(self.client.get(self.url("pamm_ops")).status_code, 403)
 
     def test_four_screens_read_only_and_no_financial_tables(self):
-        self.client.force_login(self.owner)
+        staff_session(self.client, self.owner)
         with CaptureQueriesContext(connection) as captured:
             for name in ROUTES:
                 page = self.client.get(self.url(name))
@@ -126,14 +127,14 @@ class DemoPageTests(TestCase):
                              fetch_redirect_response=False)
 
     def test_ops_distinguishes_live_routing_requirement_from_demo(self):
-        self.client.force_login(self.owner)
+        staff_session(self.client, self.owner)
         response = self.client.get(self.url("pamm_ops"))
         self.assertContains(response, "<dt>Ejecución de órdenes en esta demo</dt><dd>Desactivada</dd>", html=True)
         self.assertContains(response, "<dt>Ruta exigida para PAMM real</dt><dd>A-Book con proveedor externo</dd>", html=True)
         self.assertContains(response, "<dt>Conexión a liquidez real</dt><dd>Pendiente de integración</dd>", html=True)
 
     def test_ops_statement_and_replay(self):
-        self.client.force_login(self.owner)
+        staff_session(self.client, self.owner)
         url = self.url("pamm_ops")
         for run in range(2):
             page = self.client.get(url, {"vista": "cierre"})

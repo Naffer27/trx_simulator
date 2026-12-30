@@ -149,6 +149,8 @@ form{display:grid;grid-template-columns:1fr 1fr}input{display:block;margin:4px 0
 <div class="row"><span>Gestores</span><b>{{ pamm.manager }}</b></div>
 <div class="row"><span>Inversores · neto</span><b>{{ pamm.investors }}</b></div>
 <div class="row"><span>Resultado bruto</span><b>{{ pamm.gross }}</b></div>
+{% elif pamm.state == "gap" %}
+<p role="status"><strong>Faltan cierres PAMM REAL.</strong> El resultado excluye el reparto hasta conciliar los períodos pendientes.</p>
 {% elif pamm.state == "empty" %}
 <p>Contabilidad conectada. Sin cierres aprobados y conciliados en este período.</p>
 {% else %}<p role="status">Reparto sin verificar. Importes excluidos.</p>{% endif %}

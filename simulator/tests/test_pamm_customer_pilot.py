@@ -10,6 +10,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from simulator import pamm_customer_pilot as pilot
+from .test_pamm_preview import _packaged_examples
 
 
 class Inputs(HTMLParser):
@@ -44,13 +45,21 @@ class CustomerPilotTests(TestCase):
         self.assertEqual(self.client.get(self.url).status_code,302)
         self.client.force_login(self.other)
         entrance = reverse("simulator:pamm_adelanto")
-        self.assertContains(self.client.get(entrance), "Explorar estrategias PAMM")
+        if _packaged_examples():
+            self.assertRedirects(self.client.get(entrance), reverse("simulator:pamm_fondos_catalogo") +
+                                 "#fondos-disponibles", fetch_redirect_response=False)
+        else:
+            self.assertContains(self.client.get(entrance), "Explorar estrategias PAMM")
         with patch.object(pilot.TrialPortal, "login", side_effect=AssertionError("no access")):
             for method in (self.client.get,self.client.post):
                 self.assertEqual(method(self.url, {"user":self.owner.pk}).status_code,403)
             self.assertEqual(self.client.get(self.preview).status_code,200)
         self.client.force_login(self.owner)
-        self.assertRedirects(self.client.get(entrance), self.url, fetch_redirect_response=False)
+        if _packaged_examples():
+            self.assertRedirects(self.client.get(entrance), reverse("simulator:pamm_fondos_catalogo") +
+                                 "#fondos-disponibles", fetch_redirect_response=False)
+        else:
+            self.assertRedirects(self.client.get(entrance), self.url, fetch_redirect_response=False)
         self.assertContains(self.client.get(entrance, {"vista": "estrategias"}), "Explorar estrategias PAMM")
         self.assertRedirects(self.client.get(self.preview),self.url,fetch_redirect_response=False)
         from django.test import Client

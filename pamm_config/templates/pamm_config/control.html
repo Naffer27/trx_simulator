@@ -1,0 +1,116 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#recon {max-width:1180px;font-size:15px;line-height:1.5;overflow-wrap:anywhere;--gold:#ffd455;--edge:var(--hairline-color);--gap:16px}
+#recon * {box-sizing:border-box;min-width:0}
+#recon p,#recon h2,#recon h3 {margin:0;color:inherit}
+#recon h2 {font-size:19px;font-weight:600;padding:0;background:none}
+#recon section,#recon .hero {padding:clamp(14px,2.2vw,24px);border:1px solid var(--edge);border-radius:12px}
+#recon .hero {background:#101e2e;color:#fff}
+#recon .tag {font-size:12px;letter-spacing:1.1px;color:var(--gold);font-weight:bold}
+#recon .hero h2 {font-size:clamp(21px,3vw,27px);margin:8px 0}
+#recon .hero a {color:var(--gold);text-decoration:underline}
+#recon .layout,#recon .counts,#recon .pair {display:grid;gap:var(--gap);grid-template-columns:repeat(2,minmax(0,1fr))}
+#recon .counts {grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0 0}
+#recon .counts div {border-top:1px solid #4a5a6b;padding-top:12px;color:#c6d4e4;font-size:13px}
+#recon .counts b {display:block;font-size:21px;color:white}
+#recon .layout,#recon section,#recon .item {margin-top:var(--gap)}
+#recon .layout section {margin:0}
+#recon .item {border-top:1px solid var(--edge);padding-top:12px}
+#recon .hint,#recon time {color:var(--body-quiet-color);font-size:13px}
+#recon .hint {margin-top:5px}
+#recon .alert {border-left:4px solid #d4991d;padding-left:12px}
+#recon form {margin:12px 0 0}
+#recon label {display:block;font-weight:600;font-size:13px;margin-top:10px}
+#recon input,#recon textarea,#recon select {display:block;width:100%;max-width:100%;height:auto;padding:10px;margin:4px 0 0;font-size:15px}
+#recon input[type=hidden] {display:none}
+#recon button {border:0;border-radius:7px;background:var(--gold);color:#152335;cursor:pointer;padding:11px 16px;margin:12px 0 0;font-weight:bold}
+#recon summary {cursor:pointer;font-weight:600}
+#recon .split {display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+#recon :focus-visible {outline:3px solid #459dd1;outline-offset:3px}
+@media(max-width:760px){#recon .layout,#recon .pair,#recon .counts {grid-template-columns:1fr;gap:10px}
+#recon .counts div {display:flex;align-items:center;justify-content:space-between}
+#recon button{width:100%}#recon {--gap:12px}}
+</style>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Conciliación</div>{% endblock %}
+{% block content %}
+{% url 'admin:pamm_real_control' as control %}
+<div id="recon">
+<div class="hero">
+ <div class="tag">PAMM REAL &nbsp; / &nbsp; SOLO LIBRO A &nbsp; / &nbsp; USD</div>
+ <h2>LP desconectada</h2>
+ <p>Las fichas y los ensayos no envían órdenes ni mueven dinero. Libro B e híbrido desactivados.</p>
+ <p><a href="{% url 'admin:pamm_real_books' %}">{% if mode == "PAUSE" %}Aperturas en pausa{% else %}Política de aperturas{% endif %} · Ver firmas →</a></p>
+ <div class="counts">
+ <div>Cierres reales registrados<b>{{ count }}</b></div>
+ <div>Fondos con períodos pendientes<b>{{ missing }}</b></div>
+ <div>Incidencias de ensayo<b>{{ incidents }}</b></div>
+ </div>
+</div>
+{% if error %}<section class="alert" role="alert">{{ error }}</section>{% endif %}
+<section>
+<h2>Últimos cierres reales</h2>
+{% for row in actual %}
+<div class="item"><strong>{{ row.fund }}</strong> · Último período recibido {{ row.last }}
+{% if row.missing %}<p class="alert">Pendientes {% for a,b in row.missing %}{{ a }}{% if b != a %} a {{ b }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}. Reparto excluido de Socios y Finanzas.</p>{% endif %}</div>
+{% empty %}<p class="hint">Sin cierres reales recibidos. Los resultados de ensayo se guardan por separado.</p>{% endfor %}
+{% if proofs %}<details class="item"><summary>Últimos 20 comprobantes y rectificaciones</summary>
+{% for proof in proofs %}<div class="item"><strong>{{ proof.close.fund_id }} · Período {{ proof.close.period }} · v{{ proof.version }}</strong>
+<p>Comprobante {{ proof.receipt }}</p><p class="hint">{{ proof.created_at|date:"d/m/Y H:i" }} · {{ proof.digest }}</p></div>{% endfor %}
+</details>{% endif %}
+</section>
+<div {% if owner %}class="layout"{% endif %}>
+{% if owner %}<section id="ficha">
+<div class="split"><h2>{% if edit %}Revisar {{ edit.fund }}{% else %}Preparar un fondo{% endif %}</h2>{% if edit %}<a href="{{ control }}">Ficha nueva</a>{% endif %}</div>
+<p class="hint">Solo alias internos. Evita credenciales, datos personales y números de cuentas reales.</p>
+<form action="{{ control }}" method="post">{% csrf_token %}<input type="hidden" name="action" value="draft">{{ form.previous }}
+<div class="pair">{% for field in form.visible_fields %}{% if field.name != "instruments" %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+{{ form.instruments.label_tag }}
+<p class="hint">Un símbolo por línea. Indica contrato, mínimo, máximo y paso, separados por espacios. Usa punto decimal.</p>
+{{ form.instruments }}{{ form.instruments.errors }}
+<button type="submit">Guardar borrador</button>
+</form>
+</section>{% endif %}
+<section>
+<h2>Laboratorio de conciliación</h2>
+<p class="hint">Usa una contraparte ficticia y firmas de prueba. Para ensayar un cierre selecciona un corte ya vencido.</p>
+{% if plans %}
+<form method="post" action="{{ control }}">{% csrf_token %}<input type="hidden" name="action" value="sample">
+<label for="plan">Fondo y versión</label><select id="plan" name="plan">{% for p in plans %}<option value="{{ p.pk }}">{{ p.fund }} · v{{ p.revision }}</option>{% endfor %}</select>
+<label for="scenario">Escenario</label><select name="scenario" id="scenario">{% for key,label in scenarios %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+<button type="submit">Ejecutar ensayo local</button>
+</form>
+{% else %}<div class="item">El propietario debe guardar la primera ficha para habilitar los ensayos.</div>{% endif %}
+{% for p in plans %}<div class="item">
+<div class="split"><strong>{{ p.fund }} · v{{ p.revision }}</strong>{% if owner %}<a href="{{ control }}?edit={{ p.pk }}#ficha">Revisar ficha</a>{% endif %}</div>
+<p>{{ p.master }} · {% for symbol in p.instruments %}{{ symbol }} {% endfor %}</p>
+<p class="hint">Calendario de ensayo · {% if p.due %}Hasta el período {{ p.due }}{% else %}Primer corte pendiente{% endif %}</p>
+</div>{% endfor %}
+</section>
+</div>
+<section><h2>Seguimiento de incidencias</h2>
+{% for event in cases %}
+<div class="item alert"><strong>#{{ event.pk }} · {{ event.plan.fund }} · {{ event.detail.scenario }}</strong>
+<p>{{ event.detail.result }}</p>
+<form method="post" action="{{ control }}">{% csrf_token %}<input type="hidden" name="event" value="{{ event.pk }}">
+{% if event.action == "incident" %}<button name="action" value="take">Asumir revisión</button>
+{% else %}<p>Responsable · {% if event.detail.owner == "owner" %}Propietario{% else %}Operaciones{% endif %} #{{ event.actor }}</p>
+{% if event.actor == user.pk %}<label for="note{{ event.pk }}">Cómo se resolvió el ensayo</label>
+<input id="note{{ event.pk }}" name="reason" minlength="8" maxlength="240" required>
+<button name="action" value="resolve">Validar recuperación y cerrar</button>{% endif %}{% endif %}
+</form></div>
+{% empty %}<p class="hint">Sin incidencias de ensayo abiertas.</p>{% endfor %}
+</section>
+<section><h2>Historial interno</h2><p class="hint">Últimos 30 eventos. Los valores de los ensayos se expresan en centavos de USD ficticios.</p>
+{% for event in histories %}
+<div class="item"><div class="split"><strong>{{ event.plan.fund }} · v{{ event.plan.revision }} · {{ event.detail.scenario|default:"Configuración" }}</strong>
+<time>{{ event.created_at|date:"d/m/Y H:i" }} · Usuario #{{ event.actor }}</time></div>
+<p>{% if event.action == "owned" %}En revisión · {% elif event.action == "resolved" %}Resuelto · {% endif %}{{ event.detail.result }}</p>
+{% if event.detail.receipt %}<p>Bróker {{ event.detail.broker }} · Gestor {{ event.detail.manager }} · Inversores {{ event.detail.net }}</p>
+<details><summary>Comprobantes de ensayo</summary>Original · {{ event.detail.original }}<br>Última versión · {{ event.detail.receipt }}</details>{% endif %}
+{% if event.detail.reason %}<p>Recuperación en v{{ event.detail.recovered_revision }} · {{ event.detail.reason }}</p>{% endif %}</div>
+{% empty %}<p class="hint">Sin actividad de ensayo.</p>{% endfor %}
+</section>
+</div>
+{% endblock %}

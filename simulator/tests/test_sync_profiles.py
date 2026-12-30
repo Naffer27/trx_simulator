@@ -43,6 +43,21 @@ class MoneyAccessTests(TestCase):
         self.assertRedirects(response, self.center, fetch_redirect_response=False)
         self.assertEqual(self.client.get(self.center, secure=True).status_code, 200)
 
+    def test_pamm_reconciliation_destination_across_totp(self):
+        self.center = reverse("admin:pamm_real_control")
+        password = secrets.token_urlsafe(24)
+        self.owner.set_password(password)
+        self.owner.save(update_fields=["password"])
+        login = reverse("simulator:login")
+        page = self.client.get(login, {"next": self.center}, secure=True)
+        self.assertContains(page, f'name="next" value="{self.center}"')
+        prompt = self.client.post(login, {"username": self.owner.username,
+                                         "password": password, "next": self.center}, secure=True)
+        self.assertRedirects(prompt, "/login/2fa/", fetch_redirect_response=False)
+        response = self.client.post(prompt.url, {"code": pyotp.TOTP(self.raw).now()}, secure=True)
+        self.assertRedirects(response, self.center, fetch_redirect_response=False)
+        self.assertEqual(self.client.get(self.center, secure=True).status_code, 200)
+
     def test_staff_challenge_requires_code_and_returns_to_initial_panel(self):
         self.client.force_login(self.owner)
         challenge = self.client.get(self.center, secure=True)

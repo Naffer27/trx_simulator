@@ -126,6 +126,12 @@ def _real_totals(snapshot, now):
         _add(totals, now, signed, broker, manager, net)
         splits.append((signed, broker, manager, net))
         latest = max(signed, latest) if latest else signed
+    from pamm_config.settlement import gaps
+    by_fund = {}
+    for fund, number in periods:
+        by_fund.setdefault(fund, []).append(number)
+    if any(gaps(seq) for seq in by_fund.values()):
+        return RealStatement({"state": "gap"})
     summary = {**_report(totals, latest), "as_of": cutoff.strftime("%d/%m/%Y %H:%M")}
     return RealStatement(summary, tuple(splits))
 
@@ -138,6 +144,8 @@ def real_statement(now):
         if reader is None:
             return RealStatement({"state": "disconnected", "periods": [{"label": k} for k in _blank_totals()]})
         data = read_snapshot(at=now) if reader is read_snapshot else reader()
+        if reader is read_snapshot and data.get("missing"):
+            return RealStatement({"state": "gap"})
         return _real_totals(data, now.astimezone(tz.utc))
     except Exception:
         logger.warning("No se pudo verificar el informe de cierres PAMM REAL.")

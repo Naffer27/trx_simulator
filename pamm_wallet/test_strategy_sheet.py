@@ -68,8 +68,10 @@ class StrategySheetTests(TestCase):
         self.assertEqual(self.actor.wallet.available_balance, 600)
         self.assertEqual(list(self.pool.movements.filter(period=2,kind="aporte").order_by("pk")
                               .values_list("fee_version__percent",flat=True)), [Decimal(50), Decimal(30)])
-        services.prepare(self.pool.pk, self.users["operador"], 2, 16000, 16000)
-        services.approve(self.pool.pk, self.users["revisor"], 2)
+        # The two deposits were simulated tomorrow. Keep the ledger chronological.
+        with patch("django.utils.timezone.now", return_value=self.due + timedelta(seconds=1)):
+            services.prepare(self.pool.pk, self.users["operador"], 2, 16000, 16000)
+            services.approve(self.pool.pk, self.users["revisor"], 2)
         self.assertEqual(set(self.pool.lots.filter(wallet=self.actor.wallet, fee_version__isnull=False)
                              .values_list("fee_version__percent", flat=True)), {Decimal(50), Decimal(30)})
 

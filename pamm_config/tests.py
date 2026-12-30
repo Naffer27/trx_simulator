@@ -1,3 +1,4 @@
+from simulator.tests.staff_session import staff_session
 from decimal import Decimal
 
 from django.contrib.admin.models import LogEntry
@@ -5,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from simulator.models import BrokerLedger, OwnerRoot, TOTPDevice, Wallet, WalletTransaction
+from simulator.models import BrokerLedger, OwnerRoot, Wallet, WalletTransaction
 from .models import StrategyDraft
 
 
@@ -26,7 +27,7 @@ class DraftAdminTests(TestCase):
         self.data = dict(strategy="atlas", master=self.master.pk, clients=[self.a.pk],
                          success_fee="20.00", master_share="75", contract="Contrato de prueba",
                          expected_revision="0", _save="Guardar")
-        self.client.force_login(self.owner)
+        staff_session(self.client, self.owner)
 
     def test_owner_can_prepare_and_reopen_without_changing_money_or_roles(self):
         start = self.client.get(self.index)
@@ -86,14 +87,14 @@ class DraftAdminTests(TestCase):
 
     def test_csrf_required(self):
         csrf = Client(enforce_csrf_checks=True)
-        csrf.force_login(self.owner)
+        staff_session(csrf, self.owner)
         self.assertEqual(csrf.post(self.add, self.data).status_code, 403)
         self.assertFalse(StrategyDraft.objects.exists())
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_second_factor_protects_configuration_and_native_history(self):
-        TOTPDevice.objects.create(user=self.owner, secret="fixture", confirmed=True)
+        staff_session(self.client, self.owner, verified=False)
         for path in (self.add, self.list, self.trials):
             self.assertRedirects(self.client.get(path), reverse("simulator:totp_verify"), fetch_redirect_response=False)
-        self.assertEqual(self.client.post(self.add, self.data).status_code, 302)
+        self.assertEqual(self.client.post(self.add, self.data).status_code, 403)
         self.assertFalse(StrategyDraft.objects.exists())

@@ -59,6 +59,8 @@
 <p>El resultado bruto se reparte entre las comisiones del bróker y los gestores y el resultado neto de los inversores. Cada cierre conserva las condiciones que se aplicaron al aprobarlo.</p>
 <p>El neto incluye las pérdidas y el rendimiento del capital que los gestores hayan invertido como partícipes. Los aportes, rescates y abonos a cartera no se suman como ganancias.</p>
 </details>
+{% elif pamm_summary.state == "gap" %}
+<p role="status"><strong>Faltan cierres PAMM REAL.</strong> El resultado excluye el reparto hasta conciliar los períodos pendientes.</p>
 {% elif pamm_summary.state == "empty" %}
 {% if scope == "real" %}<p><strong>Contabilidad conectada.</strong> Todavía no hay cierres PAMM reales aprobados y conciliados.</p>{% else %}<p>Todavía no hay cierres PAMM aprobados.</p>{% endif %}
 {% else %}<p class="warn" role="status">No se pudo verificar el reparto completo. Vuelve a consultar el panel en unos minutos.</p>{% endif %}

@@ -140,3 +140,87 @@ class RealPammClose(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("El cierre ya quedó registrado.")
+
+
+class _History(models.Model):
+    """Versioned records. Amendments are new entries."""
+    objects = _ReceiptQuerySet.as_manager()
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        abstract = True
+        default_permissions = ()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or kwargs.get("force_update") or kwargs.get("update_fields"):
+            raise ValueError("Conserva el original y crea una revisión.")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("El historial se conserva.")
+
+
+class FundPlan(_History):
+    """Configuration only, never a trading account, permission or credential."""
+    fund = models.CharField(max_length=40)
+    revision = models.PositiveIntegerField()
+    master = models.CharField(max_length=40)
+    currency = models.CharField(max_length=3, default="USD")
+    book = models.CharField(max_length=1, default="A")
+    instruments = models.JSONField()
+    first_period = models.PositiveIntegerField()
+    first_cut = models.DateTimeField()
+    interval_days = models.PositiveSmallIntegerField()
+    author = models.PositiveBigIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["fund", "revision"], name="plan_fund_revision"),
+            models.CheckConstraint(condition=models.Q(book="A", currency="USD", first_period__gt=0,
+                interval_days__in=(1, 7), revision__gt=0), name="plan_pamm_a_only"),
+        ]
+
+
+class ReviewEvent(_History):
+    plan = models.ForeignKey(FundPlan, on_delete=models.PROTECT)
+    actor = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=20)
+    case = models.CharField(max_length=64, db_index=True)
+    step = models.PositiveIntegerField()
+    detail = models.JSONField()
+
+    class Meta(_History.Meta):
+        constraints = [models.UniqueConstraint(fields=["case", "step"], name="pamm_review_once")]
+
+
+class CloseProof(_History):
+    """A verified receipt and its subsequent revisions. Never a DEMO record."""
+    close = models.ForeignKey(RealPammClose, on_delete=models.PROTECT)
+    plan = models.ForeignKey(FundPlan, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    receipt = models.CharField(max_length=128, unique=True)
+    digest = models.CharField(max_length=64, unique=True)
+    evidence = models.JSONField()
+    projection = models.JSONField()
+
+    class Meta(_History.Meta):
+        constraints = [models.UniqueConstraint(fields=["close", "version"], name="pamm_one_proof_version")]
+
+
+class OrderTicket(models.Model):
+    """A local intent. The only dispatch target in this release is the rehearsal."""
+    plan = models.ForeignKey(FundPlan, on_delete=models.PROTECT)
+    key = models.CharField(max_length=64, unique=True)
+    period = models.PositiveIntegerField()
+    symbol = models.CharField(max_length=24)
+    signed_units = models.DecimalField(max_digits=25, decimal_places=8)
+    reduce_only = models.BooleanField()
+    state = models.CharField(max_length=24)
+    external_ref = models.CharField(max_length=128, blank=True)
+    filled = models.DecimalField(max_digits=25, decimal_places=8, default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=models.Q(filled__gte=0) & ~models.Q(signed_units=0),
+                                               name="pamm_ticket_units")]
