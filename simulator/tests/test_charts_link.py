@@ -106,7 +106,7 @@ class LoginNextWithAuthyTests(TestCase):
 class ChartsButtonsTests(TestCase):
     def setUp(self):
         self.user = make_user()
-        make_account(self.user, account_type="ECN", balance=Decimal("10"))
+        self.account = make_account(self.user, account_type="ECN", balance=Decimal("10"))
         self.client.force_login(self.user)
         self.url = reverse("simulator:home")
 
@@ -117,11 +117,11 @@ class ChartsButtonsTests(TestCase):
         html = resp.content.decode()
         self.assertNotIn("charts.example", html)
         self.assertNotIn('target="_blank" rel="noopener" class="hx-cta"', html)
-        self.assertContains(resp, 'href="/dashboard/v2/"')
+        self.assertContains(resp, f'href="/dashboard/v2/{self.account.pk}/"')
 
     @override_settings(CHARTS_BASE_URL="https://charts.example/")
     def test_on_links_open_the_separate_site_in_new_tab(self):
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, 'href="https://charts.example/dashboard/v2/"')
+        self.assertContains(resp, f'href="https://charts.example/dashboard/v2/{self.account.pk}/"')
         self.assertContains(resp, 'target="_blank" rel="noopener"')

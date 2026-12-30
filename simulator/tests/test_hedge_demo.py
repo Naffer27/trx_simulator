@@ -17,6 +17,7 @@ from simulator.models import (BrokerSnapshot, HedgeDesk, HedgeEvent, LedgerEntry
                               Trade, TraderScore, TradingAccount, RoutingDecision)
 from simulator.ops_book_flow import build_book_flow
 from .factories import make_account, make_position, make_user
+from .staff_session import confirm_staff_session, staff_session
 from .test_book06i_canary_preconditions_e2e import _provider, _consumer, _first_error, _run, _seed_price, _clear_price
 
 
@@ -250,13 +251,14 @@ class Rehearsal(TransactionTestCase):
             desk.configure(self.user, d.revision-1, "resume")
         self.assertIsNone(desk.tick())
 
+    @override_settings(STAFF_ACCESS_ENFORCED=True)
     def test_access(self):
         self.assertEqual(self.client.get(self.url).status_code, 302)
-        self.client.force_login(self.user)
-        self.assertEqual(self.client.get(self.url).status_code, 403)
-        session = self.client.session
-        session["2fa_verified"] = True
-        session.save()
+        staff_session(self.client, self.user, verified=False)
+        self.assertRedirects(self.client.get(self.url), reverse("simulator:totp_verify"),
+                             fetch_redirect_response=False)
+        self.assertEqual(self.client.post(self.url, {}).status_code, 403)
+        confirm_staff_session(self.client)
         self.assertContains(self.client.get(self.url), "Guardar regla")
         self.assertFalse(HedgeDesk.objects.exists())
         self.assertEqual(Client(enforce_csrf_checks=True).post(self.url, {}).status_code, 403)

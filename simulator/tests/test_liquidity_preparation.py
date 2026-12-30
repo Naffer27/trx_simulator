@@ -20,6 +20,7 @@ from simulator.models import (LiquidityDecision, LiquidityInstrumentRule, Liquid
 from simulator.ops_book_flow import build_book_flow
 from simulator.pnl_engine import calculate_margin_notional_account_currency
 from simulator.tests.factories import make_account, make_position, make_trade, make_user
+from .staff_session import staff_session
 from simulator.tests.test_demo_instruments import rule
 
 RATES = {"USD/JPY": "155", "USD/CAD": "1.30", "USD/CHF": "0.90",
@@ -127,7 +128,7 @@ class PricingTests(TestCase):
 class RehearsalTests(TestCase):
     def setUp(self):
         self.staff = make_user(is_superuser=True, is_staff=True)
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
         self.url = reverse("admin:simulator_liquidity_preview")
         self.p = venue()
 
@@ -146,7 +147,7 @@ class RehearsalTests(TestCase):
         change = reverse("admin:simulator_liquidityprovider_change", args=[self.p.pk])
         self.assertContains(self.client.get(change), "Condiciones por instrumento")
         self.assertContains(self.client.get(reverse("admin:simulator_liquidityprovider_changelist")), self.url)
-        self.client.force_login(make_user(is_staff=True))
+        staff_session(self.client, make_user(is_staff=True))
         self.assertEqual(self.client.get(self.url).status_code, 403)
 
     def test_four_scenarios_without_writes(self):
@@ -180,7 +181,7 @@ class RehearsalTests(TestCase):
 class ReportingTests(TestCase):
     def setUp(self):
         self.staff = make_user(is_superuser=True, is_staff=True)
-        self.client.force_login(self.staff)
+        staff_session(self.client, self.staff)
         owner = make_user()
         self.a = make_account(owner, account_type="DEMO", tier=None)
         self.b = make_account(owner, account_type="ECN", tier=None)
@@ -224,7 +225,7 @@ class ReportingTests(TestCase):
 class ProviderSetupTests(TestCase):
     def setUp(self):
         self.user = make_user(is_staff=True, is_superuser=True)
-        self.client.force_login(self.user)
+        staff_session(self.client, self.user)
         self.add_url = reverse("admin:simulator_liquidityprovider_add")
         self.data = {
             "name": "Ficticio", "max_capacity_usd": "500000", "symbols_covered": '["XAUUSD"]',
@@ -263,8 +264,7 @@ class ProviderSetupTests(TestCase):
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_admin_2fa(self):
-        from simulator.tests.factories import make_totp_device
-        make_totp_device(self.user)
+        staff_session(self.client, self.user, verified=False)
         resp = self.client.get(reverse("admin:simulator_liquidity_preview"))
-        self.assertEqual(resp.status_code, 302)
+        self.assertRedirects(resp, reverse("simulator:totp_verify"), fetch_redirect_response=False)
         self.assertNotIn("result", resp.context or {})

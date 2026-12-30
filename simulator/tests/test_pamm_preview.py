@@ -1,5 +1,11 @@
+import hashlib
+import json
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
+
+from .staff_session import staff_session
 from django.db import connection
 from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase, override_settings
@@ -10,6 +16,22 @@ from simulator.models import OpsAdminProfile, OwnerRoot, TOTPDevice
 from simulator.pamm_demo_views import MASTER_GROUP, OPS_PREVIEW_GROUP
 
 
+def _packaged_examples():
+    """The production overlay retains a capped sample and a public catalog."""
+    root = Path(__file__).resolve().parents[2]
+    view = "simulator/pamm_demo_views.py"
+    overlay = json.loads((root / "deploy/production.patch").read_bytes()).get(view)
+    if not overlay:
+        return False
+    digest = hashlib.sha256((root / view).read_bytes()).hexdigest()
+    if digest == overlay["source"]:
+        return False
+    manifest = json.loads((root / "deploy/production.json").read_bytes())
+    if digest != manifest["files"][view]:
+        raise AssertionError("Unknown PAMM preview profile")
+    return True
+
+
 @override_settings(APP_ENV="production", PAMM_ENABLED=False, INTERACTIVE_SESSION_ENABLED=False,
                    STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
                              "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}})
@@ -17,6 +39,7 @@ class InvestorPreviewTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="customer-preview")
         self.url = reverse("simulator:pamm_adelanto")
+        self.packaged = _packaged_examples()
 
     def test_preview_requires_customer_session(self):
         response = self.client.get(self.url)
@@ -27,6 +50,11 @@ class InvestorPreviewTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("simulator:home"), follow=True)
         self.assertContains(response, f'href="{self.url}"')
+        if self.packaged:
+            catalog = reverse("simulator:pamm_fondos_catalogo") + "#fondos-disponibles"
+            self.assertRedirects(self.client.get(self.url), catalog, fetch_redirect_response=False)
+        else:
+            self.assertEqual(self.client.get(self.url).status_code, 200)
         self.assertNotContains(response, 'PAMM · Demo')
         for name in ("pamm_explorar", "pamm_inversion", "pamm_master", "pamm_ops"):
             self.assertEqual(self.client.get(reverse("simulator:" + name)).status_code, 404)
@@ -52,7 +80,7 @@ class InvestorPreviewTests(TestCase):
                 self.assertEqual(self.client.get(private_url).status_code, 403)
             for url, heading in zip(urls[:2], headings[:2]):
                 with self.subTest(panel=url):
-                    page = self.client.get(url)
+                    page = self.client.get(url, {"estrategia": "atlas"})
                     self.assertContains(page, f"<h1>{heading}</h1>")
                     self.assertTemplateUsed(page, "simulator/base_app.html")
                     self.assertContains(page, "cifras ficticias")
@@ -79,7 +107,7 @@ class InvestorPreviewTests(TestCase):
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(master).status_code, 403)
         self.user.groups.add(Group.objects.create(name=f"{MASTER_GROUP}: oro"))
-        html = self.client.get(self.url)
+        html = self.client.get(self.url, {"estrategia": "oro"})
         self.assertContains(html, f'{master}?estrategia=oro')
         self.assertNotContains(html, f'{master}?estrategia=atlas')
         self.assertNotContains(html, ops)
@@ -98,18 +126,24 @@ class InvestorPreviewTests(TestCase):
         OpsAdminProfile.objects.create(user=admin, assigned_by=owner)
         reader = users.create_user(username="reader", is_staff=True)
         reader.groups.add(group)
+        reader.user_permissions.add(Permission.objects.get(
+            content_type__app_label="simulator", codename="can_view_ops"))
         staff = users.create_user(username="other-staff", is_staff=True, is_superuser=True)
         self.user.groups.add(group)
         for actor, allowed in ((owner, True), (admin, True), (reader, True), (staff, False), (self.user, False)):
             with self.subTest(actor=actor.username):
-                self.client.force_login(actor)
+                if actor.is_staff:
+                    staff_session(self.client, actor)
+                else:
+                    self.client.force_login(actor)
                 request = RequestFactory().get(reverse("simulator:ops_panel"))
                 request.user = actor
+                request.session = self.client.session
                 menu = render_to_string("simulator/ops_panel.html", {"request": request})
                 self.assertEqual(f'href="{ops}"' in menu, allowed)
                 if allowed:
                     self.assertLess(menu.index("Money Ops"), menu.index(f'href="{ops}"'))
-                self.assertNotContains(self.client.get(self.url), 'aria-current="page">Ops PAMM')
+                self.assertNotContains(self.client.get(self.url, {"estrategia": "atlas"}), 'aria-current="page">Ops PAMM')
                 for path in (ops, legacy):
                     page = self.client.get(path)
                     self.assertEqual(page.status_code, 200 if allowed else 403)
@@ -123,6 +157,8 @@ class InvestorPreviewTests(TestCase):
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
         self.user.groups.add(Group.objects.create(name=OPS_PREVIEW_GROUP))
+        self.user.user_permissions.add(Permission.objects.get(
+            content_type__app_label="simulator", codename="can_view_ops"))
         TOTPDevice.objects.create(user=self.user, confirmed=True, secret="fixture")
         self.client.force_login(self.user)
         for name in ("pamm_adelanto_ops", "pamm_adelanto_ops_legacy"):
@@ -143,14 +179,21 @@ class InvestorPreviewTests(TestCase):
         ops_url = reverse("simulator:pamm_adelanto_ops")
         quote = self.client.get(investor_url, {"estrategia": "oro", "movimiento": "aporte", "importe": "106"})
         self.assertContains(quote, "1,000000 unidades")
-        self.assertContains(self.client.get(investor_url, {"movimiento": "retiro", "importe": "10800.01"}), "Retiro simulado")
+        result = self.client.get(investor_url, {"movimiento": "retiro", "importe": "10800.01"})
+        if self.packaged:
+            self.assertContains(result, "El retiro supera el valor de tu participación simulada.")
+            self.assertNotContains(result, "Retiro simulado")
+        else:
+            self.assertContains(result, "Retiro simulado")
+            self.assertNotContains(result, "El retiro supera el valor de tu participación simulada.")
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
         OwnerRoot.objects.create(user=self.user, established_by="test")
+        staff_session(self.client, self.user)
         self.assertContains(self.client.get(ops_url), "Fondo $17.300,00 + billetera del master $300,00 = $17.600,00.")
         self.assertContains(self.client.get(ops_url, {"estrategia": "cripto"}), "Fondo $15.680,00 + billetera del master $0,00")
 
-    def test_owner_gold_example_is_private_and_personal_view_has_no_example_balance(self):
+    def test_gold_example_privacy_and_investor_display_by_profile(self):
         users = get_user_model().objects
         owner = users.create_user(username="titular-oro", is_staff=True)
         OwnerRoot.objects.create(user=owner, established_by="test")
@@ -158,20 +201,30 @@ class InvestorPreviewTests(TestCase):
         OpsAdminProfile.objects.create(user=operator, assigned_by=owner)
         reader = users.create_user(username="lector-oro", is_staff=True)
         reader.groups.add(Group.objects.create(name=OPS_PREVIEW_GROUP))
+        reader.user_permissions.add(Permission.objects.get(
+            content_type__app_label="simulator", codename="can_view_ops"))
         ops = reverse("simulator:pamm_adelanto_ops")
         marker = 'id="ensayo-oro-titular"'
-        self.client.force_login(owner)
+        staff_session(self.client, owner)
         report = self.client.get(ops)
-        self.assertContains(report, marker)
-        self.assertContains(report, "4.147,70")
-        self.assertContains(report, "21.515,38")
+        if self.packaged:
+            self.assertNotContains(report, marker)
+        else:
+            self.assertContains(report, marker)
+            self.assertContains(report, "4.147,70")
+            self.assertContains(report, "21.515,38")
         for actor in [operator, reader]:
-            self.client.force_login(actor)
+            staff_session(self.client, actor)
             self.assertNotContains(self.client.get(ops, {"titular": "1"}), marker)
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(ops).status_code, 403)
-        self.assertNotContains(self.client.get(self.url), marker)
+        self.assertNotContains(self.client.get(self.url, {"estrategia":"atlas"}), marker)
         personal = self.client.get(reverse("simulator:pamm_adelanto_inversion"), {"inversor": "A"})
+        if self.packaged:
+            self.assertContains(personal, "Participación de ejemplo del Inversor A")
+            self.assertContains(personal, "Total invertido")
+            self.assertNotContains(personal, marker)
+            return
         self.assertContains(personal, "Mis aportes al PAMM")
         for other in (marker, "Participación de ejemplo del Inversor A", "Total invertido", "4.147,70"):
             self.assertNotContains(personal, other)

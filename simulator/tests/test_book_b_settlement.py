@@ -15,6 +15,7 @@ from simulator.broker_ledger import create_broker_counterparty_entry
 from simulator.broker_pnl import calculate_broker_pnl
 from simulator.models import BrokerLedger, LedgerEntry, Position, Trade
 from .factories import make_account, make_position, make_user
+from .staff_session import staff_session
 from .test_balance_negative_guard import _close
 from .test_close_path_concurrency_parity import _consumer, _pos_entry, _run
 from .test_daemon_scan import _eur_prices, _scan
@@ -46,7 +47,7 @@ class Scope(SimpleTestCase):
 class ProtectedClose(TransactionTestCase):
     def setUp(self):
         self.user = make_user()
-        self.client.force_login(make_user(username="desk09", is_staff=True, is_superuser=True))
+        staff_session(self.client, make_user(username="desk09", is_staff=True, is_superuser=True))
 
     def pair(self, kind, balance=100, limit=70, qty="0.10", avg="1.100"):
         a = make_account(user=self.user, account_type=kind, balance=D(balance),

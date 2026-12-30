@@ -16,6 +16,7 @@ from simulator.models import (HybridRule, HybridTrial, Position, RoutingDecision
 from simulator.broker_ledger import _book_mode_for_trade
 from simulator.ops_book_flow import book_label, build_book_flow
 from simulator.tests.factories import make_user
+from .staff_session import confirm_staff_session, staff_session
 
 DATA = dict(account='SIM-01',group='SIM-MESA',side='BUY',symbol='EUR/USD',qty='1',
             price='1.10',close_price='1.1010',scenario='full')
@@ -149,16 +150,17 @@ class RehearsalTests(TestCase):
         self.assertEqual(book_label(route.book),'Ruta sin confirmar')
         self.assertEqual(_book_mode_for_trade(SimpleNamespace(routing_decision=route)),'UNCONFIRMED')
 
+    @override_settings(STAFF_ACCESS_ENFORCED=True)
     def test_access_and_publication(self):
         client=self.client
         url=reverse('admin:simulator_hybrid_demo')
         self.assertEqual(client.get(url).status_code,302)
         staff=make_user(is_staff=True,is_superuser=True)
-        client.force_login(staff)
-        self.assertEqual(client.get(url).status_code,403)
-        session=client.session
-        session['2fa_verified']=True
-        session.save()
+        staff_session(client, staff, verified=False)
+        self.assertRedirects(client.get(url), reverse("simulator:totp_verify"),
+                             fetch_redirect_response=False)
+        self.assertEqual(client.post(url, {}).status_code, 403)
+        confirm_staff_session(client)
         self.assertContains(client.get(url),'Simular reparto')
         self.assertEqual(Client(enforce_csrf_checks=True).post(url,DATA).status_code,403)
         self.assertEqual(client.post(url,{'action':'publish','r-scope':'general','r-alias':'','r-symbol':'*',

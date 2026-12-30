@@ -9,6 +9,7 @@ from django.urls import reverse
 from simulator.tests import test_ib_treasury_credit_03 as base
 from simulator.tests import test_ib_commission_triggers_02a as eg
 from simulator.tests.factories import make_user, make_account, make_broker_ledger
+from .staff_session import staff_session
 from simulator.models import IBCommissionObligation as O, IBCommissionAdjustment as A, IBCommissionRule as R, TreasuryOperationRequest as T, WalletTransaction as Tx, BrokerLedger as L, ChallengeProduct
 from simulator import ib_treasury_settlement as st, ib_commission_reversal as ar, treasury_requests as tr, ib_commission as calc, ib_commission_triggers as sweep
 from simulator.wallet_ledger import get_or_create_wallet, reconcile_wallet
@@ -251,7 +252,7 @@ class SettlementIntegrityTests(TestCase):
 
     def resolve_admin(self, item, t):
         c = Client(enforce_csrf_checks=True)
-        c.force_login(self.rev.user)
+        staff_session(c, self.rev.user)
         name = item._meta.model_name
         detail = reverse('admin:simulator_' + name + '_change', args=[item.pk])
         path = reverse('admin:ib_resolve_' + name, args=[item.pk])

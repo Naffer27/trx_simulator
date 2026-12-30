@@ -62,7 +62,8 @@ class DesktopV2RoutesTests(TestCase):
         self.client.force_login(self.user)
         for ua in ['Mozilla/5.0 iPhone', 'Mozilla/5.0 Android Mobile', 'Mozilla/5.0 Macintosh']:
             response = self.client.get(reverse('simulator:home'), HTTP_USER_AGENT=ua)
-            self.assertContains(response, 'href="' + reverse('simulator:dashboard_v2') + '"')
+            target = reverse('simulator:dashboard_v2_account', args=[self.account.pk])
+            self.assertContains(response, f'href="{target}"')
             self.assertNotContains(response, 'href="' + reverse('simulator:dashboard') + '"')
             self.assertNotContains(response, '> Panel 2')
 

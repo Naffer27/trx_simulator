@@ -25,6 +25,7 @@ from simulator.models import (
 from simulator.onboarding import handoff
 from simulator.ops_history import _customer_report
 from .factories import make_user, make_wallet
+from .staff_session import staff_session
 from .test_account_products_flow import _make_demo_product, _make_product
 from .test_register_clean import _VALID_REGISTER
 
@@ -138,11 +139,11 @@ class CustomerTests(TestCase):
         url = reverse("admin:auth_user_change", args=[user.pk])
         staff = make_user(is_staff=True)
         staff.user_permissions.add(Permission.objects.get(content_type__app_label="auth", codename="view_user"))
-        self.client.force_login(staff)
+        staff_session(self.client, staff)
         denied = self.client.get(url)
         self.assertEqual(denied.status_code, 200)
         self.assertNotContains(denied, "Resumen del cliente")
-        self.client.force_login(make_user(is_staff=True, is_superuser=True))
+        staff_session(self.client, make_user(is_staff=True, is_superuser=True))
         visible = self.client.get(url)
         self.assertContains(visible, "Resumen del cliente")
         self.assertEqual(set(dict(visible.context["mb_customer"])),

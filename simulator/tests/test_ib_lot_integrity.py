@@ -24,6 +24,7 @@ from simulator.models import (
 )
 from simulator.tasks import sweep_ib_commission_triggers_task as cycle
 from simulator.tests.factories import make_user, make_account
+from .staff_session import staff_session
 from simulator.tests.test_ib_commission_engine_01 import (
     _make_referral, _make_attribution, _make_rule, _make_lot_event,
 )
@@ -50,7 +51,7 @@ class LotCases(TestCase):
         self.acc = make_account(user=self.trader, account_type="STANDARD")
         self.actor = make_user(is_staff=True, is_superuser=True)
         self.request = SimpleNamespace(user=self.actor)
-        self.client.force_login(self.actor)
+        staff_session(self.client, self.actor)
         self.add = reverse("admin:simulator_ibcommissionrule_add")
         self.quick = reverse("admin:ib_referral_change_rate", args=[self.ref.pk])
         self.tomorrow = (timezone.now()+timedelta(days=1)).replace(microsecond=0)

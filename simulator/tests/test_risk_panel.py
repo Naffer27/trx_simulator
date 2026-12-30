@@ -18,12 +18,13 @@ from simulator.broker_monitoring import full_report
 from simulator.models import BrokerAuditEvent, TradingAccount
 from simulator.risk_panel import risk_color, snapshot_age
 from simulator.tests.factories import make_account, make_position, make_user
+from .staff_session import staff_session
 
 
 @override_settings(TOTP_STAFF_REQUIRED=False, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class RiskDeskTests(TestCase):
     def setUp(self):
-        self.client.force_login(make_user(is_staff=True, is_superuser=True))
+        staff_session(self.client, make_user(is_staff=True, is_superuser=True))
         self.prices = {"EUR/USD": (D("1.10"), "FRESH")}
         resolver = patch("simulator.broker_exposure._resolve_symbol_prices",
                          side_effect=lambda symbols: {
@@ -173,9 +174,9 @@ class RiskDeskTests(TestCase):
         event = self.observation()
         url = reverse("admin:brokerrevsnap_review", args=[event.pk])
         client = Client(enforce_csrf_checks=True)
-        client.force_login(make_user(is_staff=True, is_superuser=True))
+        staff_session(client, make_user(is_staff=True, is_superuser=True))
         self.assertEqual(client.post(url, {"state": "seen"}).status_code, 403)
-        self.client.force_login(make_user(is_staff=True, is_superuser=False))
+        staff_session(self.client, make_user(is_staff=True, is_superuser=False))
         self.assertEqual(self.client.post(url, {"state": "seen"}).status_code, 403)
         self.assertFalse(AuditLog.objects.filter(event_type=REVIEW_EVENT).exists())
 

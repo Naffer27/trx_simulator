@@ -656,6 +656,11 @@
         <span class="sb-badge sb-badge-new">{% if ui_lang == 'en' %}Preview{% else %}Adelanto{% endif %}</span>
       </a>
 
+      <a href="{% url 'simulator:pamm_fondo_crear' %}" class="sb-link {% if active_section == 'pamm_crear' %}active{% endif %}" {% if active_section == 'pamm_crear' %}aria-current="page"{% endif %}>
+        <span class="sb-icon"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i></span>
+        <span class="sb-text">{% if ui_lang == 'en' %}Create my fund{% else %}Crear mi fondo{% endif %}</span>
+      </a>
+
       <!-- Abrir Cuenta -->
       <a href="{% url 'simulator:account_open' %}" class="sb-link {% if active_section == 'account_open' %}active{% endif %}">
         <span class="sb-icon"><i class="fa-solid fa-circle-plus"></i></span>
@@ -671,6 +676,9 @@
           <span class="sb-chevron"><i class="fa-solid fa-chevron-right"></i></span>
         </div>
         <div class="sb-children">
+          <a href="{% url 'simulator:accounts' %}#wallet" class="sb-child">
+            <span class="sb-cdot"></span>{% ui "Balance" %}
+          </a>
           <a href="{% url 'simulator:deposit' %}"
              class="sb-child {% if active_section == 'deposit' %}active{% endif %}">
             <span class="sb-cdot"></span>{% ui "Depositar" %}
@@ -699,7 +707,7 @@
       <div class="sb-section-label">{% ui "Mercados" %}</div>
 
       <!-- Panel de Trading -->
-      <a href="{{ charts_base }}{% url 'simulator:dashboard_v2' %}"{% if charts_base %} target="_blank" rel="noopener"{% endif %}
+      <a href="{{ charts_base }}{% if request.session.account_id %}{% url 'simulator:dashboard_v2_account' request.session.account_id %}{% else %}{% url 'simulator:dashboard_v2' %}{% endif %}"{% if charts_base %} target="_blank" rel="noopener"{% endif %}
          class="sb-link {% if active_section == 'trading' %}active{% endif %}">
         <span class="sb-icon"><i class="fa-solid fa-chart-line"></i></span>
         <span class="sb-text">MB Charts</span>

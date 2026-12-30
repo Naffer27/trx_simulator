@@ -134,7 +134,8 @@
   function spreadTxt(q) {
     if (q.bid === null || q.ask === null || q.bid === undefined || q.ask === undefined) return '—';
     var d = q.ask - q.bid;
-    if (q.spreadUnit) return (d / q.spreadUnit).toFixed(1);
+    var unit = Number(q.spreadUnit);
+    if (Number.isFinite(unit) && unit > 0) return (d / unit).toFixed(1);
     if (q.kind === 'crypto') return d.toFixed(2);
     return (d / (q.kind === 'jpy' ? 0.01 : 0.0001)).toFixed(1);
   }
@@ -146,20 +147,70 @@
     return 100000 * lots * price;
   }
   function marginFor(sym, lots, price) { return notional(sym, lots, price) / (D.account ? D.account.leverage : 50); }
-  function pnlOf(p) { return API.pnl(p, D.q[p.sym]); }
+  // Only the server snapshot used for the account total can value its rows.
+  // Keep delayed marks out of live quotes, order previews and the order ticket.
+  function displaySnapshot() {
+    var account = D.account || {};
+    var mark = account.valuation_available === false ? account.display_reference : account;
+    if (!mark) return null;
+    var rows = mark.position_valuations;
+    if (rows && (Object.keys(rows).length !== D.positions.length || !D.positions.every(function (p) {
+      var row = rows[p.id];
+      return row && typeof row.symbol === 'string' && row.symbol.replace('/', '') === p.sym && row.side === p.side &&
+        row.qty === p.lots && row.avg === p.entry && Number.isFinite(row.price) && Number.isFinite(row.pnl);
+    }))) return null;
+    return mark;
+  }
+  // Only a matching, server-validated mark can supply an indicative bid.
+  // Never write this price into the live instrument, order ticket or adapter.
+  function referenceFor(sym) {
+    var mark = displaySnapshot();
+    return mark && (mark.valuation_marks || []).find(function (m) {
+      return m.symbol.replace('/', '') === sym && Number.isFinite(Number(m.bid)) && Number(m.bid) > 0;
+    });
+  }
+  function displayPosition(p) {
+    var mark = displaySnapshot();
+    if (!mark) return {price:null, pnl:null};
+    if (mark.position_valuations) return mark.position_valuations[p.id];
+    var q = D.q[p.sym] || {};
+    return {price:p.side === 'buy' ? q.bid : q.ask, pnl:API.pnl(p, q)};
+  }
+  function pnlOf(p) { return displayPosition(p).pnl; }
+  function referenceLabel(mark) {
+    if (!mark || !mark.valuation_marks || !mark.valuation_marks.length) return '';
+    var times = mark.valuation_marks.map(function (m) {
+      var time = new Date(m.observed_at);
+      return m.symbol.replace('/', '') + ' · ' + time.toLocaleString(LANG === 'en' ? 'en-US' : 'es-ES',
+        {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
+    });
+    return (LANG === 'en' ? 'Indicative values · Last quote ' : 'Valores indicativos · Última cotización ') + times.join(' / ');
+  }
+  function updateValuationNote(t) {
+    var el = $('#v2-valuation-note');
+    if (!el) return;
+    var note = t.note || '';
+    if (!note && t.pending) {
+      var symbols = Array.from(new Set(D.positions.map(function (p) { return p.sym; })));
+      note = (LANG === 'en' ? 'Waiting for a valid quote' : 'Esperando una cotización válida') +
+        (symbols.length === 1 ? ' · ' + symbols[0] : '');
+    }
+    if (el.textContent !== note) el.textContent = note;
+    el.hidden = !note;
+  }
   // Dinero que se gana/pierde si el precio llega a "target" (usa la regla del motor)
   function valueAt(side, lots, entry, sym, target) {
     var q = Object.assign({}, D.q[sym], { bid: target, ask: target });
     return API.pnl({ side: side, lots: lots, entry: entry }, q);
   }
   function totals() {
-    var A = D.account || {};
-    if (A.valuation_available === false) {
-      return { balance: A.balance, pl: null, equity: null, used: null, free: null, level: null };
+    var A = displaySnapshot();
+    if (!A) {
+      return { balance: D.account && D.account.balance, pl:null, equity:null, used:null, free:null, level:null, pending:true };
     }
     if (A.equity !== null && A.equity !== undefined) {
       var plM = A.pnl_unreal !== null && A.pnl_unreal !== undefined ? A.pnl_unreal : A.equity - A.balance;
-      return { balance: A.balance, pl: plM, equity: A.equity, used: A.margin_used, free: A.free_margin, level: A.margin_level };
+      return { note:referenceLabel(A), balance: A.balance, pl: plM, equity: A.equity, used: A.margin_used, free: A.free_margin, level: A.margin_level };
     }
     var pl = 0, used = 0;
     D.positions.forEach(function (p) { pl += pnlOf(p); used += marginFor(p.sym, p.lots, p.entry); });
@@ -195,13 +246,15 @@
   function renderAcct() {
     var el = $('#v2-acct'); if (!el) return;
     var T = totals(), hasPos = D.positions.length > 0;
+    updateValuationNote(T);
+    var prefix = T.note ? '≈ ' : '';
     var items = [
       ['Balance', usd(T.balance), ''],
-      ['Equity', usd(T.equity), ''],
-      ['Profit / Loss', hasPos ? money(T.pl) : '$0.00', !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'],
-      ['Margen usado', usd(T.used) + (D.account && D.account.valuation_available === false ? '<small> Pendiente de cotización</small>' : ''), '', D.account && D.account.valuation_available !== false && D.account.valuation_indicative ? 'Mercado cerrado · valoración indicativa. ' + (D.account.valuation_marks || []).map(function (q) { return q.symbol + ' · ' + q.source + ' · ' + q.observed_at; }).join(' | ') : ''],
-      ['Margen libre', usd(T.free), ''],
-      ['Nivel de margen', T.level === null ? '—' : Math.round(T.level).toLocaleString('en-US') + '%', 'accent']
+      ['Equity', prefix + usd(T.equity), ''],
+      ['Profit / Loss', prefix + (hasPos || T.pending ? money(T.pl) : '$0.00'), T.pl == null || !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'],
+      ['Margen usado', prefix + usd(T.used), ''],
+      ['Margen libre', prefix + usd(T.free), ''],
+      ['Nivel de margen', T.level == null ? '—' : prefix + Math.round(T.level).toLocaleString('en-US') + '%', 'accent']
     ];
     el.className = 'v2-acct--' + (el.dataset.variant || 'strip');
     el.innerHTML = items.map(function (i) { return '<div class="v2-metric"><span>' + i[0] + '</span><b class="num ' + i[2] + '"' + (i[3] ? ' title="' + esc(i[3]) + '"' : '') + '>' + i[1] + '</b></div>'; }).join('');
@@ -220,12 +273,21 @@
     set('v2-h-name', q.name || '');
     set('v2-h-badge', q.badge || '');
     var hasPx = q.bid !== null && q.bid !== undefined;
-    set('v2-h-px', hasPx ? px(S.sym, q.bid) : '—');
+    var ref = !hasPx && referenceFor(S.sym);
+    var priceText = hasPx ? px(S.sym, q.bid) : ref ? '≈ ' + px(S.sym, ref.bid) : '—';
+    set('v2-h-px', priceText);
+    var priceEl = document.getElementById('v2-h-px');
+    if (priceEl) priceEl.title = ref ? T.note : '';
     set('v2-h-chg', hasPx && isFinite(q.chg) ? (q.chg >= 0 ? '+' : '') + q.chg.toFixed(2) + '%' : '', 'num ' + (q.chg >= 0 ? 'v2-buy' : 'v2-sell'));
-    set('v2-h-pl', hasPos ? money(T.pl) : '$0.00', 'num ' + (!hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'));
-    set('v2-h-used', usd(T.used));
-    set('v2-h-free', usd(T.free));
-    var title = 'MB Charts — ' + S.sym + (hasPx ? ' ' + px(S.sym, q.bid) : '');
+    var prefix = T.note ? '≈ ' : '';
+    set('v2-h-pl', prefix + (hasPos || T.pending ? money(T.pl) : '$0.00'), 'num ' + (T.pl == null || !hasPos ? '' : T.pl < 0 ? 'v2-sell' : 'v2-buy'));
+    set('v2-h-used', prefix + usd(T.used));
+    set('v2-h-free', prefix + usd(T.free));
+    ['v2-h-pl','v2-h-used','v2-h-free'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.title !== (T.note || '')) el.title = T.note || '';
+    });
+    var title = 'MB Charts — ' + S.sym + (hasPx || ref ? ' ' + priceText : '');
     if (document.title !== title) document.title = title;
   }
 
@@ -239,13 +301,24 @@
     var el = $('#v2-watch'); if (!el) return;
     var list = D.quotes.filter(function (q) { return !S.search || q.sym.toLowerCase().indexOf(S.search.toLowerCase()) >= 0 || (q.name || '').toLowerCase().indexOf(S.search.toLowerCase()) >= 0; });
     var variant = el.dataset.variant || 'table';
-    var chg = function (q) { if (q.bid === null || q.ask === null) return '<small class="v2-muted" title="Sin cotización reciente" style="white-space:nowrap">Sin precio</small>'; return '<small class="num ' + (q.chg >= 0 ? 'v2-buy' : 'v2-sell') + '">' + (q.chg >= 0 ? '+' : '') + q.chg.toFixed(2) + '%</small>'; };
+    var mark = displaySnapshot(), refs = {};
+    if (mark) (mark.valuation_marks || []).forEach(function (m) { refs[m.symbol.replace('/', '')] = m; });
+    var chg = function (q) {
+      var last = refs[q.sym];
+      if (last && (q.bid == null || q.ask == null)) {
+        return '<small style="white-space:nowrap;color:var(--brand)" title="' + esc(referenceLabel(mark)) + '">' +
+          (LANG === 'en' ? 'Last ' : 'Últ. ') + hhmm(Date.parse(last.observed_at)) + '</small>';
+      }
+      if (q.bid === null || q.ask === null) return '<small class="v2-muted" title="Sin cotización reciente" style="white-space:nowrap">Sin precio</small>'; return '<small class="num ' + (q.chg >= 0 ? 'v2-buy' : 'v2-sell') + '">' + (q.chg >= 0 ? '+' : '') + q.chg.toFixed(2) + '%</small>'; };
     if (variant === 'table') {
       el.innerHTML = '<div class="v2-watch-head"><span>INSTRUMENTO</span><span>BID</span><span>ASK</span><span>SPR</span></div>' +
         list.map(function (q) {
+          var last = (q.bid == null || q.ask == null) && refs[q.sym];
+          var bid = last ? '≈ ' + px(q.sym, last.bid) : px(q.sym, q.bid);
+          var ask = last ? '≈ ' + px(q.sym, last.ask) : px(q.sym, q.ask);
           return '<button class="v2-watch-row" data-act="sym" data-sym="' + q.sym + '" aria-pressed="' + (q.sym === S.sym) + '">' +
             '<span class="who"><span class="v2-badge">' + esc(q.badge) + '</span><span><b>' + q.sym + '</b>' + chg(q) + '</span></span>' +
-            '<span class="r num bid">' + px(q.sym, q.bid) + '</span><span class="r num ask">' + px(q.sym, q.ask) + '</span><span class="r num spr">' + spreadTxt(q) + '</span></button>';
+            '<span class="r num bid">' + bid + '</span><span class="r num ask">' + ask + '</span><span class="r num spr">' + spreadTxt(q) + '</span></button>';
         }).join('');
     } else {
       el.innerHTML = list.map(function (q) {
@@ -489,7 +562,8 @@
   function drawPanel(P) {
     var all = D.candles[P.sym + '|' + S.tf], q = D.q[P.sym];
     if (!all || !q || !all.length || !window.LightweightCharts) return;
-    if (q.bid === null || q.bid === undefined) { var lc = all[all.length - 1]; q = Object.assign({}, q, { bid: lc.c, ask: lc.c }); }
+    var ref = q.bid == null && referenceFor(P.sym);
+    var chartPrice = q.bid != null ? q.bid : ref ? Number(ref.bid) : all[all.length - 1].c;
     if (!P.lw) crearGrafico(P);
     if (P.tema !== tema()) aplicarTema(P);
     var C = coloresGrafico(), d = q.digits, key = P.sym + '|' + S.tf;
@@ -523,7 +597,7 @@
       linea(p.entry, C.entry, 0, '', 1);
     });
     if (P.temp) linea(P.temp.precio, P.temp.k === 'tp' ? C.buy : C.sellText, 2, P.temp.k.toUpperCase() + ' nuevo', 2);
-    linea(q.bid, C.brand, 3, '', 1);
+    linea(chartPrice, C.brand, 3, '', 1);
 
     P.aPrecio = function (yy) { var v = P.velas.coordinateToPrice(yy); return v === null ? null : v; };
     etiquetas(P);
@@ -531,7 +605,9 @@
     // Cabecera del panel y botones en un clic
     var head = $('.v2-panel-head', P.el);
     if (head) {
-      $('.px', head).textContent = px(P.sym, q.bid);
+      var panelPrice = $('.px', head);
+      panelPrice.textContent = (ref ? '≈ ' : '') + px(P.sym, chartPrice);
+      panelPrice.title = ref ? referenceLabel(displaySnapshot()) : '';
       var ch = $('.chg', head); var cg = Number(q.chg) || 0; ch.textContent = (cg >= 0 ? '+' : '') + cg.toFixed(2) + '%'; ch.className = 'num chg ' + (cg >= 0 ? 'v2-buy' : 'v2-sell');
     }
     if (P.oneclickEl) {
@@ -561,7 +637,7 @@
                 (p.tp ? '' : '<button class="v2-mas tp" data-act="nuevo" data-k="tp" data-id="' + p.id + '" title="Agregar Take Profit">+TP</button>');
       items.push({ y: yE, h: 24, html: function (t) { return '<div class="v2-entry" data-pos="' + p.id + '" style="' + side + ';top:' + t + 'px">' +
         '<span class="side ' + p.side + '">' + flecha(p.entry) + (p.side === 'buy' ? 'COMPRA' : 'VENTA') + '</span>' +
-        '<span class="info num">' + L.toFixed(2) + ' · <b style="color:' + (pl < 0 ? 'var(--pl-neg-dark,#FF8A9A)' : 'var(--pl-pos-dark,#3DDC97)') + '">' + money(pl) + '</b></span>' + mas +
+        '<span class="info num">' + L.toFixed(2) + ' · <b style="color:' + (pl < 0 ? 'var(--pl-neg-dark,#FF8A9A)' : 'var(--pl-pos-dark,#3DDC97)') + '">' + (referenceLabel(displaySnapshot()) ? '≈ ' : '') + money(pl) + '</b></span>' + mas +
         '<button class="x" data-act="close" data-id="' + p.id + '" aria-label="Cerrar posición ' + p.sym + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#F5F7FA" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'; } });
     });
     // Apilar: ordenadas de arriba a abajo; si una choca con la anterior, se corre hacia abajo
@@ -598,9 +674,10 @@
       if (!D.positions.length) { el.innerHTML = empty('No hay posiciones abiertas', 'Usa Vender o Comprar para abrir una'); return; }
       el.innerHTML = '<div class="v2-table-wrap"><table class="v2-table"><thead><tr><th>Símbolo</th><th>Lado</th><th>Lote</th><th>Entrada</th><th>Actual</th><th>SL</th><th>TP</th><th>P/L</th><th>Hora</th><th class="right">Acción</th></tr></thead><tbody>' +
         D.positions.map(function (p) {
-          var q = D.q[p.sym] || {}, now = p.side === 'buy' ? q.bid : q.ask, pl = pnlOf(p);
-          return '<tr><td class="sym">' + p.sym + '</td><td>' + sideTag(p.side) + '</td><td>' + (p.lots === null || p.lots === undefined ? '—' : Number(p.lots).toFixed(2)) + '</td><td>' + px(p.sym, p.entry) + '</td><td>' + px(p.sym, now) + '</td>' +
-            '<td class="v2-sell">' + px(p.sym, p.sl) + '</td><td class="v2-buy">' + px(p.sym, p.tp) + '</td><td class="' + (pl < 0 ? 'v2-sell' : 'v2-buy') + '" style="font-weight:600">' + money(pl) + '</td><td>' + hhmm(p.time) + '</td>' +
+          var mark = displayPosition(p), now = mark.price, pl = mark.pnl;
+          var prefix = referenceLabel(displaySnapshot()) ? '≈ ' : '';
+          return '<tr><td class="sym">' + p.sym + '</td><td>' + sideTag(p.side) + '</td><td>' + (p.lots === null || p.lots === undefined ? '—' : Number(p.lots).toFixed(2)) + '</td><td>' + px(p.sym, p.entry) + '</td><td>' + prefix + px(p.sym, now) + '</td>' +
+            '<td class="v2-sell">' + px(p.sym, p.sl) + '</td><td class="v2-buy">' + px(p.sym, p.tp) + '</td><td class="' + (pl < 0 ? 'v2-sell' : 'v2-buy') + '" style="font-weight:600">' + prefix + money(pl) + '</td><td>' + hhmm(p.time) + '</td>' +
             '<td class="right" style="white-space:nowrap"><button class="v2-row-btn" data-act="edit" data-id="' + p.id + '" style="margin-right:6px;color:var(--text-2);border-color:var(--border);background:transparent">SL/TP</button><button class="v2-row-btn" data-act="close" data-id="' + p.id + '">Cerrar</button></td></tr>';
         }).join('') + '</tbody></table></div>';
     } else if (S.tab === 'ord') {
@@ -717,7 +794,8 @@
     setF(el, 'risk2', risk === null ? '—' : money(-risk), 'v2-sell');
     setF(el, 'reward2', rew === null ? '—' : money(rew), 'v2-buy');
     setF(el, 'rr', risk && rew ? '1 : ' + (rew / risk).toFixed(2) : '—');
-    setF(el, 'free', req === null || req === undefined ? '—' : usd(totals().free - req));
+    var available = totals();
+    setF(el, 'free', req == null || available.note || available.free == null ? '—' : usd(available.free - req));
     var cta = $('[data-f="cta"]', el);
     if (cta) {
       var verb = side === 'buy' ? 'Comprar' : 'Vender';
@@ -730,8 +808,12 @@
   function refreshTrading() {
     return Promise.all([API.getAccount(), API.getPositions(), API.getOrders(), API.getHistory()]).then(function (r) {
       D.account = r[0]; D.positions = r[1]; D.orders = r[2]; D.history = r[3];
-      seguro('cuenta', renderAcct); seguro('pestañas', renderTabs); seguro('tabla', renderTabBody);
-      seguro('graficos', drawCharts); seguro('ticket', updateTicket);
+      seguro('cuenta', renderAcct);
+      if (!punteroAbajo && !arrastre) {
+        seguro('pestañas', renderTabs); seguro('tabla', renderTabBody);
+        seguro('watchlist', renderWatch); seguro('graficos', drawCharts);
+      }
+      seguro('ticket', updateTicket);
     });
   }
   var enviando = false;

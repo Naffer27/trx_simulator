@@ -24,3 +24,13 @@ def pamm_number(value, places=2):
 @register.filter
 def usd(value):
     return "$" + pamm_number(value)
+
+
+@register.simple_tag
+def pamm_staff_configured():
+    """Match the staff preview's routing decision without opening its config."""
+    from simulator.pamm_staff_portal import config_file
+    try:
+        return config_file().is_file()
+    except OSError:
+        return False

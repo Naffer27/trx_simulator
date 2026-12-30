@@ -135,6 +135,7 @@ INSTALLED_APPS = [
     # Tu app
     "simulator",
     "pamm_config",
+    "mt5_bridge",   # puente MT5 (apagado por defecto: MT5_ENABLED=false)
 ]
 
 # Middleware
@@ -1259,3 +1260,10 @@ PAMM_ENABLED = APP_ENV == "development" and os.getenv("PAMM_ENABLED", "false").s
 LUMA_ETHEREUM_DEPOSITS_ENABLED = os.getenv('LUMA_ETHEREUM_DEPOSITS_ENABLED', '0') == '1'
 LUMA_ETHEREUM_RECEIVING_READY = os.getenv('LUMA_ETHEREUM_RECEIVING_READY', '0') == '1'
 LUMA_USD_PER_USDC = os.getenv('LUMA_USD_PER_USDC', '0')
+
+# Configuration for local copies only. Deployment keeps its own configuration.
+if APP_ENV == "development":
+    PAMM_DEMO_ACCOUNTS_DIR = BASE_DIR/".local/pamm/perfiles"
+    PAMM_CATALOG_SIGNUP_FILE = BASE_DIR/".local/pamm/catalogo.json"
+    PAMM_STAFF_CONFIG = BASE_DIR/".local/pamm/staff.json"
+    PAMM_OWNER_REPORT_DIR = BASE_DIR/".local/pamm/informes"

@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 import pyotp
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
+
+from .staff_session import staff_session
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -24,6 +26,8 @@ class OwnerTrialReportTests(TestCase):
         OpsAdminProfile.objects.create(user=self.ops, assigned_by=self.owner)
         self.reader = users.create_user("reader-demo", is_staff=True)
         self.reader.groups.add(Group.objects.create(name=OPS_PREVIEW_GROUP))
+        self.reader.user_permissions.add(Permission.objects.get(
+            content_type__app_label="simulator", codename="can_view_ops"))
         self.other = users.create_user("other-demo", is_staff=True, is_superuser=True)
         self.investor = users.create_user("investor-demo")
         self.url = reverse("simulator:pamm_ensayos_titular")
@@ -33,16 +37,19 @@ class OwnerTrialReportTests(TestCase):
         self.assertEqual(self.client.get(self.url).status_code, 302)
         for user in (self.investor, self.reader, self.ops, self.other):
             with self.subTest(user=user.username):
-                self.client.force_login(user)
+                if user.is_staff:
+                    staff_session(self.client, user)
+                else:
+                    self.client.force_login(user)
                 with patch("simulator.pamm_owner_trials._report") as protected:
                     self.assertEqual(self.client.get(self.url).status_code, 403)
                     protected.assert_not_called()
                 if user in (self.ops,self.reader):
                     self.assertNotContains(self.client.get(self.nav), self.url)
-                self.assertNotContains(self.client.get(reverse("simulator:pamm_adelanto")), self.url)
+                self.assertNotContains(self.client.get(reverse("simulator:pamm_adelanto"), {"estrategia": "atlas"}), self.url)
 
     def test_owner_sees_report_and_no_write_action(self):
-        self.client.force_login(self.owner)
+        staff_session(self.client, self.owner)
         with TemporaryDirectory() as tmp, override_settings(PAMM_OWNER_REPORT_DIR=tmp):
             self.assertContains(self.client.get(self.nav), self.url)
             marker = "Cuenta privada de ensayo"
@@ -53,7 +60,7 @@ class OwnerTrialReportTests(TestCase):
             self.assertContains(page, "Todavía no se ha cargado")
             self.assertIn("no-store", page.headers["Cache-Control"])
             self.assertEqual(self.client.post(self.url).status_code, 405)
-            self.assertNotContains(self.client.get(reverse("simulator:pamm_adelanto")), marker)
+            self.assertNotContains(self.client.get(reverse("simulator:pamm_adelanto"), {"estrategia": "atlas"}), marker)
 
     @override_settings(TOTP_STAFF_REQUIRED=True)
     def test_registered_second_factor_is_enforced_before_reading_files(self):
@@ -63,7 +70,7 @@ class OwnerTrialReportTests(TestCase):
 
     def test_admin_index_and_ops_offer_the_link_only_to_the_owner(self):
         for user in (self.owner, self.ops, self.reader, self.other):
-            self.client.force_login(user)
+            staff_session(self.client, user)
             for name in ("admin:index", "simulator:ops_panel"):
                 with self.subTest(user=user.username, name=name):
                     page = self.client.get(reverse(name))
