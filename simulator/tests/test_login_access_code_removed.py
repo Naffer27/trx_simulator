@@ -14,8 +14,10 @@ Covers:
 """
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 
 from simulator.tests.factories import make_user
 
@@ -55,8 +57,11 @@ class LoginTemplateTests(TestCase):
         self.assertNotIn('name="access_code"', self._page())
 
     def test_has_forgot_password_link(self):
-        content = self._page()
-        self.assertIn("Forgot password", content)
+        target = reverse("simulator:password_reset")
+        for language, label in (("es", "¿Olvidaste tu contraseña?"), ("en", "Forgot password?")):
+            with self.subTest(language=language):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                self.assertIn(f'<a href="{target}">{label}</a>', self._page())
 
 
 class LoginAuthTests(TestCase):

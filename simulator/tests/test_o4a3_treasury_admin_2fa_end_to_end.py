@@ -24,6 +24,7 @@ from decimal import Decimal
 import pyotp
 from django.contrib.auth.models import Permission
 from django.test import Client, TestCase, override_settings
+from simulator import staff_access
 from django.urls import reverse
 
 from simulator.models import (
@@ -121,7 +122,20 @@ def _cancel_url(pk):
 
 
 # ─────────────────────────────────────────────
-# Scenario 1 — flag False: every role enters exactly as before
+def _enter_for_role(case, user):
+    client = Client()
+    client.force_login(user)
+    if staff_access.enforced():
+        case.assertRedirects(client.get(ADMIN_INDEX_URL), TOTP_SETUP_URL, fetch_redirect_response=False)
+        case.assertFalse(client.session.get("2fa_verified"))
+        device = client.get(TOTP_SETUP_URL).context["raw_secret"]
+        response = client.post(TOTP_SETUP_URL, {"secret": device, "code": pyotp.TOTP(device).now()})
+        case.assertRedirects(response, ADMIN_INDEX_URL, fetch_redirect_response=False)
+        case.assertTrue(client.session["2fa_verified"])
+    return client
+
+
+# Scenario 1 — verify each role's access after the required steps
 # ─────────────────────────────────────────────
 
 @override_settings(TOTP_ADMIN_TREASURY_REQUIRED=False)
@@ -132,8 +146,7 @@ class FlagFalseEveryRoleUnaffectedTests(TestCase):
         self.requester = make_user(username="o4a3_s1_requester")
 
     def _assert_full_access(self, user):
-        client = Client()
-        client.force_login(user)
+        client = _enter_for_role(self, user)
         self.assertEqual(client.get(ADMIN_INDEX_URL).status_code, 200)
         self.assertEqual(client.get(CHANGELIST_URL).status_code, 200)
         return client
@@ -397,8 +410,7 @@ class NonTreasuryStaffFlagTrueTests(TestCase):
     def test_plain_staff_full_access_without_any_totp_setup(self):
         staff = make_user(username="o4a3_s8_plain", is_staff=True)
         _grant(staff, "view_treasuryoperationrequest")
-        client = Client()
-        client.force_login(staff)
+        client = _enter_for_role(self, staff)
         resp = client.get(ADMIN_INDEX_URL)
         self.assertEqual(resp.status_code, 200)
         resp = client.get(CHANGELIST_URL)

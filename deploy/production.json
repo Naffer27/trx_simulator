@@ -522,7 +522,7 @@
   "simulator/spread_admin_preview.py": "cd1fe86313885f5414c271744acfdc8f036bda49b7ab5d69cd7308755a29e4e0",
   "simulator/spread_config_cache.py": "7f6bc10f4c9d32422675d3014065ed472bab81f87833dc339191bea67395d807",
   "simulator/spread_engine.py": "36a25f57fdf5c4635cdc688719182199fc9c5b1fbbe1f5f8d52ae7fa4eac23b2",
-  "simulator/staff_access.py": "f12b8ad9dd9085c5e48d9a4452012366bde04e7fffc51a0fa780c7b4829f7be0",
+  "simulator/staff_access.py": "d2672c914c328bd4b9d861927c761cc309b16eccc84306696a1c01eda27e7933",
   "simulator/statement_files.py": "20e6e4f55daab29811796955f7a7b4884252fa22b7631120052c1ab6811d312e",
   "simulator/statements.py": "e32f000d2410a99a8a0bf42ceee6c1ebb770e9dd0a9625afeb70282b843569c1",
   "simulator/static/pamm_wallet/profit_admin.css": "e9ec19db2fae6f66fa976fba633c8906f8c14bb0387b4c18fb32c593f22d36c5",
@@ -805,7 +805,7 @@
   "simulator/ui_translations.json": "56c6e9407af2914a37824506a924ebbdf4c8b1a327ef24112f91e061054b6926",
   "simulator/urls.py": "9c48498ef6f5ad4a72f7735c78542ae96c8a24ee489d2e7916a312647e2ee2f7",
   "simulator/verified_wallets.py": "3626a912c9e7aca993e033bb812b4858fd62ae987d77a6b553143f6bbb9294e3",
-  "simulator/views.py": "6c7adbff7b589e90210e0de866ab9a5fa890f6f27840369266f66e891e543f2a",
+  "simulator/views.py": "88e2379c62ca802d0978dbfeca4badfe42e933ede40d508161a2079445c1aa3a",
   "simulator/wallet_ledger.py": "b990e5d1f2db3b8146831ac23296f6f2cb61f07a32cd36e6848c360e4165e69c",
   "simulator/wallet_practice.py": "4cd16a13f90f00f42de4981a6431650d7c5a85636ab41e7fbc842092ca547ac3",
   "simulator/watchlist_consumer.py": "3730eb88cd4b252545f4441cd51d80f7e674603c471f3a10590c88d217841769",
@@ -939,5 +939,5 @@
   "pamm_wallet/weekly_calendar.py",
   "simulator/templates/simulator/pamm_demo/adelanto/ejemplo_oro.html"
  ],
- "patch_sha256": "f7fc58007bb49f28bf25d0d99ff91323a2fae5d4ccd0926adec8249b1f15b8c3"
+ "patch_sha256": "42b2beb204bb1eb039266310350690906f2526dc22896a30e624c2bd58eb16b4"
 }

@@ -8,9 +8,8 @@ every /admin/ URL. This file does not re-test treasury_2fa_required()'s
 own truth table (already covered exhaustively in
 test_o4a1_treasury_admin_2fa_helper.py) — it drives real requests through
 the real admin URLs (Django test Client against the real URLconf) to
-prove the gate itself: flag off leaves everything unchanged, flag on
-enforces TOTP for superusers and the four Treasury permissions, staff
-without those permissions are unaffected, direct URL access is equally
+test the legacy flag and the mandatory deployed staff policy. The
+latter always takes precedence, direct URL access is equally
 protected (not just hidden buttons), admin:logout stays reachable, and
 2fa_next correctly returns the operator to the exact URL they requested.
 
@@ -24,6 +23,7 @@ import base64
 import pyotp
 from django.contrib.auth.models import Permission
 from django.test import Client, TestCase, override_settings
+from simulator import staff_access
 from django.urls import reverse
 
 from simulator.models import TOTPDevice, TreasuryOperationRequest
@@ -109,23 +109,24 @@ DASHBOARD_DATA_URL = reverse("admin:treasury_operational_dashboard_data")
 
 
 # ─────────────────────────────────────────────
-# Flag OFF (default) — behavior must be byte-for-byte unchanged
-# ─────────────────────────────────────────────
+def _assert_staff_entry(case, response):
+    if staff_access.enforced():
+        case.assertRedirects(response, TOTP_SETUP_URL, fetch_redirect_response=False)
+        case.assertEqual(response.client.session["2fa_next"], ADMIN_INDEX_URL)
+        case.assertFalse(response.client.session.get("2fa_verified"))
+    else:
+        case.assertEqual(response.status_code, 200)
+
 
 class FlagOffRegressionTests(TestCase):
-    """
-    TOTP_ADMIN_TREASURY_REQUIRED defaults to False. With it False (or
-    explicitly False), admin access for superusers, each of the four
-    Treasury permissions, and plain staff must be completely unaffected
-    by O.4a-2 — no TOTPDevice, no session flag, straight 200.
-    """
+    """The Treasury flag alone cannot override mandatory staff verification."""
 
     def test_superuser_unaffected_by_default(self):
         su = make_user(username="o4a2_flagoff_su", is_staff=True, is_superuser=True)
         client = Client()
         client.force_login(su)
         resp = client.get(ADMIN_INDEX_URL)
-        self.assertEqual(resp.status_code, 200)
+        _assert_staff_entry(self, resp)
 
     def test_each_treasury_permission_unaffected_by_default(self):
         for codename in TREASURY_PERMISSIONS:
@@ -135,7 +136,7 @@ class FlagOffRegressionTests(TestCase):
                 client = Client()
                 client.force_login(user)
                 resp = client.get(ADMIN_INDEX_URL)
-                self.assertEqual(resp.status_code, 200)
+                _assert_staff_entry(self, resp)
 
     @override_settings(TOTP_ADMIN_TREASURY_REQUIRED=False)
     def test_explicit_flag_false_unaffected(self):
@@ -144,7 +145,7 @@ class FlagOffRegressionTests(TestCase):
         client = Client()
         client.force_login(user)
         resp = client.get(ADMIN_INDEX_URL)
-        self.assertEqual(resp.status_code, 200)
+        _assert_staff_entry(self, resp)
 
     def test_plain_staff_unaffected_by_default(self):
         staff = make_user(username="o4a2_flagoff_staff", is_staff=True)
@@ -152,7 +153,7 @@ class FlagOffRegressionTests(TestCase):
         client = Client()
         client.force_login(staff)
         resp = client.get(ADMIN_INDEX_URL)
-        self.assertEqual(resp.status_code, 200)
+        _assert_staff_entry(self, resp)
 
 
 # ─────────────────────────────────────────────
@@ -293,7 +294,7 @@ class FlagOnSessionVerifiedTests(TestCase):
 
 
 # ─────────────────────────────────────────────
-# Staff without any Treasury permission — unaffected even with flag True
+# Staff without a Treasury role still follow the global staff policy.
 # ─────────────────────────────────────────────
 
 @override_settings(TOTP_ADMIN_TREASURY_REQUIRED=True)
@@ -305,14 +306,14 @@ class NonTreasuryStaffUnaffectedTests(TestCase):
         client = Client()
         client.force_login(staff)
         resp = client.get(ADMIN_INDEX_URL)
-        self.assertEqual(resp.status_code, 200)
+        _assert_staff_entry(self, resp)
 
     def test_plain_staff_never_redirected_to_totp_pages(self):
         staff = make_user(username="o4a2_nontreasury_staff2", is_staff=True)
         client = Client()
         client.force_login(staff)
         resp = client.get(ADMIN_INDEX_URL)
-        self.assertNotEqual(resp.status_code, 302)
+        _assert_staff_entry(self, resp)
 
 
 # ─────────────────────────────────────────────
@@ -332,6 +333,13 @@ class DirectUrlBypassPreventionTests(TestCase):
     def setUp(self):
         self.requester = make_user(username="o4a2_bypass_requester")
         self.wallet = make_wallet()
+
+    def _assert_post_denied(self, response):
+        if staff_access.enforced():
+            self.assertEqual(response.status_code, 403)
+            self.assertFalse(response.client.session.get("2fa_verified"))
+        else:
+            self.assertRedirects(response, TOTP_SETUP_URL, fetch_redirect_response=False)
 
     def _unverified_client(self, *codenames):
         user = make_user(username=f"o4a2_bypass_{'_'.join(codenames) or 'plain'}", is_staff=True)
@@ -358,7 +366,7 @@ class DirectUrlBypassPreventionTests(TestCase):
         resp = client.get(_approve_url(tor.pk))
         self.assertRedirects(resp, TOTP_SETUP_URL, fetch_redirect_response=False)
         resp = client.post(_approve_url(tor.pk), data={})
-        self.assertRedirects(resp, TOTP_SETUP_URL, fetch_redirect_response=False)
+        self._assert_post_denied(resp)
         tor.refresh_from_db()
         self.assertEqual(tor.status, TreasuryOperationRequest.ST_PENDING)
 
@@ -366,7 +374,7 @@ class DirectUrlBypassPreventionTests(TestCase):
         tor = _make_pending_request(wallet=self.wallet, requested_by=self.requester)
         client, _ = self._unverified_client("can_review_treasury_request")
         resp = client.post(_reject_url(tor.pk), data={"rejection_reason": "x"})
-        self.assertRedirects(resp, TOTP_SETUP_URL, fetch_redirect_response=False)
+        self._assert_post_denied(resp)
         tor.refresh_from_db()
         self.assertEqual(tor.status, TreasuryOperationRequest.ST_PENDING)
 
@@ -377,7 +385,7 @@ class DirectUrlBypassPreventionTests(TestCase):
         )
         client, _ = self._unverified_client("can_execute_treasury_request")
         resp = client.post(_execute_url(tor.pk), data={})
-        self.assertRedirects(resp, TOTP_SETUP_URL, fetch_redirect_response=False)
+        self._assert_post_denied(resp)
         tor.refresh_from_db()
         self.assertEqual(tor.status, TreasuryOperationRequest.ST_APPROVED)
         self.assertIsNone(tor.wallet_transaction)
@@ -389,7 +397,7 @@ class DirectUrlBypassPreventionTests(TestCase):
         )
         client, _ = self._unverified_client("can_recover_treasury_execution")
         resp = client.post(_recover_url(tor.pk), data={"recovery_reason": "x"})
-        self.assertRedirects(resp, TOTP_SETUP_URL, fetch_redirect_response=False)
+        self._assert_post_denied(resp)
         tor.refresh_from_db()
         self.assertEqual(tor.status, TreasuryOperationRequest.ST_EXECUTING)
 
@@ -397,7 +405,7 @@ class DirectUrlBypassPreventionTests(TestCase):
         tor = _make_pending_request(wallet=self.wallet, requested_by=self.requester)
         client, _ = self._unverified_client("can_review_treasury_request")
         resp = client.post(_cancel_url(tor.pk), data={})
-        self.assertRedirects(resp, TOTP_SETUP_URL, fetch_redirect_response=False)
+        self._assert_post_denied(resp)
         tor.refresh_from_db()
         self.assertEqual(tor.status, TreasuryOperationRequest.ST_PENDING)
 

@@ -4324,6 +4324,7 @@ def ops_panel_view(request):
 # 2FA — TOTP Setup + Verify views
 # ──────────────────────────────────────────────────────────────
 
+@never_cache
 @login_required
 def totp_setup_view(request):
     """
@@ -4337,35 +4338,67 @@ def totp_setup_view(request):
     )
     from .audit import log_audit, EV_ADMIN_ACTION
 
-    # Already has confirmed device?
+    from django.core import signing
+    from django.utils.crypto import constant_time_compare, salted_hmac
+    from . import staff_access
+
+    staff = request.user.is_staff and staff_access.enforced()
+    pending = "staff_totp_setup"
+    salt = "money.staff.setup.v1"
+
+    def binding(secret):
+        return salted_hmac(salt, f"{request.user.pk}:{secret}", algorithm="sha256").hexdigest()
+
     existing = TOTPDevice.objects.filter(user=request.user, confirmed=True).first()
+    if staff and existing:
+        request.session.pop(pending, None)
+        if request.method == "POST":
+            return HttpResponse(status=403)
+        if not totp_session_verified(request):
+            request.session["2fa_next"] = request.path
+            return redirect("simulator:totp_verify")
+
     error = None
 
     if request.method == "POST":
         code   = request.POST.get("code", "").strip()
         secret = request.POST.get("secret", "").strip()
 
+        if staff:
+            try:
+                proof = signing.loads(request.session.pop(pending, ""), salt=salt, max_age=600)
+            except signing.BadSignature:
+                return redirect("simulator:totp_setup")
+            if not constant_time_compare(proof, binding(secret)):
+                return HttpResponse(status=403)
         if not secret or not code:
             error = "Código o secreto inválido."
         elif verify_totp_code(secret, code):
-            # AUDIT-04a — snapshot before update_or_create() silently
-            # overwrites an already-confirmed device's secret on a re-enable.
-            # No lock needed here: two concurrent enables are two distinct
-            # legitimate attempts, not a duplication bug — OneToOneField
-            # already guarantees exactly one TOTPDevice row regardless.
-            _existing_before = TOTPDevice.objects.filter(user=request.user).first()
-            _had_existing = bool(_existing_before and _existing_before.confirmed)
-            _previous_confirmed_at = _existing_before.confirmed_at if _existing_before else None
-
-            # Save or update device
-            TOTPDevice.objects.update_or_create(
-                user=request.user,
-                defaults={
-                    "secret":       _encrypt_secret(secret),
-                    "confirmed":    True,
-                    "confirmed_at": timezone.now(),
-                },
-            )
+            defaults = {
+                "secret": _encrypt_secret(secret),
+                "confirmed": True,
+                "confirmed_at": timezone.now(),
+            }
+            with transaction.atomic():
+                if staff:
+                    # Serialize enrolment across sessions and recheck the staff revision.
+                    current = staff_access.User.objects.select_for_update().get(pk=request.user.pk)
+                    if not (current.is_staff and current.is_active and
+                            staff_access.fresh_session(current, request.session)):
+                        return HttpResponse(status=403)
+                before = TOTPDevice.objects.filter(user=request.user).first()
+                _had_existing = bool(before and before.confirmed)
+                _previous_confirmed_at = before.confirmed_at if before else None
+                if staff and _had_existing:
+                    return HttpResponse(status=403)
+                TOTPDevice.objects.update_or_create(user=request.user, defaults=defaults)
+                if staff:
+                    event = staff_access.StaffAccessEvent.objects.create(
+                        subject_id=current.pk, actor_id=current.pk, source="staff.totp.enrolled",
+                    )
+                    request.session[staff_access.SESSION_KEY] = event.pk
+            if staff:
+                request.session.cycle_key()
             mark_session_verified(request)
             security_log("auth.2fa_enabled", level="info", username=request.user.username, user_id=request.user.pk)
             log_audit(request, EV_ADMIN_ACTION, f"2FA enabled for user {request.user.username}")
@@ -4382,12 +4415,16 @@ def totp_setup_view(request):
                     ),
                 },
             )
+            if staff:
+                return redirect(staff_access.consume_return_path(request))
             return redirect("simulator:home")
         else:
             error = "Código incorrecto. Intenta de nuevo."
 
-    # GET — generate fresh secret for setup
+    # Keep only a signed, time-limited binding in the enrolling staff session.
     raw_secret = generate_totp_secret()
+    if staff and not existing:
+        request.session[pending] = signing.dumps(binding(raw_secret), salt=salt)
     uri        = get_totp_uri(raw_secret, request.user.username)
     import base64 as _b64
     qr_b64 = _b64.b64encode(generate_qr_png(uri)).decode()
@@ -4400,6 +4437,7 @@ def totp_setup_view(request):
     })
 
 
+@never_cache
 @login_required
 def totp_verify_view(request):
     """
@@ -4409,9 +4447,11 @@ def totp_verify_view(request):
     from .models import TOTPDevice
     from .two_factor import verify_totp_code, mark_session_verified, totp_session_verified
 
+    from .staff_access import consume_return_path
+
     # Already verified this session?
     if totp_session_verified(request):
-        next_url = request.session.pop("2fa_next", None) or "simulator:home"
+        next_url = consume_return_path(request)
         return redirect(next_url)
 
     device = TOTPDevice.objects.filter(user=request.user, confirmed=True).first()
@@ -4448,7 +4488,7 @@ def totp_verify_view(request):
         if verify_totp_code(device.secret, code):
             mark_session_verified(request)
             security_log("auth.2fa_verified", level="info", username=request.user.username, user_id=request.user.pk)
-            next_url = request.session.pop("2fa_next", None) or "simulator:home"
+            next_url = consume_return_path(request)
             return redirect(next_url)
         else:
             error = "Código incorrecto."

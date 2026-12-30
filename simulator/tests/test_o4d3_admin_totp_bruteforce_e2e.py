@@ -24,7 +24,7 @@ from django.contrib.auth.models import Permission
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from simulator import broker_audit as _audit
+from simulator import broker_audit as _audit, staff_access
 from simulator.models import (
     BrokerAuditEvent, InternalTransfer, TOTPDevice, TreasuryOperationRequest,
     Wallet, WalletTransaction,
@@ -116,6 +116,18 @@ class _RedisCleanupMixin:
 # SECTION 1 — Admin login E2E matrix
 # ═══════════════════════════════════════════════════════════════════════
 
+def _assert_password_stage(case, response, *, enrolled=False):
+    case.assertRedirects(response, ADMIN_INDEX_URL, fetch_redirect_response=False)
+    gate = response.client.get(ADMIN_INDEX_URL)
+    if staff_access.enforced():
+        target = TOTP_VERIFY_URL if enrolled else TOTP_SETUP_URL
+        case.assertRedirects(gate, target, fetch_redirect_response=False)
+        case.assertFalse(response.client.session.get("2fa_verified"))
+        case.assertEqual(response.client.session["2fa_next"], ADMIN_INDEX_URL)
+    else:
+        case.assertEqual(gate.status_code, 200)
+
+
 class AdminLoginE2EMatrixTests(_RedisCleanupMixin, TestCase):
 
     def setUp(self):
@@ -187,7 +199,7 @@ class AdminLoginE2EMatrixTests(_RedisCleanupMixin, TestCase):
             ADMIN_LOGIN_URL,
             {"username": self.username, "password": "testpass123", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_password_stage(self, resp)
 
     def test_correct_login_works_after_window_expiry(self):
         client = Client(REMOTE_ADDR="203.0.113.77")
@@ -203,7 +215,7 @@ class AdminLoginE2EMatrixTests(_RedisCleanupMixin, TestCase):
             ADMIN_LOGIN_URL,
             {"username": self.username, "password": "testpass123", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_password_stage(self, resp)
 
     # E. Information disclosure
     def test_429_response_reveals_nothing(self):
@@ -290,6 +302,12 @@ class TotpE2EMatrixTests(_RedisCleanupMixin, TestCase):
 
         with self.settings(TOTP_ADMIN_TREASURY_REQUIRED=True):
             target = _execute_url(tor.pk) + "?ref=audit-trace-123"
+            if staff_access.enforced():
+                # The permission was granted after login. The old session must first expire.
+                self.assertRedirects(self.client.get(target), reverse("simulator:login"),
+                                     fetch_redirect_response=False)
+                self.assertNotIn("_auth_user_id", self.client.session)
+                self.client.force_login(self.user)
             resp = self.client.get(target)
             self.assertRedirects(resp, TOTP_VERIFY_URL, fetch_redirect_response=False)
             self.assertEqual(self.client.session.get("2fa_next"), target)
@@ -383,7 +401,7 @@ class CombinedPasswordTotpAttackTests(_RedisCleanupMixin, TestCase):
             ADMIN_LOGIN_URL,
             {"username": self.username, "password": "RealPassword!1", "next": ADMIN_INDEX_URL},
         )
-        self.assertRedirects(resp, ADMIN_INDEX_URL)
+        _assert_password_stage(self, resp, enrolled=True)
 
     def test_totp_counter_independent_of_login_counter(self):
         # Drive the IP login counter to its threshold — distinct
@@ -503,7 +521,7 @@ class RedisDownAndLoadTestModeTests(_RedisCleanupMixin, TestCase):
                 ADMIN_LOGIN_URL,
                 {"username": username, "password": "RealPassword!1", "next": ADMIN_INDEX_URL},
             )
-            self.assertRedirects(resp, ADMIN_INDEX_URL)
+            _assert_password_stage(self, resp)
 
     @override_settings(TOTP_ADMIN_TREASURY_REQUIRED=True)
     def test_redis_down_totp_rate_limit_fail_open_but_totp_still_required(self):

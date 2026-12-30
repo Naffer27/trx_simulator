@@ -1,7 +1,9 @@
 """Staff policy. No account mutations, staff grants or provider calls on installation."""
 import os
+import re
 from contextvars import ContextVar
 from functools import wraps
+from urllib.parse import unquote, urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -11,11 +13,12 @@ from django.contrib.auth.signals import user_logged_in
 from django.core.exceptions import PermissionDenied
 from django.db import connections
 from django.db.models import Q
-from django.db.models.signals import m2m_changed, pre_delete, pre_save, post_save
+from django.db.models.signals import m2m_changed, post_delete, pre_delete, pre_save, post_save
 from django.dispatch import receiver
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from .models import StaffAccessEvent, TOTPDevice
 from .permission_levels import is_ops_admin
@@ -99,6 +102,52 @@ def require_staff_session(request, get_response):
         acting_user.reset(token)
 
 
+def return_path(request):
+    """Only keep non-sensitive, bounded Treasury filters on a staff GET."""
+    name = request.resolver_match.url_name
+    path = request.path
+    if "admin" not in request.resolver_match.namespaces or not request.META.get("QUERY_STRING"):
+        return path
+    if name == "simulator_treasuryoperationrequest_changelist":
+        from .models import TreasuryOperationRequest as Operation
+        def allowed_status(value):
+            return value in dict(Operation.STATUS_CHOICES)
+
+        checks = {
+            "status": allowed_status,
+            "status__exact": allowed_status,
+            "o": re.compile(r"-?[0-9]{1,2}(?:\.-?[0-9]{1,2}){0,7}").fullmatch,
+            "p": re.compile(r"[0-9]{1,6}").fullmatch,
+        }
+    elif name == "treasury_request_execute":
+        checks = {"ref": re.compile(r"[A-Za-z0-9_-]{1,64}").fullmatch}
+    else:
+        return path
+    kept = [(k, vs[0]) for k, vs in request.GET.lists()
+            if k in checks and len(vs) == 1 and checks[k](vs[0])]
+    return path + ("?" + urlencode(kept) if kept else "")
+
+
+def consume_return_path(request):
+    """Consume at most once. Only a local absolute path may follow 2FA."""
+    value = request.session.pop("2fa_next", None)
+    if isinstance(value, str) and len(value) <= 2048 and value.startswith("/"):
+        decoded = unquote(value)
+        if ("\\" not in decoded and not decoded.startswith("//")
+                and not any(ord(c) < 32 for c in decoded)
+                and url_has_allowed_host_and_scheme(value, allowed_hosts=set())):
+            return value
+    return reverse("simulator:home")
+
+
+@receiver(post_delete, sender=TOTPDevice, dispatch_uid="mb.staff.totp.removed")
+def revoke_staff_device(sender, instance, using, **kwargs):
+    # Same transaction as self-service removal or emergency recovery.
+    if (enforced() and instance.confirmed and
+            User.objects.using(using).filter(pk=instance.user_id, is_staff=True).exists()):
+        changed([instance.user_id], "staff.totp.removed", using=using)
+
+
 def check_view(request):
     if not enforced() or not request.user.is_authenticated:
         return
@@ -135,7 +184,7 @@ def check_view(request):
         if media or request.method != "GET" or (admin and name.startswith("simulator_residence")):
             raise PermissionDenied("Verifique el segundo factor para continuar.")
         if request.method == "GET":
-            request.session["2fa_next"] = request.path
+            request.session["2fa_next"] = return_path(request)
         return redirect("simulator:totp_verify" if device else "simulator:totp_setup")
     # A previously combined assignment must be resolved before finance actions.
     if admin and request.method not in ("GET", "HEAD", "OPTIONS") and not user.is_superuser:

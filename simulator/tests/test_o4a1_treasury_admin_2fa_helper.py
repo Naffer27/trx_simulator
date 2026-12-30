@@ -18,6 +18,9 @@ behavior, in isolation.
 """
 from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from simulator import staff_access
 
 from simulator.two_factor import treasury_2fa_required
 from simulator.tests.factories import make_user
@@ -86,7 +89,12 @@ class TreasuryTwoFaRequiredHelperTests(TestCase):
     def test_multiple_treasury_permissions_returns_true(self):
         user = make_user(is_staff=True)
         _grant(user, "can_submit_treasury_request")
-        _grant(user, "can_review_treasury_request")
+        if staff_access.enforced():
+            with self.assertRaises(PermissionDenied), transaction.atomic():
+                _grant(user, "can_review_treasury_request")
+            self.assertEqual(staff_access.financial_roles(user.pk), {"can_submit_treasury_request"})
+        else:
+            _grant(user, "can_review_treasury_request")
         self.assertTrue(treasury_2fa_required(user))
 
     def test_never_raises_for_any_input_combination(self):
