@@ -59,6 +59,7 @@ class StrategyDraftAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         return [
+            path("distribucion-real/", self.admin_site.admin_view(self.distribution), name="pamm_distribution"),
             path("conciliacion-real/", self.admin_site.admin_view(self.reconciliation),
                  name="pamm_real_control"),
             path("ejecucion-real/", self.admin_site.admin_view(self.real_books), name="pamm_real_books"),
@@ -69,6 +70,10 @@ class StrategyDraftAdmin(admin.ModelAdmin):
             path("contratos-y-reparto/", self.admin_site.admin_view(self.contracts), name="pamm_contracts"),
             path("ensayos/", self.admin_site.admin_view(self.trial_history), name="pamm_trial_history"),
         ] + super().get_urls()
+
+    def distribution(self, request):
+        from .distribution_views import panel
+        return panel(request, self.admin_site)
 
     def reconciliation(self, request):
         from .control import panel

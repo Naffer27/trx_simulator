@@ -50,6 +50,13 @@ class SignedCloseTests(TestCase):
         self.assertEqual(inspect_close(self.pool, recovered)[0], 'ok')
         self.assertEqual(reconcile_wallet(self.users['inversor-a'].wallet.pk)['stored'], 2500)
 
+    def test_intraday_lot_rounding_follows_final_nav(self):
+        from .account_detail import by_holding
+        units = [(3, "1"), (1, "1"), (2, "1")]
+        self.assertEqual(dict(by_holding(D("300.03"),units)),dict.fromkeys([1,2,3],D("100.01")))
+        self.assertEqual(by_holding(D("299.99"),units)[2],D("99.99"))
+        self.assertEqual(by_holding(D("300.01"),units)[3],D("100.01"))
+
     def test_half_cent_split_and_repeated_signature(self):
         self.pool.master_contracts.create(master=self.pool.master, share_percent='62.50', from_period=2,
                                           author=self.users['revisor'], reference='ensayo')

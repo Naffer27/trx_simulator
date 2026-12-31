@@ -35,6 +35,19 @@ def split(amount, weights):
     return {i: settlement.dollars(sign * n) for i, n in zip(ids, portions)}
 
 
+def by_holding(amount, holdings):
+    """Use the same unit fractions, stable lot order and cumulative NAV as settlement."""
+    active = [(w, Fraction(u)) for w, u in holdings if Fraction(u) > 0]
+    if not active or amount < 0:
+        return None
+    total = sum(u for _, u in active)
+    cents = settlement.distribute_cents([Fraction(amount) * 100 * u / total for _, u in active])
+    values = defaultdict(Decimal)
+    for (wallet, _), n in zip(active, cents):
+        values[wallet] += settlement.dollars(n)
+    return values
+
+
 def stamp(value):
     return value.astimezone(utc.utc).strftime("%d/%m/%Y %H:%M") if value else None
 
@@ -119,6 +132,20 @@ def intraday(pool, now):
                 for wallet, amount in parts.items():
                     open_parts[wallet] += amount
         history.append(row)
+    # A flat segment with unchanged ownership can be reconciled to the signed
+    # close exactly. Never infer an opening NAV across an entry or an open position.
+    if (realized is not None and not positions and balance == equity and balance - closed == pool.equity
+            and not any(at[0] == pool.next_period and at[1] >= midnight.timestamp()
+                        for at, _, _ in ownership.boundaries)
+            and all(f.ticket.period == pool.next_period and f.executed_at >= midnight
+                    for f in fills if f.pk in exits and exits[f.pk].executed_at >= midnight)):
+        holdings = list(pool.lots.order_by("pk").values_list("wallet_id", "units"))
+        start = by_holding(pool.equity, holdings)
+        end = by_holding(balance, holdings)
+        if start is not None and end is not None:
+            adjusted = {w: end[w] - start[w] for w in start}
+            if sum(adjusted.values()) == closed:
+                realized = adjusted
     return balance, equity, closed, realized, open_parts, rows, history, cash_adjustments
 
 
@@ -150,7 +177,9 @@ def snapshot(pool, *, share=False):
     draft = pool.periods.filter(number=pool.next_period, approved_at__isnull=True, withdrawn_at__isnull=True).first()
     issue = pool.dailycloseissue_set.filter(number=pool.next_period).first()
     weights, peaks = defaultdict(Fraction), defaultdict(Fraction)
-    for wallet, units, high in pool.lots.values_list("wallet_id", "units", "high_water"):
+    holdings = []
+    for wallet, units, high in pool.lots.order_by("pk").values_list("wallet_id", "units", "high_water"):
+        holdings.append((wallet, units))
         weights[wallet] += Fraction(units)
         peaks[wallet] += Fraction(units) * Fraction(high)
     fees, since, closes = signed_history(pool)
@@ -165,6 +194,9 @@ def snapshot(pool, *, share=False):
     if daily:
         balance, equity, closed, realized, open_parts, positions, history, cash_adjustments = intraday(pool, now)
     balances, equities = split(balance, weights), split(equity, weights) if equity is not None else {}
+    if daily and not positions and equity is not None:
+        equities = by_holding(equity, holdings) or equities
+        balances = by_holding(balance, holdings) or balances
     total = sum(weights.values())
     pending = movements(pool, draft, issue)
     ids = {pool.master_id, *pool.members.values_list("pk", flat=True), *weights, *fees, *since, *(m["wallet"] for m in pending)}

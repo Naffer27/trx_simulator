@@ -224,3 +224,30 @@ class OrderTicket(models.Model):
         default_permissions = ()
         constraints = [models.CheckConstraint(condition=models.Q(filled__gte=0) & ~models.Q(signed_units=0),
                                                name="pamm_ticket_units")]
+
+
+class Distribution(_History):
+    """One append-only statement per proof. Member keys never go to financial summaries."""
+    proof = models.OneToOneField(CloseProof, on_delete=models.PROTECT)
+    body = models.JSONField()
+    digest = models.CharField(max_length=64)
+
+
+class ExecutionClaim(_History):
+    """One master alias per source. A correction can only reuse its own references."""
+    master = models.CharField(max_length=40)
+    reference = models.CharField(max_length=140)
+    close = models.ForeignKey(RealPammClose, on_delete=models.PROTECT)
+
+    class Meta(_History.Meta):
+        constraints = [models.UniqueConstraint(fields=["master", "reference"], name="pamm_master_execution_once")]
+
+
+class MemberReceipt(_History):
+    distribution = models.ForeignKey(Distribution, on_delete=models.PROTECT)
+    member = models.PositiveBigIntegerField(db_index=True)
+    body = models.JSONField()
+    digest = models.CharField(max_length=64)
+
+    class Meta(_History.Meta):
+        constraints = [models.UniqueConstraint(fields=["distribution", "member"], name="pamm_one_member_receipt")]

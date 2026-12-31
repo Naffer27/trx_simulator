@@ -61,7 +61,7 @@ def open_allocation(pool, ownership, positions, now):
 
 
 def intraday(pool,now):
-    from .account_detail import split, stamp
+    from .account_detail import split, stamp, by_holding
     from .daily_offers import trading_day_start
     balance,equity,positions=money_state(pool,display=True)
     entries=LedgerEntry.objects.filter(account_id=pool.trading_account_id)
@@ -112,7 +112,8 @@ def intraday(pool,now):
         if same_day and (carried is not None or not Decimal(previous.fictitious_execution["unrealized"])):
             for wallet, value in deposits.values_list("wallet_id", "value"):
                 opening[wallet] += value
-            equities = split(equity, ownership.latest)
+            holdings = list(pool.lots.order_by("pk").values_list("wallet_id", "units"))
+            equities = (by_holding(equity, holdings) if not positions else None) or split(equity, ownership.latest)
             parts = {w: equities.get(w, 0) - opening[w] - open_parts.get(w, 0)
                      for w in set(opening) | set(equities)}
             for wallet, value in (carried or {}).items():

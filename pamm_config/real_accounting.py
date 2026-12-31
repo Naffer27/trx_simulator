@@ -34,7 +34,15 @@ def validate(row, *, at=None):
         raise ValueError("Los importes del cierre no cuadran.")
 
 
-def record_close(*, source, close_id, fund_id, period, receipt, approved_at, scope, currency, book,
+def record_close(**fields):
+    """Legacy producer only. Registered funds must use the signed per-member path."""
+    from .models import FundPlan
+    if FundPlan.objects.filter(fund=fields.get("fund_id")).exists():
+        raise ValueError("La ficha requiere reparto individual firmado.")
+    return _record_signed(**fields)
+
+
+def _record_signed(*, source, close_id, fund_id, period, receipt, approved_at, scope, currency, book,
                  status, reconciled, broker_cents, manager_cents, net_cents, fee_cents, gross_cents):
     """Idempotent receipt. Return True on insert, False on an exact retry."""
     if source != "pamm_real":
@@ -61,15 +69,25 @@ def read_snapshot(*, at=None):
     """One consistent SELECT from the isolated internal journal, never practice data."""
     rows = []
     from django.db.models import OuterRef, Subquery
-    from .models import CloseProof
+    from .models import CloseProof, Distribution, MemberReceipt
+    from django.db.models import Count
     from .settlement import AMOUNTS, gaps
     proof = CloseProof.objects.filter(close_id=OuterRef("pk")).order_by("-version")
+    receipts = MemberReceipt.objects.filter(distribution_id=OuterRef("pk")).values("distribution_id").annotate(n=Count("pk"))
+    dist = Distribution.objects.filter(proof_id=OuterRef("pk")).annotate(n=Subquery(receipts.values("n")[:1]))
+    proof = proof.annotate(seal=Subquery(dist.values("digest")[:1]), size=Subquery(dist.values("n")[:1]))
     records = RealPammClose.objects.annotate(
+        allocation_digest=Subquery(proof.values("seal")[:1]),
+        allocation_size=Subquery(proof.values("size")[:1]),
         latest=Subquery(proof.values("projection")[:1])).order_by("-approved_at", "-pk")
     schedules, periods = {}, {}
     cutoff = (at or timezone.now()).astimezone(tz.utc)
     for row in records.iterator(chunk_size=500):
         if row.latest is not None:
+            if (not row.allocation_digest or row.latest.get("allocation") != row.allocation_digest
+                    or row.latest.get("members") != (row.allocation_size or 0)):
+                return dict(scope="REAL", currency="USD", complete=False, missing={row.fund_id: [(row.period,row.period)]},
+                            as_of=cutoff.isoformat(), count=0, closures=[])
             # Amendments restate the original period without double-counting revenue.
             for key in AMOUNTS:
                 setattr(row, key, row.latest[key])

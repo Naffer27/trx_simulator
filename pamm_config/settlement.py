@@ -146,8 +146,11 @@ def verify(plan, doc, signatures, keys, *, rehearsal=False):
         position[symbol] = position.get(symbol, D(0)) + (units if order["side"] == "buy" else -units)
         require(all(type(order[k]) is int for k in ("cash", "cost")) and order["cost"] >= 0,
                 "Resultado o coste de ejecución incorrecto.")
-        change += order["cash"] - order["cost"]
-    require(not any(position.values()) and change == doc["closing"] - doc["opening"] == doc["gross_cents"],
+        require(type(order.get("swap", 0)) is int, "Swap no válido.")
+        change += order["cash"] - order["cost"] + order.get("swap", 0)
+    funding = sum(lot["capital"] for join in doc.get("distribution", {}).get("joins", [])
+                  for lot in join["lots"])
+    require(not any(position.values()) and change == doc["closing"] - doc["opening"] - funding == doc["gross_cents"],
             "Las órdenes y el extracto no cuadran al centavo.")
     fields = dict(fund_id=plan.fund, period=period, approved_at=approved, book="A", scope="REAL",
                   status="APPROVED", currency="USD", reconciled=True, close_id=doc["close_id"],
@@ -162,13 +165,17 @@ def accept(document, signatures):
         raise ValueError("Recepción real desconectada.")
     try:
         with transaction.atomic():
+            # Always lock revisions in a consistent order, including corrections.
+            FundPlan.objects.select_for_update().filter(fund=document["fund"]).order_by("pk").first()
             plan = FundPlan.objects.select_for_update().get(fund=document["fund"], revision=document["revision"])
             keys = _TRUST.get((plan.fund, plan.revision), {})
             fields = verify(plan, document, signatures, keys)
             digest = fingerprint(document)
             if CloseProof.objects.filter(digest=digest).exists():
                 return False
+            from .distribution import prepare, record
             prior = document.get("supersedes")
+            close = None
             if prior:
                 close = RealPammClose.objects.select_for_update().get(close_id=fields["close_id"],
                     fund_id=plan.fund, period=fields["period"])
@@ -179,15 +186,18 @@ def accept(document, signatures):
                         and not RealPammClose.objects.filter(receipt=fields["receipt"]).exists(),
                         "La rectificación debe justificar y enlazar la última versión.")
                 version = last.version + 1
-            else:
-                require(real_accounting.record_close(source="pamm_real", **fields),
+            body, members, refs = prepare(plan, document, close)
+            if not prior:
+                require(real_accounting._record_signed(source="pamm_real", **fields),
                         "Ya existe un cierre con esta referencia.")
                 close = RealPammClose.objects.get(close_id=fields["close_id"])
                 version = 1
-            CloseProof.objects.create(close=close, plan=plan, receipt=fields["receipt"], digest=digest,
+            proof = CloseProof.objects.create(close=close, plan=plan, receipt=fields["receipt"], digest=digest,
                 version=version, evidence={"document": document, "signatures": signatures},
-                projection={"calendar": calendar(plan), **{k: fields[k] for k in AMOUNTS}})
+                projection={"calendar": calendar(plan), "allocation": fingerprint(body), "members": len(members),
+                            **{k: fields[k] for k in AMOUNTS}})
+            record(proof, body, members, refs)
             return True
-    except (FundPlan.DoesNotExist, RealPammClose.DoesNotExist, KeyError, TypeError, IntegrityError,
+    except (FundPlan.DoesNotExist, RealPammClose.DoesNotExist, KeyError, TypeError, AttributeError, IntegrityError,
             InvalidOperation, OverflowError) as exc:
         raise ValueError("Cierre incompatible, duplicado o incompleto.") from exc

@@ -1,0 +1,69 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#dist {--edge:var(--hairline-color,#dbe2ed);--ink:#122335;--accent:#ffda72;max-width:1160px;font-size:15px;line-height:1.48;overflow-wrap:anywhere}
+#dist * {box-sizing:border-box;min-width:0}
+#dist section,#dist .head {padding:clamp(14px,2vw,24px);margin-bottom:18px;border:1px solid var(--edge);border-radius:14px}
+#dist h2,#dist h3,#dist p {padding:0;margin:0;background:none;color:inherit;text-transform:none;letter-spacing:normal}
+#dist h2{font-size:21px;font-weight:650}#dist h3{font-size:17px;font-weight:bold}
+#dist .head {background:var(--ink);color:#f5f9ff;border:none}
+#dist .head a,#dist .kicker {color:var(--accent)}
+#dist .kicker {font-size:12px;letter-spacing:.1em;font-weight:bold;margin-bottom:6px}
+#dist .head p{color:#cedceb;margin:.5em 0 1em}
+#dist a{text-decoration:underline;text-underline-offset:3px}
+#dist .options {display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+#dist .options a{font-size:14px;border:1px solid var(--edge);border-radius:20px;padding:9px 14px;text-decoration:none}
+#dist .options a[aria-current],#dist .options a:hover{background:#ffda72;color:#18263a;border-color:#e1bd52}
+#dist .money,#dist .sum {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;font-variant-numeric:tabular-nums}
+#dist .money {padding:16px 0}#dist .money div{padding:13px;background:var(--ink);border-radius:10px;color:#d3e1f0;font-size:13px}
+#dist b {font-weight:600;display:block;font-size:17px}
+#dist .money b {font-size:clamp(17px,2vw,23px);color:white}#dist .money div:last-child b{color:var(--accent)}
+#dist details,#dist .move,#dist .cut{border-top:1px solid var(--edge);padding:13px 0}
+#dist summary {cursor:pointer;font-weight:600}
+#dist .sum {font-weight:400;font-size:13px;margin-top:10px}
+#dist .move{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;font-size:13px}
+#dist .move small{display:block;font-size:12px}
+#dist .state{margin:12px 0;background:#e0f5ec;color:#114936;border-radius:8px;padding:12px}
+#dist .warn{background:#fff0d4;color:#704713}
+@media(max-width:720px){#dist .money,#dist .sum,#dist .move{grid-template-columns:1fr 1fr}#dist .options a{font-size:13px;padding:9px 10px}#dist section,#dist .head{padding:12px}#dist .money div{padding:9px}#dist .money b,#dist b{font-size:15px}}
+</style>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Distribución</div>{% endblock %}
+{% block content %}
+<div id="dist">
+ <div class="head">
+  <div class="kicker">LIBRO A &nbsp; / &nbsp; USD &nbsp; / &nbsp; SOLO LECTURA</div>
+  <h2>Distribución por inversor</h2>
+  <p>LP desconectada. Los ejemplos usan importes ficticios y no generan órdenes, abonos ni ingresos.</p>
+  <a href="{% url 'admin:pamm_real_control' %}">Conciliación PAMM REAL</a> &nbsp; · &nbsp;
+  <a href="{% url 'admin:pamm_real_books' %}">Política de ejecución</a>
+ </div>
+ <section>
+  <h2>Cierres REAL</h2>
+  {% if missing %}<p class="state warn" role="alert">Hay cortes pendientes de conciliación. Los totales no están confirmados.</p>{% endif %}
+  {% for item in records %}
+   <div class="cut"><a href="?cut={{ item.pk }}&amp;page={{ records.number }}">{{ item.proof.close.fund_id }} · Período {{ item.proof.close.period }} · Versión {{ item.proof.version }}</a> · {{ item.body.count }} participante{{ item.body.count|pluralize:"s" }}</div>
+  {% empty %}<p>Todavía no hay cierres con reparto individual firmado.</p>{% endfor %}
+  {% if records.has_previous %}<a href="?page={{ records.previous_page_number }}">Anteriores</a>{% endif %}
+  {% if records.has_next %}<a href="?page={{ records.next_page_number }}">Siguientes</a>{% endif %}
+ </section>
+ <section>
+  {% if current %}<h2>REAL · {{ current.proof.close.fund_id }} · Período {{ current.proof.close.period }}</h2>
+  <p>Versión {{ current.proof.version }} · {{ current.body.cutoff }} · <a href="?case=gain">Volver a ejemplos</a></p>
+  {% else %}<h2>Laboratorio de reparto</h2>
+  <nav aria-label="Casos de ensayo" class="options">{% for key,label in cases %}<a href="?case={{ key }}"{% if key == chosen %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  <h3>Ejemplo ficticio · {{ example_name }}</h3>
+  <p>{% if chosen == "join" %}El segundo inversor entra cuando la operación ya lleva 60 USD de ganancia. Solo los 40 USD posteriores se dividen a partes iguales.{% elif chosen == "cents" %}Tres operaciones ganan un centavo cada una. El ajuste acumulado deja un centavo a cada inversor.{% elif chosen == "cost" %}De los 101 USD brutos se descuentan 1 USD de ejecución y 2 USD de swap.{% else %}Dos aportes de 600 y 400 USD. La comisión del ejemplo es del 20 % sobre la ganancia elegible. El gestor recibe el 75 % de esa comisión.{% endif %}</p>{% endif %}
+  {% if warning %}<p class="state warn">{{ warning }}</p>{% else %}
+  <div class="money">{% for title,amount in amounts %}<div>{{ title }}<b>{{ amount }}</b></div>{% endfor %}</div>
+  <p class="state">{% if current %}Corte individual verificado{% else %}Ensayo conciliado{% endif %} · Diferencia de 0,00 USD</p>
+  {% for row in rows %}<details>
+   <summary>Participante {{ row.index }} · Neto {{ row.net }} USD</summary>
+   <div class="sum"><div>Capital<b>{{ row.start }}</b></div><div>Resultado<b>{{ row.gross }}</b></div><div>Comisión<b>{{ row.fee }}</b></div><div>Saldo al cierre<b>{{ row.balance }}</b></div></div>
+   <p>El ajuste de redondeo ya está incluido en el resultado de cada movimiento.</p>
+   {% for m in row.parts %}<div class="move"><div>{{ m.symbol }} · {{ m.ref }}<small>Lote {{ m.lot }} · {{ m.when }}</small></div><div>Participación<b>{{ m.share }} %</b></div><div>Resultado<b>{{ m.amount }}</b></div><div>Ajuste<b>{{ m.rounding }}</b></div></div>{% empty %}Corte sin operaciones.{% endfor %}
+  </details>{% empty %}<p>Corte sin participaciones.</p>{% endfor %}
+  {% endif %}
+ </section>
+</div>
+{% endblock %}

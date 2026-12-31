@@ -36,7 +36,16 @@ def positive(plan):
              units="0.01", contract="100000", book="A", side="buy", cash=0, cost=50),
         dict(id="b", ref="y", state="filled", symbol="EURUSD", account=plan.master,
              units="0.01", contract="100000", book="A", side="sell", cash=10100, cost=50)])
+    for order in doc["orders"]:
+        order["at"] = plan.first_cut.isoformat()
+    doc["distribution"] = fixture_distribution()
     return doc
+
+
+def fixture_distribution():
+    return dict(opening=[dict(lot="first", member=1, capital=60000, peak=60000, contract="T1", rate=2000, manager=7500),
+                         dict(lot="second", member=2, capital=40000, peak=40000, contract="T1", rate=2000, manager=7500)],
+                bridge=[], joins=[])
 
 
 class Keys:
@@ -94,7 +103,7 @@ class SignedStatements(Keys, TestCase):
         self.assertFalse(RealPammClose.objects.exists())
 
     def test_idle_period_needs_documented_zero(self):
-        doc = dict(lab.statement(self.plan, [], idle=True),scope="REAL")
+        doc = dict(lab.statement(self.plan, [], idle=True),scope="REAL", distribution=fixture_distribution())
         with self.assertRaises(ValueError):
             self.post(dict(doc, idle_reason=""))
         self.assertTrue(self.post(doc))
@@ -113,6 +122,9 @@ class SignedStatements(Keys, TestCase):
         self.post(self.doc)
         corrected = dict(self.doc, supersedes=engine.fingerprint(self.doc), receipt="amended",
                          broker_cents=600, manager_cents=1400, reason="Corrección por contrato")
+        corrected["distribution"] = fixture_distribution()
+        for lot in corrected["distribution"]["opening"]:
+            lot.update(manager=7000, contract="T2")
         with self.assertRaises(ValueError):
             self.post(dict(corrected, reason=""))
         self.assertTrue(self.post(corrected))

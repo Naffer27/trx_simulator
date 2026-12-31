@@ -1,0 +1,12 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis comprobantes PAMM · Money Broker</title>
+<style>body{background:#0e1926;color:#e8f0fd;font:16px/1.5 system-ui;margin:0}main{margin:auto;max-width:780px;padding:clamp(14px,4vw,36px);overflow-wrap:anywhere}h1{font-size:26px}h2{font-size:20px}a,small{color:#ffdb78}article{background:#16293d;padding:18px;margin:18px 0;border-radius:14px}li{border-top:1px solid #405268;padding:12px 0}ul{list-style:none;padding:0}summary{cursor:pointer}@media print{body,article{color:#111;background:white}}</style></head>
+<body><main><small>MONEY BROKER &nbsp; / &nbsp; LIBRO A</small><h1>Mis comprobantes PAMM</h1><p>Importes en USD. El resultado neto ya incluye la comisión de gestión.</p>
+{% for row in page %}<article><h2>{{ row.distribution.proof.close.fund_id }} · Período {{ row.distribution.proof.close.period }}</h2>
+<p>{{ row.distribution.body.cutoff }} · Versión {{ row.distribution.proof.version }}</p>
+<p>Capital aportado al cálculo {{ row.numbers.start }} · Resultado {{ row.numbers.gross }} · Comisión {{ row.numbers.fee }}</p>
+<strong>Resultado neto {{ row.numbers.net }} · Saldo al cierre {{ row.numbers.balance }}</strong>
+<details><summary>Ver mis movimientos</summary><ul>{% for m in row.lines %}<li>{{ m.when }} · {{ m.symbol }} · Lote {{ m.lot }}<br>Participación {{ m.share }} % · Resultado {{ m.amount }} USD · Ajuste incluido {{ m.rounding }} USD</li>{% empty %}<li>Sin operaciones.</li>{% endfor %}</ul></details>
+</article>{% empty %}<p>No tienes comprobantes disponibles.</p>{% endfor %}
+{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Anterior</a>{% endif %}
+{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Siguiente</a>{% endif %}</main></body></html>
