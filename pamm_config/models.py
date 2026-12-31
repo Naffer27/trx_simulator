@@ -251,3 +251,39 @@ class MemberReceipt(_History):
 
     class Meta(_History.Meta):
         constraints = [models.UniqueConstraint(fields=["distribution", "member"], name="pamm_one_member_receipt")]
+
+
+class FeePolicy(_History):
+    """An immutable proposal. Its reference identifies one version in a fund."""
+    plan = models.ForeignKey(FundPlan, on_delete=models.PROTECT)
+    reference = models.CharField(max_length=64)
+    terms = models.JSONField()
+    digest = models.CharField(max_length=64, unique=True)
+    author = models.PositiveBigIntegerField()
+    staff_revision = models.PositiveBigIntegerField()
+    note = models.CharField(max_length=200)
+
+    class Meta(_History.Meta):
+        constraints = [models.UniqueConstraint(fields=("plan", "reference"), name="pamm_fee_terms_ref")]
+
+
+class FeeDecision(_History):
+    policy = models.OneToOneField(FeePolicy, on_delete=models.PROTECT, related_name="decision")
+    reviewer = models.PositiveBigIntegerField()
+    accepted = models.BooleanField()
+    digest = models.CharField(max_length=64)
+
+
+class FeeAcceptance(_History):
+    """Attestation from onboarding, never derived from a settlement or from Admin."""
+    decision = models.ForeignKey(FeeDecision, on_delete=models.PROTECT)
+    fund = models.CharField(max_length=40)
+    lot = models.CharField(max_length=128)
+    member = models.PositiveBigIntegerField()
+    amount = models.PositiveBigIntegerField()
+    digest = models.CharField(max_length=64)
+    evidence = models.CharField(max_length=128, unique=True)
+    accepted_at = models.DateTimeField()
+
+    class Meta(_History.Meta):
+        constraints = [models.UniqueConstraint(fields=("fund", "lot"), name="pamm_fee_accept_once")]

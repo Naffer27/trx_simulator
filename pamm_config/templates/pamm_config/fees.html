@@ -1,0 +1,105 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#fees{--edge:var(--hairline-color,#d8dfe8);--blue:#14283e;--gold:#ffda74;max-width:1160px;line-height:1.48;font-size:15px;overflow-wrap:anywhere}
+#fees *{box-sizing:border-box;min-width:0}
+#fees header,#fees section{padding:clamp(14px,2.1vw,26px);border-radius:14px;margin-bottom:18px;border:1px solid var(--edge)}
+#fees header{background:var(--blue);color:white}
+#fees h2,#fees h3,#fees h4{background:none;color:inherit;padding:0;margin:0 0 6px;text-transform:none}
+#fees h2{font-size:21px;font-weight:700}#fees h3{font-size:17px;font-weight:600}
+#fees p{font-size:inherit;margin:6px 0 12px;padding:0;color:inherit}
+#fees header a,#fees .key{color:var(--gold);font-weight:600}#fees .key{font-size:12px;letter-spacing:.1em;margin-bottom:6px}
+#fees .cards,#fees .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:12px;margin:16px 0}
+#fees .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
+#fees .cards div{border-radius:10px;padding:12px 14px;border:1px solid var(--edge);font-size:13px}
+#fees .cards b{display:block;font-size:clamp(17px,1.5vw,22px);font-variant-numeric:tabular-nums}
+#fees .cards .net{background:#103f3a;color:#e1fff3}
+#fees .grid label{display:block;line-height:1.3;font-weight:500;margin-bottom:5px;font-size:14px}
+#fees .grid input:not([type=checkbox]),#fees .grid select{padding:9px 8px;width:100%;font-size:16px;height:43px;margin:0}
+#fees button{border:none;cursor:pointer;padding:12px 16px;background:#195b88;color:#fff;border-radius:9px;font-weight:600;font-size:14px}
+#fees button:hover{background:#104367}#fees header a:hover{text-decoration:underline}
+#fees summary{font-weight:600;cursor:pointer;padding:5px 0;font-size:16px}
+#fees article{border-top:1px solid var(--edge);padding:14px 0}
+#fees .note{background:var(--darkened-bg,#f4f7fb);padding:12px;border-radius:10px;font-size:14px}
+#fees .warn{border-left:4px solid #c3860a;padding:10px 15px}
+#fees .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#fees .secondary{background:#495669}#fees .wide{grid-column:1/-1}
+#fees .field{display:flex;flex-direction:column;justify-content:flex-end}
+#fees :focus-visible{outline:3px solid #d39721;outline-offset:3px}
+@media(max-width:600px){#fees .cards{grid-template-columns:repeat(2,minmax(0,1fr))}#fees .cards div{padding:10px}#fees button{width:100%}}
+@media(max-width:365px){#fees .cards{grid-template-columns:1fr}#fees .grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Comisiones</div>{% endblock %}
+{% block content %}
+<div id="fees">
+ <header>
+  <div class="key">LIBRO A &nbsp; / &nbsp; USD &nbsp; / &nbsp; LP DESCONECTADA</div>
+  <h2>Comisión de rendimiento</h2>
+  <p>Simula el reparto y revisa las condiciones por fondo. Este panel no activa cobros, órdenes ni pagos.</p>
+  <a href="{% url 'admin:pamm_distribution' %}">Distribución PAMM</a> &nbsp; · &nbsp; <a href="{% url 'admin:pamm_real_control' %}">Conciliación y fondos</a>
+ </header>
+ {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
+ <section>
+  <h2>Simulador de reparto</h2>
+  <p>Ejemplo de un inversor con uno o dos aportes. Los importes son ficticios y no se guardan.</p>
+  {% if report %}
+  <div class="cards" aria-live="polite">
+   <div>Resultado del fondo<b>{{ report.gross }}</b></div>
+   <div class="net">Neto del inversor<b>{{ report.net }}</b></div>
+   <div>Comisión total<b>{{ report.fee }}</b></div>
+   <div>Gestor<b>{{ report.trader }}</b></div>
+   <div>Bróker<b>{{ report.broker }}</b></div>
+  </div>
+  <p class="note"><b>{{ report.state }}</b> · Ganancia elegible {{ report.base }} USD · Comisión estimada {{ report.estimate }} USD · Nuevo máximo {{ report.peak }} USD</p>
+  {% endif %}
+  <form method="post" action="{% url 'admin:pamm_fees' %}">{% csrf_token %}
+   {{ form.non_field_errors }}
+   <div class="grid">{% for field in form %}<div class="field">{{ field.errors }}{{ field.label_tag }}{{ field }}</div>{% endfor %}</div>
+   <button type="submit" name="action" value="sample">Calcular reparto</button>
+  </form>
+  <details><summary>Cómo comparar los dos máximos</summary>
+   <p>Prueba con 800 de capital, 200 de pérdida anterior, 800 de nuevo aporte y 100 de ganancia. Con el 20 % de tarifa, el máximo por inversor deja la comisión en 0. Por aporte, el segundo tramo genera 10.</p>
+   <p>Con el reparto directo, la parte del gestor se expresa sobre la ganancia elegible. Con el reparto sobre comisión, se expresa sobre el total cobrado. El bróker recibe el resto.</p>
+  </details>
+ </section>
+ {% if owner %}<section><details {% if proposal.is_bound %}open{% endif %}><summary>Proponer condiciones para un fondo</summary>
+  <p>Se necesita una ficha de Libro A y la revisión de otra persona de Ops. Cada aporte requiere además su propia aceptación verificable. Para cambiar una tarifa, usa una referencia nueva.</p>
+  <p class="note">El calendario parte del primer corte del fondo. Las valoraciones intermedias conservan la ganancia pendiente. Los rescates con ganancias sin liquidar esperan al corte acordado.</p>
+  <form method="post" action="{% url 'admin:pamm_fees' %}">{% csrf_token %}
+   {{ proposal.non_field_errors }}
+   <div class="grid">{% for field in proposal %}<div class="field {% if field.name == 'confirm' or field.name == 'note' %}wide{% endif %}">{{ field.errors }}{% if field.name == 'confirm' %}<label>{{ field }} {{ field.label }}</label>{% else %}{{ field.label_tag }}{{ field }}{% endif %}</div>{% endfor %}</div>
+   <button type="submit" name="action" value="propose">Enviar a revisión interna</button>
+  </form></details></section>{% endif %}
+ <section>
+  <h2>Historial de condiciones</h2>
+  {% for p in history %}<article>
+   <h3>{{ p.plan.fund }} · {{ p.reference }} · Versión {{ p.pk }}</h3>
+   <p>Ficha {{ p.plan.revision }} · Cortes cada {{ p.plan.interval_days }} día(s) · {{ p.created_at|date:"d/m/Y H:i" }}</p>
+   <p>{{ p.description }}</p><p>{{ p.note }}</p>
+   {% if p.decision %}<b>{% if p.decision.accepted %}Revisada y aprobada{% else %}Rechazada{% endif %} · {{ p.decision.created_at|date:"d/m/Y H:i" }}</b>
+   {% else %}<b>Pendiente de segunda revisión</b>{% if not owner %}
+   <form method="post" action="{% url 'admin:pamm_fees' %}">{% csrf_token %}
+    <input type="hidden" name="digest" value="{{ p.digest }}">
+    <p><label><input type="checkbox" name="confirm" value="yes" required> Revisé esta versión y confirmo mi decisión.</label></p>
+    <div class="actions"><button type="submit" name="action" value="approve">Aprobar condiciones</button><button class="secondary" type="submit" name="action" value="reject">Rechazar</button></div>
+   </form>{% endif %}{% endif %}
+  </article>{% empty %}<p>Todavía no hay propuestas de comisión para Libro A.</p>{% endfor %}
+  {% if history.has_previous %}<a href="?page={{ history.previous_page_number }}">Anteriores</a>{% endif %}
+  {% if history.has_next %}<a href="?page={{ history.next_page_number }}">Siguientes</a>{% endif %}
+ </section>
+ <section><h2>Contraste con cierres firmados</h2>
+  {% for row in records %}<p><a href="?cut={{ row.pk }}&amp;closures={{ records.number }}">{{ row.proof.close.fund_id }} · Período {{ row.proof.close.period }} · Versión {{ row.proof.version }}</a></p>
+  {% empty %}<p>Todavía no hay cierres firmados de Libro A. El simulador no genera cierres.</p>{% endfor %}
+  {% if records.has_previous %}<a href="?closures={{ records.previous_page_number }}">Anteriores</a>{% endif %}
+  {% if records.has_next %}<a href="?closures={{ records.next_page_number }}">Siguientes</a>{% endif %}
+  {% if warning %}<p class="warn" role="alert">{{ warning }}</p>{% endif %}
+  {% if audit %}<p class="note">Comprobantes y cierre conciliados · Diferencia de 0,00 USD</p>{% endif %}
+  {% for group in audit %}<article><h3>Participante {{ forloop.counter }}</h3>
+  {% for x in group %}<p><b>{{ x.reference }} · v{{ x.version }} · {{ x.state }}</b><br>
+   {{ x.basis }} · Máximo anterior {{ x.before }} · Nuevo máximo {{ x.after }} · Cada {{ x.every }} corte(s)<br>
+   Base {{ x.base }} · Tarifa {{ x.rate }} · Comisión {{ x.fee }} · Neto {{ x.net }}<br>
+   Gestor {{ x.manager }} ({{ x.share }} {{ x.mode|lower }}) · Bróker {{ x.broker }}</p>{% endfor %}</article>{% endfor %}
+ </section>
+</div>
+{% endblock %}

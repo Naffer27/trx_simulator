@@ -146,6 +146,8 @@ def receipts(request):
             entries = verify_receipt(row)
         except (ValueError, KeyError, TypeError):
             raise Http404
+        from .fee_center import explain
+        row.fee_explanation = explain(entries)
         row.numbers = summary(entries)
         row.lines = detail(entries)
     return render(request, "pamm_config/receipts.html", {"page": page})

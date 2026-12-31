@@ -29,7 +29,14 @@ def prepare(plan, doc, close):
         previous = checked(item)
     else:
         check(doc["period"] == plan.first_period, "Falta el primer corte de la ficha.")
-    body, members, refs = calculate(doc, plan.interval_days, previous)
+    from .fee_contracts import accepted
+    if close is not None:
+        last = CloseProof.objects.filter(close=close).order_by("-version").first()
+        check(last and last.evidence["document"]["distribution"] == doc["distribution"],
+              "La rectificación no puede cambiar aportes, contratos o aceptaciones.")
+    rules, evidence = accepted(plan, doc, previous)
+    body, members, refs = calculate(doc, plan.interval_days, previous, rules=rules,
+                                    index=doc["period"]-plan.first_period+1, evidence=evidence)
     body["receipts"] = {str(k): fingerprint(v) for k, v in members.items()}
     if close is not None and RealPammClose.objects.filter(fund_id=plan.fund, period__gt=doc["period"]).exists():
         old = effective().select_related("proof").filter(proof__close=close).first()

@@ -13,7 +13,7 @@ from simulator.tests.test_owner_finance import signed
 from . import allocation, distribution, settlement, real_accounting
 from .distribution_views import example
 from .models import Distribution, ExecutionClaim, MemberReceipt, RealPammClose
-from .test_control import Keys, fixture, positive
+from .test_control import Keys, fixture, positive, register
 from .test_real_books import setup_pair
 
 
@@ -133,6 +133,7 @@ class Settlement(Keys,TestCase):
                            dict(kind="deposit", amount=10800, at=self.doc["cutoff"], lot="third", ref="in")]
         book["opening"][0].update(capital=54000,peak=54000)
         book["opening"].append(dict(book["opening"][0],capital=10800,peak=10800,member=3,lot="third"))
+        register(self.plan, [book["opening"][-1]])
         self.assertTrue(self.post(doc))
         self.assertEqual(MemberReceipt.objects.get(member=3).body[0]["net"],800)
 
@@ -149,7 +150,9 @@ class Settlement(Keys,TestCase):
         self.assertFalse(ExecutionClaim.objects.exists())
 
     def test_many_lots_one_member_and_partial_fills(self):
-        self.doc["distribution"]["opening"][1]["member"]=1
+        second = self.doc["distribution"]["opening"][1]
+        second.update(member=1, lot="second-of-first")
+        register(self.plan, [second])
         start,end=self.doc["orders"]
         self.doc["orders"]=[dict(start,units="0.02"),dict(end,cash=5050,cost=25),
                             dict(end,cash=5050,cost=25,ref="zz",id="bb")]
@@ -168,6 +171,7 @@ class Settlement(Keys,TestCase):
         b.update(cash=10000,cost=0)
         book=example("join")["distribution"]
         book["joins"][0]["at"]=(self.plan.first_cut-timedelta(hours=1)).isoformat()
+        register(self.plan, book["opening"]+book["joins"][0]["lots"])
         doc.update(distribution=book,closing=216000,available=216000,fee_cents=0,
                    net_cents=10000,broker_cents=0,manager_cents=0)
         self.assertTrue(self.post(doc))
@@ -209,11 +213,12 @@ class Views(Keys,TestCase):
         self.assertFalse(Distribution.objects.exists())
 
     def test_private_receipt_and_admin_view(self):
-        self.prepare()
+        self.prepare(register_terms=False)
         member=make_user()
         a,b=self.doc["distribution"]["opening"]
         a.update(member=member.pk)
         b.update(member=member.pk+100)
+        register(self.plan,[a,b])
         self.post(self.doc)
         self.assertContains(self.client.get(self.url,{"cut":Distribution.objects.get().pk}),"48.00")
         anon=Client()
@@ -223,6 +228,9 @@ class Views(Keys,TestCase):
         signed(anon,member)
         res=anon.get(self.private,{"member":member.pk+100})
         self.assertContains(res,"48.00")
+        self.assertContains(res,"Máximo anterior")
+        self.assertContains(res,"20,00 %")
+        self.assertNotContains(res,"75,00 %")
         self.assertNotContains(res,"32.00")
         self.assertIn("no-store",res.headers["Cache-Control"])
         self.assertNotContains(self.client.get(self.private),"48.00")

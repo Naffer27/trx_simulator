@@ -39,7 +39,8 @@ def lots(rows):
         key = token(row["lot"])
         token(row["contract"])
         integer(row["member"], 1, 2**63-1)
-        integer(row["peak"], integer(row["capital"], 1))
+        integer(row["capital"], 1)
+        integer(row["peak"], 0)
         for name in ("rate", "manager"):
             integer(row[name], 0, 10000)
         check(key not in result, "Lote repetido.")
@@ -93,6 +94,9 @@ def reconcile_opening(doc, book, opening, previous, refs, start):
                   "Rescate no respaldado.")
             row = prior[key]
             old = row["capital"]
+            check(not any(item["member"] == row["member"] and item["capital"] > item["peak"]
+                          for item in previous["ending"]),
+                  "El rescate requiere liquidar antes la comisión pendiente en la fecha pactada.")
             row["capital"] += amount
             row["peak"] = (row["peak"] * row["capital"] + old // 2) // old
             if not row["capital"]:
@@ -106,7 +110,7 @@ def reconcile_opening(doc, book, opening, previous, refs, start):
     check(sum(v["capital"] for v in opening.values()) == doc["opening"], "El capital inicial no cuadra.")
 
 
-def calculate(doc, days, previous=None):
+def calculate(doc, days, previous=None, *, rules=None, index=1, evidence=None):
     book = doc.get("distribution")
     check(isinstance(book, dict) and book.keys() == {"opening", "bridge", "joins"} and
           all(isinstance(v, list) and len(v) <= 2000 for v in book.values()),
@@ -190,23 +194,31 @@ def calculate(doc, days, previous=None):
     check(not any(positions.values()) and not carried and result == doc["gross_cents"]
           and sum(values.values()) == doc["closing"] == doc["opening"] + deposited + result,
           "Hay posiciones abiertas o diferencias pendientes.")
+    from .performance import assess, terms
+    if rules is None:
+        check(doc.get("scope") != "REAL", "Se requieren aceptaciones verificadas.")
+        rules = {k: terms(v["rate"], v["manager"], basis="lot", mode="share",
+                          every=1, mixed="review", own=0) for k, v in rows.items()}
+    priced = assess(rows, values, rules, index)
     ending = []
     fee = manager = 0
     for k in sorted(rows):
         row = rows[k]
         gain = values[k] - row["capital"]
-        eligible = max(0, values[k] - row["peak"])
-        charge = percent(eligible, row["rate"])
-        manager += percent(charge, row["manager"])
+        bill = priced[k]
+        charge = bill["fee"]
+        manager += bill["trader"]
         fee += charge
         net = values[k] - charge
         check(sum(d["gross"] for d in detail[k]) == gain, "Diferencia por lote.")
         if net:
-            ending.append(dict(row, capital=net, peak=max(net, row["peak"])))
+            ending.append(dict(row, capital=net, peak=bill["next_peak"]))
         members[row["member"]].append(dict(lot=k, contract=row["contract"], start=row["capital"],
             peak=row["peak"], rate=row["rate"], manager=row["manager"], gross=gain, fee=charge,
-            net=gain-charge, balance=net, parts=detail[k]))
+            net=gain-charge, balance=net, parts=detail[k], calculation=bill,
+            agreement=evidence[k] if evidence is not None else {}))
     net = sum(x["net"] for entries in members.values() for x in entries)
+    check(fee <= doc.get("available", doc["closing"]), "Falta efectivo libre para la comisión.")
     check((fee, manager, fee - manager, net) == (doc["fee_cents"], doc["manager_cents"],
           doc["broker_cents"], doc["net_cents"]) and net + fee == result,
           "Los importes individuales y las comisiones no coinciden con el fondo.")

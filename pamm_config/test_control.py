@@ -48,12 +48,17 @@ def fixture_distribution():
                 bridge=[], joins=[])
 
 
+from .fee_fixtures import register
+
+
 class Keys:
-    def prepare(self):
+    def prepare(self, *, register_terms=True):
         self.plan = fixture()
         self.secrets = {k: Ed25519PrivateKey.generate() for k in engine.ROLES}
         self.keys = {k: signer.public_key().public_bytes_raw() for k, signer in self.secrets.items()}
         self.doc = positive(self.plan)
+        if register_terms:
+            register(self.plan, self.doc["distribution"]["opening"])
         self.trust = {(self.plan.fund, 1): self.keys}
 
     def sign(self, doc):
@@ -127,6 +132,12 @@ class SignedStatements(Keys, TestCase):
             lot.update(manager=7000, contract="T2")
         with self.assertRaises(ValueError):
             self.post(dict(corrected, reason=""))
+        with self.assertRaisesRegex(ValueError, "rectificación"):
+            self.post(corrected)
+        corrected["distribution"] = fixture_distribution()
+        corrected.update(gross_cents=12000, fee_cents=2400, manager_cents=1800, net_cents=9600,
+                         closing=112000, available=112000)
+        corrected["orders"] = [self.doc["orders"][0], dict(self.doc["orders"][1], cash=12100)]
         self.assertTrue(self.post(corrected))
         self.assertFalse(self.post(corrected))
         self.assertFalse(self.post(self.doc))
