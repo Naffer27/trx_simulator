@@ -150,4 +150,7 @@ def receipts(request):
         row.fee_explanation = explain(entries)
         row.numbers = summary(entries)
         row.lines = detail(entries)
-    return render(request, "pamm_config/receipts.html", {"page": page})
+    from .flow_center import history
+    from .models import FlowRequest
+    movements = history(FlowRequest.objects.filter(agreement__member=request.user.pk), request.GET.get("moves"))
+    return render(request, "pamm_config/receipts.html", {"page": page, "movements": movements})

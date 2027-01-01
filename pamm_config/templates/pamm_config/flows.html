@@ -1,0 +1,93 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#flows{--edge:var(--hairline-color,#d8dfe8);--blue:#14283e;--gold:#ffda74;max-width:1160px;line-height:1.48;font-size:15px;overflow-wrap:anywhere}
+#flows *{box-sizing:border-box;min-width:0}
+#flows header,#flows section{padding:clamp(14px,2.1vw,26px);border-radius:14px;margin-bottom:18px;border:1px solid var(--edge)}
+#flows header{background:var(--blue);color:white}
+#flows h2,#flows h3,#flows h4{background:none;color:inherit;padding:0;margin:0 0 6px;text-transform:none}
+#flows h2{font-size:21px;font-weight:700}#flows h3{font-size:17px;font-weight:600}
+#flows p{font-size:inherit;margin:6px 0 12px;padding:0;color:inherit}
+#flows header a,#flows .key{color:var(--gold);font-weight:600}#flows .key{font-size:12px;letter-spacing:.1em;margin-bottom:6px}
+#flows .cards,#flows .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:12px;margin:16px 0}
+#flows .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
+#flows .cards div{border-radius:10px;padding:12px 14px;border:1px solid var(--edge);font-size:13px}
+#flows .cards b{display:block;font-size:clamp(17px,1.5vw,22px);font-variant-numeric:tabular-nums}
+#flows .cards .net{background:#103f3a;color:#e1fff3}
+#flows .grid label{display:block;line-height:1.3;font-weight:500;margin-bottom:5px;font-size:14px}
+#flows .grid input:not([type=checkbox]),#flows .grid select{padding:9px 8px;width:100%;font-size:16px;height:43px;margin:0}
+#flows button{border:none;cursor:pointer;padding:12px 16px;background:#195b88;color:#fff;border-radius:9px;font-weight:600;font-size:14px}
+#flows button:hover{background:#104367}#flows header a:hover{text-decoration:underline}
+#flows summary{font-weight:600;cursor:pointer;padding:5px 0;font-size:16px}
+#flows article{border-top:1px solid var(--edge);padding:14px 0}
+#flows .note{background:var(--darkened-bg,#f4f7fb);padding:12px;border-radius:10px;font-size:14px}
+#flows .warn{border-left:4px solid #c3860a;padding:10px 15px}
+#flows .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#flows .secondary{background:#495669}#flows .wide{grid-column:1/-1}
+#flows .field{display:flex;flex-direction:column;justify-content:flex-end}
+#flows :focus-visible{outline:3px solid #d39721;outline-offset:3px}
+@media(max-width:600px){#flows .cards{grid-template-columns:repeat(2,minmax(0,1fr))}#flows .cards div{padding:10px}#flows button{width:100%}}
+@media(max-width:365px){#flows .cards{grid-template-columns:1fr}#flows .grid{grid-template-columns:1fr}}
+#flows .strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+#flows .tag{color:var(--gold);border:1px solid #5a6a7e;border-radius:30px;padding:6px 12px;font-size:13px}
+#flows .cards a{display:block;text-decoration:none}
+#flows .cards a:hover{text-decoration:underline}
+#flows .warn{background:var(--darkened-bg)}
+#flows .ledger{font-variant-numeric:tabular-nums}
+#flows small{font-size:13px}
+#flows input[type=checkbox]{margin-right:7px}
+#flows button{cursor:pointer}
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Admin</a> › Operaciones · PAMM › Entradas y salidas</div>{% endblock %}
+{% block content %}
+<div id="flows">
+<header>
+ <div class="strip"><div class="key">LIBRO A &nbsp; / &nbsp; USD &nbsp; / &nbsp; CONTROL INTERNO</div><span class="tag">LP desconectada</span></div>
+ <h2>Movimientos de inversores</h2>
+ <p>Revisa los aportes, las solicitudes de rescate y los comprobantes por corte. Aquí no se cursan órdenes ni se mueve dinero.</p>
+ <div class="actions"><a href="{% url 'admin:pamm_distribution' %}">Distribución</a> · <a href="{% url 'admin:pamm_fees' %}">Comisiones</a> · <a href="{% url 'admin:pamm_real_control' %}">Fondos y calendario</a></div>
+</header>
+<div class="cards">
+ <div><a href="?show=pending"><b>{{ pending }}</b>Pendientes</a></div>
+ <div><a href="?show=overdue"><b>{{ overdue }}</b>Revisión vencida</a></div>
+ <div><a href="?show=done"><b>{{ done }}</b>Conciliados</a></div>
+</div>
+{% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
+<section>
+ <h3>Simulador de entradas y salidas</h3>
+ <p>Usa cifras ficticias. El rescate se calcula sobre el valor neto al corte. Los aportes nuevos no financian salidas.</p>
+ <form method="post" action="#resultado">{% csrf_token %}<input type="hidden" name="action" value="simulate">
+  {{ sample.non_field_errors }}<div class="grid">{% for f in sample %}<div class="field">{{ f.errors }}{{ f.label_tag }}{{ f }}</div>{% endfor %}</div>
+  <button type="submit">Calcular sin guardar</button>
+ </form>
+ <div id="resultado">{% if report %}
+  <p class="{% if report.waiting %}warn{% else %}note{% endif %}" role="status"><strong>Ensayo · {{ report.status }}</strong>{% if report.waiting %} · Queda pendiente. No se fuerza el cierre de posiciones.{% endif %}</p>
+  <div class="cards"><div>Valor neto<b>{{ report.total }}</b></div><div>Solicitud<b>{{ report.value }}</b></div>
+   <div class="net">Liquidable en USD<b>{{ report.settled }}</b></div><div>Saldo en PAMM<b>{{ report.balance }}</b></div></div>
+ {% endif %}</div>
+</section>
+<section class="ledger">
+<div class="strip"><h3>Solicitudes y comprobantes</h3><a href="?">Ver todos</a></div>
+{% for r in page %}<article>
+ <div class="strip"><strong>{{ r.plan.fund }} · {{ r.description }}</strong><b>{{ r.status }}</b></div>
+ <small>{{ r.reference }} · Lote {{ r.agreement.lot }} · Versión {{ r.plan.revision }}</small>
+ <p>Solicitud {{ r.requested_at|date:"c" }} · Primer corte elegible {{ r.due|date:"c" }}</p>
+ <details><summary>Historial del movimiento</summary>
+ <p>Cancelar antes de {{ r.cancel_until|date:"c" }} · Escalar desde {{ r.review_at|date:"c" }}</p>
+ {% for at, label in r.timeline %}<p>{{ at|date:"c" }} · {{ label }}</p>{% endfor %}
+ {% if r.ticket %}<p class="note">Corte {{ r.ticket.cutoff }} · Conciliación {{ r.ticket.period }}<br>Valor neto previo {{ r.ticket.before }} · Importe {{ r.ticket.amount }} USD · Saldo del lote {{ r.ticket.balance }} USD<br>Comisión del lote ya descontada en el corte anterior {{ r.ticket.fee }} USD</p>{% endif %}
+ </details>
+</article>{% empty %}<p class="note">Sin movimientos en esta vista. El simulador no crea registros.</p>{% endfor %}
+{% if page.has_previous %}<a href="?show={{ chosen }}&amp;page={{ page.previous_page_number }}">Anterior</a>{% endif %}
+{% if page.has_next %}<a href="?show={{ chosen }}&amp;page={{ page.next_page_number }}">Siguiente</a>{% endif %}
+</section>
+<section><h3>Reglas por fondo</h3>
+<p>El horario diario o semanal se define en Fondos y calendario. Si el corte ya pasó, el rescate pasa al siguiente. El precio puede variar hasta la valoración efectiva. Se conserva la solicitud si falta efectivo o hay posiciones pendientes de cierre.</p>
+<p>Si el fondo no tiene reglas propias, el ensayo acepta solicitudes y cancelaciones hasta el corte y marca la revisión a las 24 horas. Sin envíos automáticos.</p>
+{% if owner %}<details {% if rules.errors %}open{% endif %}><summary>Configurar plazos internos</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="rules">{{ rules.non_field_errors }}
+<div class="grid">{% for f in rules %}<div>{{ f.errors }}{{ f.label_tag }}{{ f }}</div>{% endfor %}</div><button type="submit">Guardar versión interna</button></form></details>{% endif %}
+{% for p in policies %}<article><b>{{ p.plan.fund }} · Versión de reglas {{ p.pk }}</b> · {{ p.created_at|date:"c" }}
+<p>Anticipación {{ p.lead_minutes }} min · Cancelación hasta {{ p.cancel_minutes }} min antes · Revisión tras {{ p.review_hours }} h</p></article>{% endfor %}
+</section>
+</div>{% endblock %}

@@ -94,8 +94,8 @@ def reconcile_opening(doc, book, opening, previous, refs, start):
                   "Rescate no respaldado.")
             row = prior[key]
             old = row["capital"]
-            check(not any(item["member"] == row["member"] and item["capital"] > item["peak"]
-                          for item in previous["ending"]),
+            check(row["member"] not in previous.get("pending_fee", [
+                x["member"] for x in previous["ending"] if x["capital"] > x["peak"]]),
                   "El rescate requiere liquidar antes la comisión pendiente en la fecha pactada.")
             row["capital"] += amount
             row["peak"] = (row["peak"] * row["capital"] + old // 2) // old
@@ -222,5 +222,7 @@ def calculate(doc, days, previous=None, *, rules=None, index=1, evidence=None):
     check((fee, manager, fee - manager, net) == (doc["fee_cents"], doc["manager_cents"],
           doc["broker_cents"], doc["net_cents"]) and net + fee == result,
           "Los importes individuales y las comisiones no coinciden con el fondo.")
-    return dict(ending=ending, cutoff=doc["cutoff"], master=doc["master"], fee=fee, closing=doc["closing"],
+    pending = sorted({rows[k]["member"] for k, x in priced.items()
+                      if x["state"] in ("scheduled", "deferred") and x["estimate"] > 0})
+    return dict(ending=ending, pending_fee=pending, cutoff=doc["cutoff"], master=doc["master"], fee=fee, closing=doc["closing"],
                 gross=result, deposited=deposited, count=len(members)), dict(members), sorted(refs)

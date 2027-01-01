@@ -134,8 +134,10 @@ class Settlement(Keys,TestCase):
         book["opening"][0].update(capital=54000,peak=54000)
         book["opening"].append(dict(book["opening"][0],capital=10800,peak=10800,member=3,lot="third"))
         register(self.plan, [book["opening"][-1]])
-        self.assertTrue(self.post(doc))
-        self.assertEqual(MemberReceipt.objects.get(member=3).body[0]["net"],800)
+        # A statement is not a holder instruction. The authorized equivalent is in test_flows.
+        with self.assertRaisesRegex(ValueError, "solicitud del titular"):
+            self.post(doc)
+        self.assertFalse(MemberReceipt.objects.filter(member=3).exists())
 
     def test_missing_investors_wrong_fees_and_legacy_bypass(self):
         for key in ("distribution","orders"):

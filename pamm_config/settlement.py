@@ -186,7 +186,7 @@ def accept(document, signatures):
                         and not RealPammClose.objects.filter(receipt=fields["receipt"]).exists(),
                         "La rectificación debe justificar y enlazar la última versión.")
                 version = last.version + 1
-            body, members, refs = prepare(plan, document, close)
+            body, members, refs, movement_rows = prepare(plan, document, close)
             if not prior:
                 require(real_accounting._record_signed(source="pamm_real", **fields),
                         "Ya existe un cierre con esta referencia.")
@@ -196,7 +196,7 @@ def accept(document, signatures):
                 version=version, evidence={"document": document, "signatures": signatures},
                 projection={"calendar": calendar(plan), "allocation": fingerprint(body), "members": len(members),
                             **{k: fields[k] for k in AMOUNTS}})
-            record(proof, body, members, refs)
+            record(proof, body, members, refs, movement_rows)
             return True
     except (FundPlan.DoesNotExist, RealPammClose.DoesNotExist, KeyError, TypeError, AttributeError, IntegrityError,
             InvalidOperation, OverflowError) as exc:

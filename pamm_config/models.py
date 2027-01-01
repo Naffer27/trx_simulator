@@ -287,3 +287,48 @@ class FeeAcceptance(_History):
 
     class Meta(_History.Meta):
         constraints = [models.UniqueConstraint(fields=("fund", "lot"), name="pamm_fee_accept_once")]
+
+
+class FlowPolicy(_History):
+    """Internal cutoff rules. A new version never changes an accepted request."""
+    plan = models.ForeignKey(FundPlan, on_delete=models.PROTECT)
+    author = models.PositiveBigIntegerField()
+    lead_minutes = models.PositiveIntegerField()
+    cancel_minutes = models.PositiveIntegerField()
+    review_hours = models.PositiveIntegerField()
+
+
+class FlowRequest(_History):
+    """Private verified instruction. One pending reservation per direction and lot."""
+    plan = models.ForeignKey(FundPlan, on_delete=models.PROTECT)
+    agreement = models.ForeignKey(FeeAcceptance, on_delete=models.PROTECT)
+    policy = models.ForeignKey(FlowPolicy, null=True, on_delete=models.PROTECT)
+    reference = models.CharField(max_length=128, unique=True)
+    evidence = models.CharField(max_length=128, unique=True)
+    kind = models.CharField(max_length=8)
+    value = models.PositiveBigIntegerField()
+    requested_at = models.DateTimeField()
+    due = models.DateTimeField()
+    cancel_until = models.DateTimeField()
+    review_at = models.DateTimeField()
+    digest = models.CharField(max_length=64)
+
+    class Meta(_History.Meta):
+        constraints = [models.CheckConstraint(condition=(
+            models.Q(kind="withdraw", value__gte=1, value__lte=10000) |
+            models.Q(kind="deposit", value__gte=1)), name="pamm_flow_valid_size")]
+
+
+class FlowEvent(_History):
+    request = models.ForeignKey(FlowRequest, related_name="events", on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16)
+    reference = models.CharField(max_length=128, unique=True)
+    occurred_at = models.DateTimeField()
+
+
+class FlowReceipt(_History):
+    """A movement is booked once even if the trading results are later corrected."""
+    request = models.OneToOneField(FlowRequest, related_name="receipt", on_delete=models.PROTECT)
+    proof = models.ForeignKey(CloseProof, on_delete=models.PROTECT)
+    body = models.JSONField()
+    digest = models.CharField(max_length=64)

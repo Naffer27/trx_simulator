@@ -6833,6 +6833,10 @@ class MoneyBrokerAdminSite(admin.AdminSite):
                              "app_url": "", "has_module_perms": True, "models": []}
                     other_apps.insert(0, group)
                 group["models"].insert(0, {
+                    "name": "Centro de Entradas y Salidas PAMM", "object_name": "PammFlows",
+                    "admin_url": reverse("admin:pamm_flows"), "add_url": None, "view_only": False,
+                })
+                group["models"].insert(0, {
                     "name": "Centro de Comisiones PAMM", "object_name": "PammFees",
                     "admin_url": reverse("admin:pamm_fees"), "add_url": None, "view_only": True,
                 })

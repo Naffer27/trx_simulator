@@ -28,9 +28,19 @@ def acknowledge(decision, *, lot, member, amount, digest, evidence, accepted_at)
     p = validate(decision)
     check(digest == p.digest and timezone.is_aware(accepted_at) and
           decision.created_at <= accepted_at <= timezone.now(), "Aceptación sin vigencia.")
-    return FeeAcceptance.objects.create(decision=decision, fund=p.plan.fund,
+    from . import flows
+    flows.lock(p.plan)
+    prior = FeeAcceptance.objects.filter(evidence=token(evidence)).first()
+    if prior:
+        check((prior.decision_id, prior.member, prior.lot, prior.amount, prior.digest, prior.accepted_at)
+              == (decision.pk, member, lot, amount, digest, accepted_at), "Aceptación ya utilizada.")
+        return prior
+    a = FeeAcceptance.objects.create(decision=decision, fund=p.plan.fund,
         lot=token(lot), member=integer(member, 1, 2**63-1), amount=integer(amount, 1),
         digest=digest, evidence=token(evidence), accepted_at=accepted_at)
+    flows.issue(p.plan, a, "in-"+fingerprint([a.fund, a.lot, a.evidence]), a.evidence,
+                "deposit", a.amount, accepted_at)
+    return a
 
 
 def accepted(plan, doc, previous):
