@@ -287,7 +287,12 @@ class MissingPriceFailSafeTests(TransactionTestCase):
         c = _bare_consumer(account.pk)
         c.account["status"] = "Activo"
         c.account["peak_balance"] = 1000.0
-        c._positions = [_pos(1, "BTCUSD", "buy", 0.01, 62889.59)]  # no feed price seeded
+        # Missing prices trigger a second, read-only valuation from PostgreSQL.
+        # The database must represent the same open position as the consumer.
+        from simulator.models import Position
+        position = Position.objects.create(account=account, symbol="BTCUSD", side="BUY",
+                                           qty=Decimal("0.01"), avg_price=Decimal("62889.59"))
+        c._positions = [_pos(position.pk, "BTCUSD", "buy", 0.01, 62889.59)]  # no feed price seeded
         c._do_stopout = __import__("unittest.mock", fromlist=["AsyncMock"]).AsyncMock()
         c._do_retail_liquidation = __import__("unittest.mock", fromlist=["AsyncMock"]).AsyncMock()
 

@@ -11,7 +11,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_GET
-from . import engine
+from . import engine, quotes, settlement
 from ..account_analytics import max_drawdown
 from .models import CopySource, CopyBook, CopyLink, CopyLeg, CopyRecord, CopyControl
 from ..models import Trade, TOTPDevice
@@ -89,11 +89,17 @@ def investor(user, data):
         alias = data.get("alias","").strip()
         if not re.fullmatch(r"[\w .-]{3,38}",alias) or data.get("consent")!="yes":
             raise ValueError("Usa un alias público válido y acepta publicar las estadísticas DEMO.")
+        # Serialize the displayed split with owner updates, including first use.
+        CopyControl.objects.select_for_update().get_or_create(pk=1)
+        share = settlement.policy()
+        if number({"pct": data.get("money_pct", "0")}, "pct", 0, 100) != share:
+            raise ValueError("El reparto ha cambiado. Revisa la comisión antes de publicar.")
         account = get_object_or_404(engine.leaders(user), pk=ident(data,"account"))
         if CopySource.objects.filter(alias__iexact=alias).exists():
             raise ValueError("Elige otro alias.")
         src = CopySource.objects.create(owner=uid,account=account.pk,alias=alias,
             fee=number(data,"fee",0,cfg.fee_cap),style=data.get("style","")[:32])
+        settlement.set_policy(uid, share, src.pk)
         engine.record("Solicitud de trader",user=uid,source=src.pk,detail=f"{src.fee}%")
         return "Solicitud registrada para revisión en Dirección."
     if act in ("offer","withdraw"):
@@ -150,7 +156,8 @@ def overview(book):
     for leg in legs:
         q = engine.quote(prices,leg.symbol)
         leg.floating = engine.cash(engine.pnl(leg,engine.exit_price(leg,q),leg.remaining)) if q else None
-    return dict(links=CopyLink.objects.filter(book=book).select_related("source"),legs=legs,
+    missing = sorted({leg.symbol for leg in legs if leg.floating is None})
+    return dict(missing=missing, links=CopyLink.objects.filter(book=book).select_related("source"),legs=legs,
                 equity=engine.cash(risk[0]) if risk else None,margin=engine.cash(risk[1]) if risk else None,
                 history=CopyRecord.objects.filter(book=book.pk).order_by("-pk")[:35])
 
@@ -202,12 +209,16 @@ def home(request, pk=None):
             cards = [c for c in cards if sym[market].intersection(c["symbols"])]
     own = list(CopySource.objects.filter(owner=user.pk))
     for src in own:
-        src.earned = CopyLink.objects.filter(source=src).aggregate(n=Sum("fees"))["n"] or 0
+        src.earned, src.broker = settlement.totals(src.pk)
+        src.share = settlement.policy(src.pk)
     selected = cards[0] if pk else None
     links = CopyLink.objects.filter(book=book,source_id=pk).first() if pk and book else None
+    share = settlement.policy()
+    if selected and pk > 0:
+        selected["share"] = settlement.policy(pk)
     fields = [(s,(links.sizes.get(s,"") if links else ""),str(engine.get_spec(s).lot_step)) for s in engine.SYMBOLS]
     return render(request,"simulator/copy_trading/home.html",dict(active_section="copy",cfg=cfg,live=pulse(cfg),
-        book=book,cards=cards,selected=selected,days=90 if sample or not sources.exists() else days,periods=[30,90,180,365],fields=fields,own=own,
+        money_pct=share,trader_pct=100-share,book=book,cards=cards,selected=selected,days=90 if sample or not sources.exists() else days,periods=[30,90,180,365],fields=fields,own=own,
         mine=engine.leaders(user).exclude(pk__in=[c.account for c in own]),profile=profile,market=market,
         filters=["Cripto","Forex","Oro","Riesgo bajo","Recientes"], picks=suggest(cards,profile,book.limit if book else 15),
         **overview(book)))
@@ -225,7 +236,14 @@ def supervise(user,data):
         raise PermissionDenied
     cfg, _ = CopyControl.objects.select_for_update().get_or_create(pk=1)
     action = data.get("action")
-    if action=="settings":
+    if action=="share":
+        if number(data,"current",0,100) != settlement.policy():
+            raise ValueError("El reparto cambió. Recarga antes de volver a guardar.")
+        settlement.set_policy(user.pk, number(data, "money_pct", 0, 100))
+    elif action=="prices":
+        if not quotes.renew(engine.SYMBOLS, probe=True):
+            raise ValueError("No se pudo solicitar la comprobación de precios.")
+    elif action=="settings":
         cfg.fee_cap = number(data,"fee",0,100)
         cfg.lot_cap = number(data,"lots",D(".01"),D(100),True)
         cfg.leverage = number(data,"leverage",1,500)
@@ -272,16 +290,28 @@ def dashboard(request, mode):
     ids = active.values("book_id")
     books = CopyBook.objects.filter(pk__in=ids)
     signed = CopyLink.objects.all().aggregate(gross=Sum("gross"),fees=Sum("fees"))
+    trader, broker = settlement.totals()
+    share = settlement.policy()
+    sources = list(CopySource.objects.order_by("-pk")) if mode == "Admin" else []
+    for source in sources:
+        source.share = settlement.policy(source.pk)
+    current = engine.marks(engine.SYMBOLS)
+    now = timezone.now().timestamp()
+    quotes_status = [(name, max(0, int(now-current[name].at)) if name in current else None)
+                     for name in engine.SYMBOLS]
     queue = list(legs.select_related("link__source").order_by("-pk")[:80])
     for leg in queue:
         leg.delay = max(0,round((leg.received-leg.sent).total_seconds()*1000))
     return render(request,"simulator/copy_trading/desk.html",dict(mode=mode,cfg=cfg,live=pulse(cfg),
+        money_pct=share,trader_pct=100-share,trader=trader,broker=broker,quotes_status=quotes_status,
+        balanced=trader+broker==(signed["fees"] or 0),
+        fast=legs.filter(state="skipped",reason__startswith="Cerrada antes").count(),
         followers=active.select_related("source"), count=books.count(),capital=books.aggregate(v=Sum("balance"))["v"] or 0,
         fees=signed["fees"] or 0,profit=(signed["gross"] or 0)-(signed["fees"] or 0),
         lots=legs.exclude(state="skipped").aggregate(v=Sum("lots"))["v"] or 0,
         rejected=rejected,total=total,ratio=round(100*rejected/total,1) if total else 0,
-        pending=legs.filter(state="open", closing=True).count(),stale=legs.filter(state="open", reason="Sin precio vigente").count(),
-        queue=queue,sources=CopySource.objects.order_by("-pk"),events=CopyRecord.objects.order_by("-pk")[:80]))
+        pending=legs.filter(state="open", closing=True).count(),stale=legs.filter(state="open", reason__startswith="Sin precio vigente").count(),
+        queue=queue,sources=sources,events=CopyRecord.objects.order_by("-pk")[:80]))
 
 
 class CopyAdmin(admin.ModelAdmin):
@@ -306,7 +336,8 @@ class CopyAdmin(admin.ModelAdmin):
         if request.method=="POST":
             try:
                 supervise(request.user,request.POST)
-                messages.success(request,"Control DEMO actualizado.")
+                messages.success(request,"Comprobación solicitada por 45 segundos. Actualiza en unos segundos."
+                                 if request.POST.get("action") == "prices" else "Control DEMO actualizado.")
             except ValueError as error:
                 messages.error(request,str(error))
             return redirect("admin:simulator_copysource_changelist")

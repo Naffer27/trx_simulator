@@ -13,7 +13,9 @@ import redis
 from django.conf import settings
 
 log = logging.getLogger(__name__)
-SYMBOLS = ("EUR/USD", "GBP/USD", "BTCUSD", "ETHUSD", "XAU/USD")
+from .quotes import SYMBOLS
+from . import settlement
+
 ZERO = D(0)
 
 
@@ -33,10 +35,12 @@ def marks(symbols):
             continue
         try:
             q = json.loads(payload)
+            if not isinstance(q.get("source"), str) or q["source"].lower() in ("", "sim", "unknown", "none", "rest_resync"):
+                continue
             mark = valid(symbol, q["bid"], q["ask"], q["source"], float(q["time"]))
-            if mark and mark.bid.is_finite() and mark.ask.is_finite():
+            if mark and mark.bid.is_finite() and mark.ask.is_finite() and 0 < mark.bid <= mark.ask:
                 quotes[symbol] = mark
-        except (KeyError, ValueError, TypeError, ArithmeticError):
+        except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError):
             continue
     return quotes
 
@@ -153,8 +157,7 @@ def close(book, leg, qty, price, reason):
     record("Cierre" if leg.state == "closed" else "Cierre parcial", leg=leg, detail=reason,
            qty=qty, price=price, result=result, commission=fee)
     if fee:
-        record("Crédito virtual del trader", source=link.source_id, detail=f"Cierre COPY #{leg.pk}",
-               result=fee)
+        settlement.credit(leg, fee)
 
 
 def hit(leg, px):
@@ -175,7 +178,9 @@ def remaining_target(leg, source_qty):
 
 def reconcile(book, leg, prices, pos, emergency):
     why = ""
-    if emergency or leg.closing:
+    if leg.closing and leg.reason.startswith("Sin precio vigente · "):
+        why = leg.reason.split(" · ", 1)[1]
+    elif emergency or leg.closing:
         why = "Límite de cuenta" if emergency else "Salida solicitada"
     elif not leg.detached:
         if not pos:
@@ -188,12 +193,17 @@ def reconcile(book, leg, prices, pos, emergency):
             record("Protecciones actualizadas", leg=leg, detail=f"SL {leg.stop} · TP {leg.target}")
     mark = quote(prices, leg.symbol)
     if not mark:
-        if why:
-            leg.closing = True
-        if leg.reason != "Sin precio vigente" or why:
-            leg.reason = "Sin precio vigente"
+        message = "Sin precio vigente" + (f" · {why}" if why else "")
+        if leg.reason != message:
+            leg.closing = bool(why)
+            leg.reason = message
             leg.save(update_fields=["reason", "closing"])
+            record("Cierre pendiente" if why else "Cotización pendiente", leg=leg, detail=message)
         return
+    if leg.reason.startswith("Sin precio vigente"):
+        record("Cotización recuperada", leg=leg, detail=leg.symbol)
+        leg.reason = ""
+        leg.save(update_fields=["reason"])
     px = exit_price(leg, mark)
     why = why or hit(leg, px)
     if why:
@@ -202,9 +212,6 @@ def reconcile(book, leg, prices, pos, emergency):
         qty = leg.remaining - remaining_target(leg, pos.qty)
         if qty:
             close(book, leg, qty, px, "Parcial del trader")
-        elif leg.reason == "Sin precio vigente":
-            leg.reason = ""
-            leg.save(update_fields=["reason"])
 
 
 def attempt(book, link, event, legs, prices, config):
@@ -220,8 +227,11 @@ def attempt(book, link, event, legs, prices, config):
 
     if not valid_size(event.symbol, qty, config.lot_cap):
         return skip("Instrumento excluido o lote fuera de rango")
-    if event.merged or not event.position_id or event.qty <= 0 or event.side not in ("BUY", "SELL"):
-        return skip("Agrupada, cerrada o sin referencia")
+    if not event.position_id and not event.merged:
+        # Never replay an already-closed trade at a later price.
+        return skip("Cerrada antes de copiar o sin referencia")
+    if event.merged or event.qty <= 0 or event.side not in ("BUY", "SELL"):
+        return skip("Agrupada o señal no válida")
     if not 0 <= (timezone.now() - event.created_at).total_seconds() <= MAX_AGE:
         return skip("Señal vencida")
     pos = Position.objects.filter(pk=event.position_id, account_id=event.account_id, account__account_type="DEMO",
@@ -257,6 +267,22 @@ def attempt(book, link, event, legs, prices, config):
     legs.append(leg)
 
 
+def brake(book, legs, prices):
+    """Check the priced exposure even during a partial gap. Never price a missing leg."""
+    if book.halted:
+        return False
+    live = [leg for leg in legs if leg.state == "open"]
+    known = [leg for leg in live if quote(prices, leg.symbol)]
+    state = risk(book, known, prices)
+    if state is None or state[0] > max(floor(book), state[1] / 2):
+        return False
+    book.halted = True
+    missing = sorted({leg.symbol for leg in live if leg not in known})
+    detail = "Valoración parcial · falta " + ", ".join(missing) if missing else "Valoración completa"
+    record("Freno de riesgo", book=book.pk, detail=detail)
+    return True
+
+
 @transaction.atomic
 def sync_one(pk, prices):
     book = CopyBook.objects.select_for_update().get(pk=pk)
@@ -268,16 +294,19 @@ def sync_one(pk, prices):
     for link in links.values():
         link.source = locked[link.source_id]
     legs = list(CopyLeg.objects.filter(link__book=book, state="open").order_by("pk"))
-    states = risk(book, legs, prices)
-    if states and states[0] <= max(floor(book), states[1] / 2) and not book.halted:
-        book.halted = True
-        record("Freno de riesgo", book=pk)
+    before = book.balance, book.halted
+    brake(book, legs, prices)
     for leg in legs:
         leg.link = links[leg.link_id]
         src = leg.link.source
         source_pos = Position.objects.filter(pk=leg.position, account_id=src.account,
                      account__account_type="DEMO", account__user_id=src.owner).first() if not leg.detached else None
         reconcile(book, leg, prices, source_pos, book.halted)
+    # A fee charged during reconciliation can cross the floor in this cycle.
+    if brake(book, legs, prices):
+        for leg in legs:
+            if leg.state == "open":
+                reconcile(book, leg, prices, None, True)
     for link in links.values():
         if not link.active:
             continue
@@ -295,12 +324,11 @@ def sync_one(pk, prices):
                      pk__in=CopyLeg.objects.filter(link=link).values("origin")).order_by("pk")[:100]
         for event in events:
             attempt(book, link, event, legs, prices, cfg)
-    book.save(update_fields=["balance", "halted"])
+    if before != (book.balance, book.halted):
+        book.save(update_fields=["balance", "halted"])
 
 
-def tick():
-    ids = set(CopyLink.objects.filter(active=True).values_list("book_id", flat=True))
-    ids.update(CopyLeg.objects.filter(state="open").values_list("link__book_id", flat=True))
+def sync_books(ids):
     failed = 0
     prices = marks(SYMBOLS) if ids else {}
     for pk in sorted(ids):
@@ -309,5 +337,12 @@ def tick():
         except Exception:
             failed += 1
             log.exception("COPY DEMO: ciclo pendiente en libro %s", pk)
+    return failed
+
+
+def tick():
+    ids = set(CopyLink.objects.filter(active=True).values_list("book_id", flat=True))
+    ids.update(CopyLeg.objects.filter(state="open").values_list("link__book_id", flat=True))
+    failed = sync_books(ids)
     CopyControl.objects.update_or_create(pk=1, defaults={"heartbeat": timezone.now(), "faults": failed})
     return failed

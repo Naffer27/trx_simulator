@@ -16,6 +16,7 @@
 <div><small>Patrimonio</small><b class="num">{{ equity|floatformat:2|default:"Sin precio" }}</b></div>
 <div><small>Margen usado</small><b class="num">{{ margin|floatformat:2|default:"Sin precio" }}</b></div>
 <div><small>Freno de pérdida</small><b class="num">{{ book.limit }} %</b></div><a class="go quiet" href="#copies">Mis copias ↓</a></div>
+{% if missing %}<div class="alert">Falta precio de {{ missing|join:", " }}. No se abren nuevas copias. Si las pérdidas observables alcanzan el límite, se activa el freno con los precios disponibles. Cada cierre requiere una cotización vigente.</div>{% endif %}
 {% if book.halted %}<div class="alert">Límite de riesgo alcanzado. Se solicitaron los cierres y la cuenta queda pausada.</div>{% endif %}{% endif %}
 <section class="panel glow rows pair">
 <div><span class="tag">✦ COPILOTO</span><h2 style="margin-top:14px">Encuentra estrategias para tu perfil</h2>
@@ -60,10 +61,10 @@
 {% elif not book %}<a class="go" href="{% url 'simulator:copy_home' %}#crear">Crear cuenta COPY DEMO</a>
 {% else %}<p>Saldo virtual {{ book.balance|floatformat:2 }} USD · hasta {{ cfg.lot_cap|floatformat:"-4" }} lotes en conjunto.</p><form method="post">{% csrf_token %}
 {% for s,q,step in fields %}<label>{{ s }} · paso {{ step }}<input type="number" name="{{ s }}" value="{{ q }}" min="{{ step }}" step="{{ step }}" max="{{ cfg.lot_cap|unlocalize }}" placeholder="Sin copiar"></label>{% endfor %}
-<p>Deja vacío para excluir. Solo nuevas aperturas. Los cambios de SL y TP y los cierres siguen al trader. Un cierre parcial se redondea hacia abajo al paso permitido.</p>
+<p>Deja vacío para excluir. Solo nuevas aperturas. Si el origen ya cerró, se registra la omisión sin abrir una copia tardía. Los cambios de SL y TP y los cierres siguen al trader. Un cierre parcial se redondea hacia abajo al paso permitido.</p>
 <input type="hidden" name="source" value="{{ c.pk }}"><input type="hidden" name="version" value="{{ c.source.version }}"><input type="hidden" name="fee" value="{{ c.fee }}">
 <p>Usamos precios de compra y venta propios de la simulación. BTC y ETH descuentan 0,01 % al abrir. La comisión virtual se calcula cuando la estrategia queda sin posiciones, solo sobre nuevas ganancias netas por encima del máximo anterior.</p>
-<label><input type="checkbox" name="accepted" value="yes" required> Acepto la versión {{ c.source.version }} y la comisión de éxito del {{ c.fee }} % para el trader.</label>
+<label><input type="checkbox" name="accepted" value="yes" required> Acepto la versión {{ c.source.version }} y la comisión de éxito del {{ c.fee }} % de la estrategia. Del importe de esa comisión, Money recibe el {{ c.share }} % y el trader recibe el resto. Sin cargo adicional.</label>
 <button class="wide" name="action" value="follow">Confirmar copia DEMO</button></form>{% endif %}
 </section></div>{% endwith %}{% endif %}
 </div>

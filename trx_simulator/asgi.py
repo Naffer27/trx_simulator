@@ -63,6 +63,13 @@ async def _application_with_position_feed_bootstrap(scope, receive, send):
                 "(non-fatal — TradingConsumer.connect() still starts it on "
                 "the first WebSocket connection)"
             )
+        # COPY only leases read-only watchlist quotes. Independent of position recovery.
+        try:
+            from simulator.copy_trading.quotes import start
+            start()
+        except Exception:
+            import logging
+            logging.getLogger("simulator.ws").exception("COPY DEMO: price observer unavailable")
     return await _routed_application(scope, receive, send)
 
 
