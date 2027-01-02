@@ -1,0 +1,31 @@
+{% if book %}
+<section class="panel" id="copies"><h2>Mis copias</h2>
+{% for l in links %}<div class="entry"><div class="line"><b>{{ l.source.alias }} · {% if l.active %}En seguimiento{% else %}En pausa{% endif %}</b>{% if l.source.state == "active" %}<a href="{% url 'simulator:copy_profile' l.source.pk %}#follow">Editar o reanudar →</a>{% endif %}</div>
+<p>{% for s,q in l.sizes.items %}{{ s }} · {{ q }} lotes &nbsp; {% endfor %}</p>
+<p>Resultado antes de comisión {{ l.gross|floatformat:2 }} USD · comisión aceptada {{ l.rate }} % · simulada {{ l.fees|floatformat:2 }} USD</p>
+<form class="nav" method="post">{% csrf_token %}<input type="hidden" name="link" value="{{ l.pk }}">
+{% if l.active %}<button class="quiet" name="action" value="pause">Pausar aperturas</button>{% endif %}
+<button class="quiet" name="action" value="detach">Dejar de seguir y gestionar yo</button><button class="quiet" name="action" value="liquidate">Dejar de seguir y cerrar todo</button></form></div>
+{% empty %}<p>Abre un perfil aprobado para configurar tu primera copia.</p>{% endfor %}
+<small>En pausa continúan los cierres. En gestión manual se conservan los últimos SL y TP y decides cuándo cerrar. Reanudar solo afecta a las nuevas entradas.</small>
+<h3 style="margin-top:18px">Posiciones virtuales</h3>
+{% for t in legs %}<div class="entry"><div class="line"><b>{{ t.link.source.alias }} · {{ t.symbol }} · {{ t.side }}</b>
+<strong class="mint">{{ t.floating|floatformat:2|default:"Sin precio" }} USD</strong></div>
+<p>{{ t.remaining|floatformat:"-4" }} lotes · entrada {{ t.entry|floatformat:"-6" }} · SL {{ t.stop|default_if_none:"—" }} · TP {{ t.target|default_if_none:"—" }} · {% if t.detached %}Manual{% else %}Automática{% endif %}</p>
+{% if t.closing %}Cierre pendiente{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="leg" value="{{ t.pk }}"><button name="action" value="exit" class="quiet">Cerrar posición</button></form>{% endif %}</div>
+{% empty %}<p>Sin posiciones abiertas.</p>{% endfor %}
+<details><summary>Historial de mi cuenta · últimos 35 eventos</summary>{% include "simulator/copy_records.html" with events=history %}</details></section>
+{% endif %}
+<details class="panel" id="trader" {% if own or request.GET.apply %}open{% endif %}><summary>Publicar mi estrategia DEMO y ver mis comisiones</summary>
+{% for s in own %}<form class="entry" method="post">{% csrf_token %}<input type="hidden" name="source" value="{{ s.pk }}">
+<b>{{ s.alias }} · {% if s.state == 'active' %}Aprobada{% elif s.state == 'retired' %}Retirada{% elif s.state == 'review' %}En revisión{% else %}Suspendida{% endif %}</b><p>Comisiones virtuales acumuladas · {{ s.earned|floatformat:2 }} USD</p>
+{% if s.state != 'retired' %}<label>Comisión de éxito (%)<input name="fee" type="number" value="{{ s.fee }}" min="0" max="{{ cfg.fee_cap }}"></label><p>Cambiar la tarifa pausa las nuevas copias hasta la aprobación y la aceptación de los inversores.</p>
+<div class="nav"><button name="action" value="offer">Solicitar cambio</button><button name="action" value="withdraw" class="quiet">Retirar estrategia</button></div>{% endif %}</form>{% endfor %}
+{% if mine %}<form method="post" class="entry">{% csrf_token %}<label>Cuenta DEMO de origen<select name="account">{% for a in mine %}<option value="{{ a.pk }}">DEMO #{{ a.pk }} · USD</option>{% endfor %}</select></label>
+<label>Alias público<input name="alias" minlength="3" maxlength="38" required></label>
+<label>Estilo<select name="style"><option>Intradía</option><option>Swing</option><option>Tendencia</option><option>Scalping</option></select></label>
+<label>Comisión de éxito virtual (%)<input name="fee" type="number" min="0" max="{{ cfg.fee_cap }}" value="0" required></label>
+<label><input type="checkbox" name="consent" value="yes" required> Autorizo la publicación del alias y las estadísticas desde hoy y la copia de mis nuevas órdenes DEMO tras aprobación.</label>
+<button name="action" value="apply">Solicitar aprobación</button></form>
+{% else %}<p>Para inscribirte necesitas una cuenta DEMO activa en USD, sin agrupación de posiciones y sin inscripción previa.</p>{% endif %}
+</details>

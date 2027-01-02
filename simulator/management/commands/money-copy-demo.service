@@ -1,0 +1,27 @@
+[Unit]
+Description=Money Copy Trading DEMO
+After=network.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=trx_sim
+Group=trx_sim
+WorkingDirectory=/opt/trx_sim
+EnvironmentFile=/opt/trx_sim/.env
+EnvironmentFile=/etc/money-session-security.env
+EnvironmentFile=/etc/money-prod-hN5E2NiF.env
+Environment=PYTHONPATH=/opt/trx_sim/runtime-dj-hN5E2NiF
+Environment=PYTHONNOUSERSITE=1
+ExecStart=/opt/trx_sim/venv-security-a9243aa/bin/python -B manage.py copy_demo --loop
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

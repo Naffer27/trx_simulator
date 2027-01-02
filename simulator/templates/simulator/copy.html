@@ -1,0 +1,70 @@
+{% extends "simulator/base_app.html" %}
+{% load l10n %}
+{% block title %}Copy Trading · Money Broker{% endblock %}
+{% block page_title %}Copy Trading{% endblock %}
+{% block extra_head %}{% include "simulator/copy_style.html" %}{% endblock %}
+{% block content %}
+<div class="cp">
+{% for msg in messages %}<div class="alert">{{ msg }}</div>{% endfor %}
+<div class="line"><span class="tag">COPY · DEMO · USD VIRTUALES</span><a href="{% url 'simulator:copy_home' %}">{% if selected %}← Todos los traders{% else %}Actualizar ↻{% endif %}</a></div>
+{% if not cfg.enabled or not live %}<p class="gold">{% if not cfg.enabled %}Aperturas pausadas por Dirección.{% else %}Motor sin confirmación reciente. Comprueba su estado antes de copiar.{% endif %}</p>{% endif %}
+{% if not selected %}
+<h1 style="margin-top:14px">Copy trading</h1>
+<p>Elige a quién copiar y con qué lotaje. Cada estrategia conserva su propio resultado.</p>
+{% if book %}<div class="line entry">
+<div><small>Saldo COPY</small><b class="num">{{ book.balance|floatformat:2 }}</b></div>
+<div><small>Patrimonio</small><b class="num">{{ equity|floatformat:2|default:"Sin precio" }}</b></div>
+<div><small>Margen usado</small><b class="num">{{ margin|floatformat:2|default:"Sin precio" }}</b></div>
+<div><small>Freno de pérdida</small><b class="num">{{ book.limit }} %</b></div><a class="go quiet" href="#copies">Mis copias ↓</a></div>
+{% if book.halted %}<div class="alert">Límite de riesgo alcanzado. Se solicitaron los cierres y la cuenta queda pausada.</div>{% endif %}{% endif %}
+<section class="panel glow rows pair">
+<div><span class="tag">✦ COPILOTO</span><h2 style="margin-top:14px">Encuentra estrategias para tu perfil</h2>
+<form method="get"><label>Tu perfil de riesgo<select name="profile"><option value="prudente" {% if profile == 'prudente' %}selected{% endif %}>Conservador</option><option value="moderado" {% if profile == 'moderado' %}selected{% endif %}>Moderado</option><option value="dinámico" {% if profile == 'dinámico' %}selected{% endif %}>Agresivo</option></select></label>
+<button class="wide">Comparar estrategias</button></form>
+<p>El copiloto compara caídas históricas y busca instrumentos distintos. Requiere 10 cierres y una caída inferior al {{ book.limit|default:"15" }} %. Tú confirmas cada lote.</p></div>
+<div class="box"><div class="line"><h3>Mezcla sugerida</h3><small>{{ picks|length }} de 3</small></div>
+{% for c in picks %}<div class="entry line"><b>{{ c.alias }}</b><span class="mint">{{ c.risk }}/10</span>
+<a href="{% if c.example %}?example={{ c.example }}{% else %}{% url 'simulator:copy_profile' c.pk %}{% endif %}">{% if c.example %}Ejemplo{% else %}Ver perfil{% endif %} →</a></div>
+{% empty %}<p>Aún no hay estrategias con datos suficientes para este perfil.</p>{% endfor %}
+<small>El riesgo se estima con cierres históricos. Las pérdidas pueden superar el límite por saltos de precio o falta de cotización.</small></div>
+</section>
+{% if not book %}<form method="post" class="panel" id="crear">{% csrf_token %}<h3>Abre tu cuenta COPY DEMO</h3><p>Independiente de tu cartera, tus cuentas reales y PAMM. Una cuenta por inversor.</p>
+<div class="line"><label>Capital virtual en USD<input type="number" name="capital" min="1000" max="100000" value="10000" required></label>
+<label>Freno sobre el capital inicial (%)<input type="number" name="limit" min="1" max="50" value="15" required></label>
+<button name="action" value="create">Crear cuenta virtual</button></div><small>Al alcanzar el límite se pausan las aperturas y se intenta cerrar con el próximo precio disponible.</small></form>{% endif %}
+<div class="nav"><a class="chip {% if not market %}on{% endif %}" href="?profile={{ profile }}">Todos</a>{% for f in filters %}<a class="chip {% if f == market %}on{% endif %}" href="?profile={{ profile }}&amp;market={{ f|urlencode }}">{{ f }}</a>{% endfor %}</div>
+<section class="rows grid">{% for c in cards %}
+<article class="panel"><div class="line"><span class="avatar">{{ c.alias|slice:":2"|upper }}</span><div style="flex:1"><h3>{{ c.alias }}</h3><small>{{ c.style }}</small></div>{% if c.example %}<span class="tag">EJEMPLO</span>{% endif %}</div>
+<p>Resultado · {{ days }} días <strong class="num {% if c.result < 0 %}red{% else %}mint{% endif %}">{{ c.result|default_if_none:"—" }} %</strong></p>
+{% include "simulator/copy_curve.html" %}
+<div class="line"><div><small>Caída máx.</small><br>{{ c.dd|default_if_none:"—" }} %</div><div><small>Aciertos</small><br>{{ c.wins|default_if_none:"—" }} %</div><div><small>Copiadores</small><br>{{ c.followers|default:"0" }}</div></div>
+<div class="line entry"><b>Riesgo {{ c.risk|default:"—" }}/10</b><small>Comisión {{ c.fee }} %</small></div>
+<div class="bar"><i style="width:{{ c.risk|default:0 }}0%"></i></div>
+{% if c.example %}<a class="go" href="?example={{ c.example }}">Ver perfil de ejemplo</a>{% else %}<div class="line"><a class="go" href="{% url 'simulator:copy_profile' c.pk %}#follow">Copiar</a><a class="go quiet" href="{% url 'simulator:copy_profile' c.pk %}">Perfil</a></div>{% endif %}
+</article>{% empty %}<p>Sin perfiles para este filtro.</p>{% endfor %}</section>
+<p>Los ejemplos son ficticios. Solo se pueden seguir traders DEMO aprobados. El rendimiento pasado no garantiza resultados.</p>
+{% include "simulator/copy_book.html" %}
+{% else %}
+{% with c=selected %}
+<div class="rows side">
+<section class="panel"><div class="line"><div class="avatar">{{ c.alias|slice:":2"|upper }}</div><div style="flex:1 1 155px"><h1>{{ c.alias }}</h1><small>{{ c.style }} · {{ c.count }} cierres</small></div><span class="tag">{% if c.example %}EJEMPLO FICTICIO{% else %}DEMO APROBADA{% endif %}</span></div>
+<div class="line entry"><div><small>Resultado {{ days }} días</small><b class="num mint">{{ c.result|default_if_none:"—" }} %</b></div><div><small>Caída máxima</small><b class="num">{{ c.dd|default_if_none:"—" }} %</b></div><div><small>Aciertos</small><b class="num">{{ c.wins|default_if_none:"—" }} %</b></div></div>
+<h3>Curva de resultados</h3>{% if not c.example %}<div class="nav">{% for d in periods %}<a class="chip {% if d == days %}on{% endif %}" href="?days={{ d }}">{{ d }}D</a>{% endfor %}</div>{% endif %}
+{% include "simulator/copy_curve.html" %}
+<div class="box"><span class="tag">✦ ANÁLISIS DEL COPILOTO</span><p>Instrumentos operados · {{ c.symbols|join:", "|default:"Aún sin cierres" }}</p>
+{% if c.risk %}<h3>Riesgo histórico {{ c.risk }}/10</h3><p>La mayor caída entre cierres fue del {{ c.dd }} %. {% if book and c.dd >= book.limit %}Ya alcanzó o superó el umbral de tu cuenta.{% else %}Revisa el margen conjunto antes de añadir otra estrategia.{% endif %}</p>{% else %}<p>Faltan datos para estimar el riesgo.</p>{% endif %}
+<small>Resultado cerrado sobre el capital inicial desde la inscripción dentro del período. El indicador suma un punto por cada 2 % de caída, hasta 10. Sin pérdidas flotantes.</small></div></section>
+<section class="panel glow" id="follow"><h2>Copiar a {{ c.alias }}</h2><p>Fija tus lotes por operación. El volumen del trader es independiente.</p>
+{% if c.example %}<p class="tag">Solo ilustración · no ejecutable</p><div class="box">Ejemplo con {{ c.symbols.0 }}<b class="num">0,02 lotes</b><p>Si el trader abre 1 lote, tu orden simulada sería de 0,02. Sin margen suficiente se omitiría.</p></div><p>Comisión ilustrativa del {{ c.fee }} % sobre nuevas ganancias netas.</p><a class="go quiet" href="{% url 'simulator:copy_home' %}?apply=1#trader">Inscribir mi estrategia DEMO</a>
+{% elif c.source.owner == user.pk %}<p>Esta es tu estrategia. No puedes copiarte a ti mismo.</p>
+{% elif not book %}<a class="go" href="{% url 'simulator:copy_home' %}#crear">Crear cuenta COPY DEMO</a>
+{% else %}<p>Saldo virtual {{ book.balance|floatformat:2 }} USD · hasta {{ cfg.lot_cap|floatformat:"-4" }} lotes en conjunto.</p><form method="post">{% csrf_token %}
+{% for s,q,step in fields %}<label>{{ s }} · paso {{ step }}<input type="number" name="{{ s }}" value="{{ q }}" min="{{ step }}" step="{{ step }}" max="{{ cfg.lot_cap|unlocalize }}" placeholder="Sin copiar"></label>{% endfor %}
+<p>Deja vacío para excluir. Solo nuevas aperturas. Los cambios de SL y TP y los cierres siguen al trader. Un cierre parcial se redondea hacia abajo al paso permitido.</p>
+<input type="hidden" name="source" value="{{ c.pk }}"><input type="hidden" name="version" value="{{ c.source.version }}"><input type="hidden" name="fee" value="{{ c.fee }}">
+<p>Usamos precios de compra y venta propios de la simulación. BTC y ETH descuentan 0,01 % al abrir. La comisión virtual se calcula cuando la estrategia queda sin posiciones, solo sobre nuevas ganancias netas por encima del máximo anterior.</p>
+<label><input type="checkbox" name="accepted" value="yes" required> Acepto la versión {{ c.source.version }} y la comisión de éxito del {{ c.fee }} % para el trader.</label>
+<button class="wide" name="action" value="follow">Confirmar copia DEMO</button></form>{% endif %}
+</section></div>{% endwith %}{% endif %}
+</div>
+{% endblock %}

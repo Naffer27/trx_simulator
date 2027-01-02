@@ -1,0 +1,2 @@
+<div class="scroll"><table><thead><tr><th>Fecha</th><th>Acción</th><th>Copia</th><th>Lotes</th><th>Precio</th><th>Resultado</th><th>Comisión</th><th>Detalle</th></tr></thead><tbody>
+{% for e in events %}<tr><td>{{ e.when|date:"d/m H:i:s" }}</td><td>{{ e.action }}</td><td>{{ e.leg|default:"—" }}</td><td>{{ e.qty|floatformat:"-4" }}</td><td>{{ e.price|floatformat:"-6" }}</td><td>{{ e.result|floatformat:2 }}</td><td>{{ e.commission|floatformat:2 }}</td><td>{{ e.detail }}</td></tr>{% empty %}<tr><td colspan="8">Sin movimientos.</td></tr>{% endfor %}</tbody></table></div>

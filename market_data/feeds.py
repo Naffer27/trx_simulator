@@ -594,6 +594,10 @@ def _write_price_cache_sync(symbol: str, bid: float, ask: float, source: str,
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:bid:{symbol}", ttl, str(bid))
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:ask:{symbol}", ttl, str(ask))
         pipe.setex(f"{_PRICE_CACHE_KEY_PREFIX}:source:{symbol}", ttl, str(source))
+        # COPY DEMO uses its own atomic snapshot even when FX crosses are off.
+        if symbol in ("EUR/USD", "GBP/USD", "BTCUSD", "ETHUSD", "XAU/USD") and age < 14:
+            pipe.setex(f"trx:copy_demo:{symbol}", max(1, int(15 - age)), json.dumps({
+                'bid': bid, 'ask': ask, 'source': source, 'time': observed_at}))
         if ACTIVE_FX_CROSSES and age < 14:
             pipe.setex(f"trx:conversion:{symbol}", max(1, int(15 - age)), json.dumps({
                 'bid': bid, 'ask': ask, 'source': source, 'time': observed_at}))

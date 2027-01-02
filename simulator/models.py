@@ -5562,3 +5562,7 @@ from .retention_models import (  # noqa: E402, F401
 )
 
 from .privacy_models import PrivacyRule, PrivacyCase, PrivacyAccess, PrivacyVersion  # noqa: E402,F401
+
+
+# Isolated demo book.
+from .copy_models import CopyBook, CopyControl, CopyLeg, CopyLink, CopyRecord, CopySource  # noqa: E402,F401

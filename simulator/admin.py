@@ -6758,6 +6758,7 @@ class MoneyBrokerAdminSite(admin.AdminSite):
             "bonus",
         ]),
         ("BROKER OPERATIONS", "broker_ops", [
+            "copysource",
             "routingdecision",
             "liquidityprovider",
             "liquiditydecision",
@@ -7270,3 +7271,6 @@ from . import custody_lab_admin  # noqa: E402,F401
 from . import close_admin  # noqa: F401
 
 from . import fraud_admin  # noqa: F401,E402
+
+from .copy_views import CopyAdmin, CopySource
+admin.site.register(CopySource, CopyAdmin)

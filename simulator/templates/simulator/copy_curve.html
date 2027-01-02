@@ -1,0 +1,4 @@
+{% if c.count %}<svg class="plot {% if selected %}big{% endif %}" viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Curva de resultados cerrados">
+<defs><linearGradient id="cp{{ forloop.counter|default:1 }}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#2dd4bf" stop-opacity=".23"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient></defs>
+<polygon fill="url(#cp{{ forloop.counter|default:1 }})" points="0,96 {{ c.points }} 300,96"/><polyline points="{{ c.points }}" stroke="#2dd4bf" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+{% else %}<p>La curva aparecerá tras el primer cierre.</p>{% endif %}

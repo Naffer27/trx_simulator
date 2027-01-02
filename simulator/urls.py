@@ -131,11 +131,16 @@ from .observer_quotes import observer_quotes
 
 from . import pamm_account_detail, pamm_offer_web
 from pamm_config import distribution_views
+from . import copy_views
 
 from .geography import declaration as geography_declaration
 
 urlpatterns = [
     path("kyc/residencia-declarada/", geography_declaration, name="geo_declaration"),
+    path("home/copy/", copy_views.home, name="copy_home"),
+    path("home/copy/<int:pk>/", copy_views.home, name="copy_profile"),
+    path("staff/ops/copy/", copy_views.watch, name="copy_ops"),
+    path("staff/metrics/copy/", copy_views.watch, {"metrics_only": True}, name="copy_metrics"),
     path("home/pamm/comprobantes/", distribution_views.receipts, name="pamm_receipts"),
     path("home/mi-pamm/", pamm_account_detail.owner, name="pamm_manager_dashboard"),
     path("home/mi-pamm/<int:pk>/", pamm_account_detail.owner),
