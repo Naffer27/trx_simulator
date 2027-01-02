@@ -7,8 +7,8 @@ from django.db import connection, connections
 from django.test import TestCase, TransactionTestCase, Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from simulator import copy_engine as e, copy_views as v
-from simulator.copy_models import CopyBook, CopySource, CopyRecord, CopyLink, CopyLeg, CopyControl
+from simulator.copy_trading import engine as e, views as v
+from simulator.copy_trading.models import CopyBook, CopySource, CopyRecord, CopyLink, CopyLeg, CopyControl
 from simulator.models import TradingAccount, LotExecutionEvent, Trade, Position, OwnerRoot
 from simulator.hedge_prices import Mark
 from .factories import make_account, make_user
@@ -63,6 +63,35 @@ class Setup:
 
 
 class Core(Setup,TestCase):
+    def test_sidebar_between_pamm_and_create_fund(self):
+        make_account(user=self.user, account_type="DEMO")
+        response = self.client.get(reverse("simulator:home"), secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "simulator/copy_trading/sidebar.html")
+        html = response.content.decode()
+        menu = html.split('<nav class="sb-nav"', 1)[1].split('</nav>', 1)[0]
+        self.assertEqual(html.count('id="nav-copy-trading"'), 1)
+        self.assertEqual(html.count(f'href="{self.home}"'), 1)
+        section = menu.split(reverse("simulator:pamm_adelanto"), 1)[1]
+        siblings = section.split(reverse("simulator:pamm_fondo_crear"), 1)[0]
+        self.assertIn(f'href="{self.home}"', siblings)
+        self.assertIn('>Copy Trading</span>', siblings)
+        self.assertIn('>DEMO</span>', siblings)
+        self.assertNotIn('sb-children', siblings)
+        self.assertFalse(CopyBook.objects.exists())
+
+    def test_sidebar_for_new_user_and_selected_profile(self):
+        response = self.client.get(reverse("simulator:home"), secure=True, follow=True)
+        self.assertRedirects(response, reverse("simulator:accounts"))
+        self.assertContains(response, f'href="{self.home}"', count=1)
+        for suffix in ("", "?example=atlas"):
+            page = self.client.get(self.home + suffix, secure=True)
+            self.assertTemplateUsed(page, "simulator/copy_trading/home.html")
+            self.assertContains(page, 'id="nav-copy-trading"', count=1)
+            link = page.content.decode().split('id="nav-copy-trading"', 1)[1].split('>', 1)[0]
+            self.assertIn('aria-current="page"', link)
+        self.assertFalse(CopyBook.objects.exists())
+
     def test_initial(self):
         self.assertContains(self.client.get(self.home),"Atlas Capital")
         self.assertContains(self.client.get(self.home+"?example=atlas"),"Solo ilustración")

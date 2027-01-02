@@ -2,7 +2,7 @@
 {% load l10n %}
 {% block title %}Copy Trading · Money Broker{% endblock %}
 {% block page_title %}Copy Trading{% endblock %}
-{% block extra_head %}{% include "simulator/copy_style.html" %}{% endblock %}
+{% block extra_head %}{% include "simulator/copy_trading/style.html" %}{% endblock %}
 {% block content %}
 <div class="cp">
 {% for msg in messages %}<div class="alert">{{ msg }}</div>{% endfor %}
@@ -36,21 +36,21 @@
 <section class="rows grid">{% for c in cards %}
 <article class="panel"><div class="line"><span class="avatar">{{ c.alias|slice:":2"|upper }}</span><div style="flex:1"><h3>{{ c.alias }}</h3><small>{{ c.style }}</small></div>{% if c.example %}<span class="tag">EJEMPLO</span>{% endif %}</div>
 <p>Resultado · {{ days }} días <strong class="num {% if c.result < 0 %}red{% else %}mint{% endif %}">{{ c.result|default_if_none:"—" }} %</strong></p>
-{% include "simulator/copy_curve.html" %}
+{% include "simulator/copy_trading/curve.html" %}
 <div class="line"><div><small>Caída máx.</small><br>{{ c.dd|default_if_none:"—" }} %</div><div><small>Aciertos</small><br>{{ c.wins|default_if_none:"—" }} %</div><div><small>Copiadores</small><br>{{ c.followers|default:"0" }}</div></div>
 <div class="line entry"><b>Riesgo {{ c.risk|default:"—" }}/10</b><small>Comisión {{ c.fee }} %</small></div>
 <div class="bar"><i style="width:{{ c.risk|default:0 }}0%"></i></div>
 {% if c.example %}<a class="go" href="?example={{ c.example }}">Ver perfil de ejemplo</a>{% else %}<div class="line"><a class="go" href="{% url 'simulator:copy_profile' c.pk %}#follow">Copiar</a><a class="go quiet" href="{% url 'simulator:copy_profile' c.pk %}">Perfil</a></div>{% endif %}
 </article>{% empty %}<p>Sin perfiles para este filtro.</p>{% endfor %}</section>
 <p>Los ejemplos son ficticios. Solo se pueden seguir traders DEMO aprobados. El rendimiento pasado no garantiza resultados.</p>
-{% include "simulator/copy_book.html" %}
+{% include "simulator/copy_trading/book.html" %}
 {% else %}
 {% with c=selected %}
 <div class="rows side">
 <section class="panel"><div class="line"><div class="avatar">{{ c.alias|slice:":2"|upper }}</div><div style="flex:1 1 155px"><h1>{{ c.alias }}</h1><small>{{ c.style }} · {{ c.count }} cierres</small></div><span class="tag">{% if c.example %}EJEMPLO FICTICIO{% else %}DEMO APROBADA{% endif %}</span></div>
 <div class="line entry"><div><small>Resultado {{ days }} días</small><b class="num mint">{{ c.result|default_if_none:"—" }} %</b></div><div><small>Caída máxima</small><b class="num">{{ c.dd|default_if_none:"—" }} %</b></div><div><small>Aciertos</small><b class="num">{{ c.wins|default_if_none:"—" }} %</b></div></div>
 <h3>Curva de resultados</h3>{% if not c.example %}<div class="nav">{% for d in periods %}<a class="chip {% if d == days %}on{% endif %}" href="?days={{ d }}">{{ d }}D</a>{% endfor %}</div>{% endif %}
-{% include "simulator/copy_curve.html" %}
+{% include "simulator/copy_trading/curve.html" %}
 <div class="box"><span class="tag">✦ ANÁLISIS DEL COPILOTO</span><p>Instrumentos operados · {{ c.symbols|join:", "|default:"Aún sin cierres" }}</p>
 {% if c.risk %}<h3>Riesgo histórico {{ c.risk }}/10</h3><p>La mayor caída entre cierres fue del {{ c.dd }} %. {% if book and c.dd >= book.limit %}Ya alcanzó o superó el umbral de tu cuenta.{% else %}Revisa el margen conjunto antes de añadir otra estrategia.{% endif %}</p>{% else %}<p>Faltan datos para estimar el riesgo.</p>{% endif %}
 <small>Resultado cerrado sobre el capital inicial desde la inscripción dentro del período. El indicador suma un punto por cada 2 % de caída, hasta 10. Sin pérdidas flotantes.</small></div></section>

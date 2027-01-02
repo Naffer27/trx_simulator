@@ -1,7 +1,7 @@
 import time
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections
-from simulator.copy_engine import tick
+from simulator.copy_trading.engine import tick
 
 
 class Command(BaseCommand):

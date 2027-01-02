@@ -5565,4 +5565,4 @@ from .privacy_models import PrivacyRule, PrivacyCase, PrivacyAccess, PrivacyVers
 
 
 # Isolated demo book.
-from .copy_models import CopyBook, CopyControl, CopyLeg, CopyLink, CopyRecord, CopySource  # noqa: E402,F401
+from .copy_trading.models import CopyBook, CopyControl, CopyLeg, CopyLink, CopyRecord, CopySource  # noqa: E402,F401

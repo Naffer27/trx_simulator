@@ -5,9 +5,9 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 from market_data.symbol_specs import get_spec
-from .models import TradingAccount, LotExecutionEvent, Position
-from .copy_models import CopySource, CopyBook, CopyLink, CopyLeg, CopyRecord, CopyControl
-from .hedge_prices import valid, MAX_AGE
+from ..models import TradingAccount, LotExecutionEvent, Position
+from .models import CopySource, CopyBook, CopyLink, CopyLeg, CopyRecord, CopyControl
+from ..hedge_prices import valid, MAX_AGE
 import json
 import redis
 from django.conf import settings

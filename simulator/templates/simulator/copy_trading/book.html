@@ -14,7 +14,7 @@
 <p>{{ t.remaining|floatformat:"-4" }} lotes · entrada {{ t.entry|floatformat:"-6" }} · SL {{ t.stop|default_if_none:"—" }} · TP {{ t.target|default_if_none:"—" }} · {% if t.detached %}Manual{% else %}Automática{% endif %}</p>
 {% if t.closing %}Cierre pendiente{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="leg" value="{{ t.pk }}"><button name="action" value="exit" class="quiet">Cerrar posición</button></form>{% endif %}</div>
 {% empty %}<p>Sin posiciones abiertas.</p>{% endfor %}
-<details><summary>Historial de mi cuenta · últimos 35 eventos</summary>{% include "simulator/copy_records.html" with events=history %}</details></section>
+<details><summary>Historial de mi cuenta · últimos 35 eventos</summary>{% include "simulator/copy_trading/records.html" with events=history %}</details></section>
 {% endif %}
 <details class="panel" id="trader" {% if own or request.GET.apply %}open{% endif %}><summary>Publicar mi estrategia DEMO y ver mis comisiones</summary>
 {% for s in own %}<form class="entry" method="post">{% csrf_token %}<input type="hidden" name="source" value="{{ s.pk }}">

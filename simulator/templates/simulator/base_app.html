@@ -235,6 +235,8 @@
       border-left: 2px solid transparent;
     }
     .sb-link:hover { color: var(--text); background: rgba(255,255,255,.025); }
+    #nav-copy-trading .sb-icon { color: var(--gold); }
+    #nav-copy-trading:not(.active) .sb-text { color: var(--text); }
     .sb-link.active {
       color: var(--gold);
       background: rgba(255,215,0,.06);
@@ -656,10 +658,8 @@
         <span class="sb-badge sb-badge-new">{% if ui_lang == 'en' %}Preview{% else %}Adelanto{% endif %}</span>
       </a>
 
-      <a href="{% url 'simulator:copy_home' %}" class="sb-link {% if active_section == 'copy' %}active{% endif %}">
-        <span class="sb-icon"><i class="fa-solid fa-clone"></i></span>
-        <span class="sb-text">Copy Trading</span><span class="sb-badge sb-badge-new">DEMO</span>
-      </a>
+      {% include "simulator/copy_trading/sidebar.html" %}
+
       <a href="{% url 'simulator:pamm_fondo_crear' %}" class="sb-link {% if active_section == 'pamm_crear' %}active{% endif %}" {% if active_section == 'pamm_crear' %}aria-current="page"{% endif %}>
         <span class="sb-icon"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i></span>
         <span class="sb-text">{% if ui_lang == 'en' %}Create my fund{% else %}Crear mi fondo{% endif %}</span>

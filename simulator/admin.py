@@ -7272,5 +7272,5 @@ from . import close_admin  # noqa: F401
 
 from . import fraud_admin  # noqa: F401,E402
 
-from .copy_views import CopyAdmin, CopySource
+from .copy_trading.views import CopyAdmin, CopySource
 admin.site.register(CopySource, CopyAdmin)

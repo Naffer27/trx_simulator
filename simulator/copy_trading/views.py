@@ -11,12 +11,12 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_GET
-from . import copy_engine as engine
-from .account_analytics import max_drawdown
-from .copy_models import CopySource, CopyBook, CopyLink, CopyLeg, CopyRecord, CopyControl
-from .models import Trade, TOTPDevice
-from .permission_levels import is_owner_root, is_ops_admin
-from .two_factor import require_2fa, staff_require_2fa, totp_session_verified
+from . import engine
+from ..account_analytics import max_drawdown
+from .models import CopySource, CopyBook, CopyLink, CopyLeg, CopyRecord, CopyControl
+from ..models import Trade, TOTPDevice
+from ..permission_levels import is_owner_root, is_ops_admin
+from ..two_factor import require_2fa, staff_require_2fa, totp_session_verified
 
 
 def number(data, key, low, high, fraction=False):
@@ -206,7 +206,7 @@ def home(request, pk=None):
     selected = cards[0] if pk else None
     links = CopyLink.objects.filter(book=book,source_id=pk).first() if pk and book else None
     fields = [(s,(links.sizes.get(s,"") if links else ""),str(engine.get_spec(s).lot_step)) for s in engine.SYMBOLS]
-    return render(request,"simulator/copy.html",dict(active_section="copy",cfg=cfg,live=pulse(cfg),
+    return render(request,"simulator/copy_trading/home.html",dict(active_section="copy",cfg=cfg,live=pulse(cfg),
         book=book,cards=cards,selected=selected,days=90 if sample or not sources.exists() else days,periods=[30,90,180,365],fields=fields,own=own,
         mine=engine.leaders(user).exclude(pk__in=[c.account for c in own]),profile=profile,market=market,
         filters=["Cripto","Forex","Oro","Riesgo bajo","Recientes"], picks=suggest(cards,profile,book.limit if book else 15),
@@ -275,7 +275,7 @@ def dashboard(request, mode):
     queue = list(legs.select_related("link__source").order_by("-pk")[:80])
     for leg in queue:
         leg.delay = max(0,round((leg.received-leg.sent).total_seconds()*1000))
-    return render(request,"simulator/copy_desk.html",dict(mode=mode,cfg=cfg,live=pulse(cfg),
+    return render(request,"simulator/copy_trading/desk.html",dict(mode=mode,cfg=cfg,live=pulse(cfg),
         followers=active.select_related("source"), count=books.count(),capital=books.aggregate(v=Sum("balance"))["v"] or 0,
         fees=signed["fees"] or 0,profit=(signed["gross"] or 0)-(signed["fees"] or 0),
         lots=legs.exclude(state="skipped").aggregate(v=Sum("lots"))["v"] or 0,
